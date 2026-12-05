@@ -330,6 +330,7 @@ class _YggdrasilDialogState extends State<_YggdrasilDialog> {
               TextBox(
                 controller: _endpoint,
                 autofocus: true,
+                enabled: !_probing,
                 placeholder: 'https://littleskin.cn/api/yggdrasil',
                 onSubmitted: (_) => _probe(),
               ),
@@ -362,7 +363,7 @@ class _YggdrasilDialogState extends State<_YggdrasilDialog> {
                             ),
                           ),
                           Text(
-                            'ALI  ${_apiRoot ?? _normalize(_endpoint.text)}',
+                            _apiRoot ?? _normalize(_endpoint.text),
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                             style: theme.typography.caption?.copyWith(
@@ -373,10 +374,12 @@ class _YggdrasilDialogState extends State<_YggdrasilDialog> {
                       ),
                     ),
                     Button(
-                      onPressed: () => setState(() {
-                        _step = 1;
-                        _error = null;
-                      }),
+                      onPressed: _signingIn
+                          ? null
+                          : () => setState(() {
+                              _step = 1;
+                              _error = null;
+                            }),
                       child: const Text('Change'),
                     ),
                   ],
@@ -385,11 +388,11 @@ class _YggdrasilDialogState extends State<_YggdrasilDialog> {
               const SizedBox(height: 12),
               const Text('Username or email'),
               const SizedBox(height: 4),
-              TextBox(controller: _username, autofocus: true),
+              TextBox(controller: _username, autofocus: true, enabled: !_signingIn),
               const SizedBox(height: 10),
               const Text('Password'),
               const SizedBox(height: 4),
-              TextBox(controller: _password, obscureText: true),
+              TextBox(controller: _password, obscureText: true, enabled: !_signingIn),
             ],
             if (_error != null) ...[
               const SizedBox(height: 10),
@@ -456,11 +459,7 @@ class _AccountCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = FluentTheme.of(context);
-    final uuid = account.uuid.replaceAll('-', '');
-    final skin = account.skinUrl ??
-        (uuid.length == 32
-            ? 'https://crafatar.com/avatars/$uuid?size=96&overlay'
-            : null);
+    final skin = playerHeadUrl(account);
     return Card(
       padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
       borderColor: account.active ? theme.accentColor.normal : null,
@@ -544,42 +543,6 @@ class _AccountCard extends StatelessWidget {
                         color: theme.resources.textFillColorSecondary,
                       ),
                     ),
-                    if (account.apiRoot != null) ...[
-                      const SizedBox(width: 8),
-                      Tooltip(
-                        message: account.apiRoot!,
-                        child: HoverButton(
-                          onPressed: () async {
-                            await Clipboard.setData(
-                              ClipboardData(text: account.apiRoot!),
-                            );
-                            if (context.mounted) {
-                              showToast(context, 'API address copied');
-                            }
-                          },
-                          builder: (context, states) => Container(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 5,
-                              vertical: 1,
-                            ),
-                            decoration: BoxDecoration(
-                              color: theme.accentColor.normal.withValues(
-                                alpha: 0.12,
-                              ),
-                              borderRadius: BorderRadius.circular(3),
-                            ),
-                            child: Text(
-                              'ALI  ${Uri.tryParse(account.apiRoot!)?.host ?? account.apiRoot!}',
-                              style: TextStyle(
-                                fontSize: 9.5,
-                                color: theme.accentColor.normal,
-                                fontWeight: FontWeight.w500,
-                              ),
-                            ),
-                          ),
-                        ),
-                      ),
-                    ],
                   ],
                 ),
               ],

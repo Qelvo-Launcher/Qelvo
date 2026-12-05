@@ -1365,11 +1365,7 @@ class _AccountAvatar extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = FluentTheme.of(context);
-    final uuid = account?.uuid.replaceAll('-', '');
-    final skin = account?.skinUrl ??
-        (uuid != null && uuid.length == 32
-            ? 'https://crafatar.com/avatars/$uuid?size=96&overlay'
-            : null);
+    final skin = playerHeadUrl(account);
     return ClipRRect(
       borderRadius: BorderRadius.circular(4),
       child: SizedBox(

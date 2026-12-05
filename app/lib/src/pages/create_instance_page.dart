@@ -244,6 +244,7 @@ class _CreateInstancePageState extends State<CreateInstancePage> {
                               _LoaderCard(
                                 option: _loaderOptions.first,
                                 selected: _loaderKind.isEmpty,
+                                enabled: !_submitting,
                                 subtitle: version ?? '',
                                 onTap: () => _selectLoader(''),
                               ),
@@ -251,6 +252,7 @@ class _CreateInstancePageState extends State<CreateInstancePage> {
                                 _LoaderCard(
                                   option: option,
                                   selected: _loaderKind == option.kind,
+                                  enabled: !_submitting,
                                   subtitle:
                                       _loadingBuilds &&
                                           _loaderKind == option.kind
@@ -287,9 +289,11 @@ class _CreateInstancePageState extends State<CreateInstancePage> {
                                       child: Text(build.version),
                                     ),
                                 ],
-                                onChanged: (value) => setState(
-                                  () => _loaderBuild = value ?? '',
-                                ),
+                                onChanged: _submitting
+                                    ? null
+                                    : (value) => setState(
+                                        () => _loaderBuild = value ?? '',
+                                      ),
                               ),
                             ),
                             const SizedBox(width: 12),
@@ -316,9 +320,12 @@ class _CreateInstancePageState extends State<CreateInstancePage> {
                               max: 32768,
                               divisions: 62,
                               label: _formatMemory(_memory),
-                              onChanged: (value) => setState(
-                                () => _memory = (value / 512).round() * 512,
-                              ),
+                              onChanged: _submitting
+                                  ? null
+                                  : (value) => setState(
+                                      () =>
+                                          _memory = (value / 512).round() * 512,
+                                    ),
                             ),
                           ),
                           SizedBox(
@@ -408,12 +415,14 @@ class _LoaderCard extends StatelessWidget {
     required this.selected,
     required this.subtitle,
     required this.onTap,
+    this.enabled = true,
   });
 
   final _LoaderOption option;
   final bool selected;
   final String subtitle;
   final VoidCallback onTap;
+  final bool enabled;
 
   @override
   Widget build(BuildContext context) {

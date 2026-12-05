@@ -36,12 +36,18 @@ pub fn rewrite_url(url: &str) -> String {
     if let Some(rest) = url.strip_prefix("https://launchermeta.mojang.com/v1/products/java-runtime/") {
         return format!("{BMCLAPI}/v1/products/java-runtime/{rest}");
     }
-    if let Some(rest) = url.strip_prefix("https://piston-meta.mojang.com/v1/packages/") {
-        if let Some(id) = rest.rsplit('/').next().and_then(|name| name.strip_suffix(".json")) {
-            return format!("{BMCLAPI}/version/{id}/json");
-        }
-    }
     url.to_owned()
+}
+
+/// Rewrites a version JSON URL to the per-version BMCLAPI endpoint. Asset
+/// indexes use the same piston-meta package URL shape but are not versions,
+/// so this rewrite is only applied where the version id is known.
+pub fn version_json_url(version: &str, original: &str) -> String {
+    if enabled() && original.contains("piston-meta.mojang.com/v1/packages/") {
+        format!("{BMCLAPI}/version/{version}/json")
+    } else {
+        original.to_owned()
+    }
 }
 
 /// Rewrites the official client jar to the per-version BMCLAPI endpoint.

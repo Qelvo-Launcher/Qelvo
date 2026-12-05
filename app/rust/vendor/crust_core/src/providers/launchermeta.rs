@@ -291,8 +291,13 @@ impl LauncherMeta {
         self.get_json(VERSION_MANIFEST_URL).await.map(|(v, _)| v)
     }
 
-    pub async fn version_json(&self, url: &str) -> Result<(VersionJson, String), Error> {
-        self.get_json(url).await
+    pub async fn version_json(
+        &self,
+        version: &str,
+        url: &str,
+    ) -> Result<(VersionJson, String), Error> {
+        let url = network::mirror::version_json_url(version, url);
+        self.get_json(&url).await
     }
 
     pub async fn asset_index(&self, url: &str) -> Result<(AssetIndex, String), Error> {

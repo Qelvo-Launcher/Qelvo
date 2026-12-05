@@ -413,3 +413,16 @@ String formatRelativeTime(int millis) {
   if (diff.inDays < 30) return '${diff.inDays} d ago';
   return '${date.year}-${date.month.toString().padLeft(2, '0')}-${date.day.toString().padLeft(2, '0')}';
 }
+
+
+/// Returns a URL for the player's head. Online accounts use their UUID so the
+/// head stays correct after a name change; offline accounts fall back to the
+/// name-based head service.
+String? playerHeadUrl(AccountVm? account) {
+  if (account == null) return null;
+  final uuid = account.uuid.replaceAll('-', '');
+  if (uuid.length == 32 && account.kind != 'offline') {
+    return 'https://crafatar.com/avatars/$uuid?size=64&overlay';
+  }
+  return 'https://mc-heads.net/avatar/${Uri.encodeComponent(account.name)}/64';
+}

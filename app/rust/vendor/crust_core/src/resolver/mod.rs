@@ -150,7 +150,7 @@ impl Resolver {
         let entry = manifest
             .find(&id)
             .ok_or_else(|| Error::VersionNotFound(id.clone()))?;
-        let (mut json, mut raw) = self.meta.version_json(&entry.url).await?;
+        let (mut json, mut raw) = self.meta.version_json(&entry.id, &entry.url).await?;
         if self.platform == Platform::Linux
             && matches!(self.arch, Arch::Arm | Arch::Arm64)
             && let Ok(mut value) = serde_json::from_str::<serde_json::Value>(&raw)
