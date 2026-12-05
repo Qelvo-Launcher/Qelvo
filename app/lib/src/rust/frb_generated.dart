@@ -3459,8 +3459,8 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   Settings dco_decode_settings(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
-    if (arr.length != 13)
-      throw Exception('unexpected arr length: expect 13 but see ${arr.length}');
+    if (arr.length != 14)
+      throw Exception('unexpected arr length: expect 14 but see ${arr.length}');
     return Settings(
       gameRoot: dco_decode_String(arr[0]),
       language: dco_decode_String(arr[1]),
@@ -3469,12 +3469,13 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       downloadConcurrency: dco_decode_u_32(arr[4]),
       defaultMemoryMb: dco_decode_u_32(arr[5]),
       defaultJava: dco_decode_opt_String(arr[6]),
-      closeOnLaunch: dco_decode_bool(arr[7]),
-      curseforgeApiKey: dco_decode_opt_String(arr[8]),
-      modrinthToken: dco_decode_opt_String(arr[9]),
-      showSnapshots: dco_decode_bool(arr[10]),
-      showOldVersions: dco_decode_bool(arr[11]),
-      maxConcurrentTasks: dco_decode_u_32(arr[12]),
+      defaultJvmArgs: dco_decode_list_String(arr[7]),
+      closeOnLaunch: dco_decode_bool(arr[8]),
+      curseforgeApiKey: dco_decode_opt_String(arr[9]),
+      modrinthToken: dco_decode_opt_String(arr[10]),
+      showSnapshots: dco_decode_bool(arr[11]),
+      showOldVersions: dco_decode_bool(arr[12]),
+      maxConcurrentTasks: dco_decode_u_32(arr[13]),
     );
   }
 
@@ -4352,6 +4353,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     var var_downloadConcurrency = sse_decode_u_32(deserializer);
     var var_defaultMemoryMb = sse_decode_u_32(deserializer);
     var var_defaultJava = sse_decode_opt_String(deserializer);
+    var var_defaultJvmArgs = sse_decode_list_String(deserializer);
     var var_closeOnLaunch = sse_decode_bool(deserializer);
     var var_curseforgeApiKey = sse_decode_opt_String(deserializer);
     var var_modrinthToken = sse_decode_opt_String(deserializer);
@@ -4366,6 +4368,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       downloadConcurrency: var_downloadConcurrency,
       defaultMemoryMb: var_defaultMemoryMb,
       defaultJava: var_defaultJava,
+      defaultJvmArgs: var_defaultJvmArgs,
       closeOnLaunch: var_closeOnLaunch,
       curseforgeApiKey: var_curseforgeApiKey,
       modrinthToken: var_modrinthToken,
@@ -5138,6 +5141,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     sse_encode_u_32(self.downloadConcurrency, serializer);
     sse_encode_u_32(self.defaultMemoryMb, serializer);
     sse_encode_opt_String(self.defaultJava, serializer);
+    sse_encode_list_String(self.defaultJvmArgs, serializer);
     sse_encode_bool(self.closeOnLaunch, serializer);
     sse_encode_opt_String(self.curseforgeApiKey, serializer);
     sse_encode_opt_String(self.modrinthToken, serializer);

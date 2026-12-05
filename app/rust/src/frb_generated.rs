@@ -3650,6 +3650,7 @@ impl SseDecode for crate::api::types::Settings {
         let mut var_downloadConcurrency = <u32>::sse_decode(deserializer);
         let mut var_defaultMemoryMb = <u32>::sse_decode(deserializer);
         let mut var_defaultJava = <Option<String>>::sse_decode(deserializer);
+        let mut var_defaultJvmArgs = <Vec<String>>::sse_decode(deserializer);
         let mut var_closeOnLaunch = <bool>::sse_decode(deserializer);
         let mut var_curseforgeApiKey = <Option<String>>::sse_decode(deserializer);
         let mut var_modrinthToken = <Option<String>>::sse_decode(deserializer);
@@ -3664,6 +3665,7 @@ impl SseDecode for crate::api::types::Settings {
             download_concurrency: var_downloadConcurrency,
             default_memory_mb: var_defaultMemoryMb,
             default_java: var_defaultJava,
+            default_jvm_args: var_defaultJvmArgs,
             close_on_launch: var_closeOnLaunch,
             curseforge_api_key: var_curseforgeApiKey,
             modrinth_token: var_modrinthToken,
@@ -4470,6 +4472,7 @@ impl flutter_rust_bridge::IntoDart for crate::api::types::Settings {
             self.download_concurrency.into_into_dart().into_dart(),
             self.default_memory_mb.into_into_dart().into_dart(),
             self.default_java.into_into_dart().into_dart(),
+            self.default_jvm_args.into_into_dart().into_dart(),
             self.close_on_launch.into_into_dart().into_dart(),
             self.curseforge_api_key.into_into_dart().into_dart(),
             self.modrinth_token.into_into_dart().into_dart(),
@@ -5106,6 +5109,7 @@ impl SseEncode for crate::api::types::Settings {
         <u32>::sse_encode(self.download_concurrency, serializer);
         <u32>::sse_encode(self.default_memory_mb, serializer);
         <Option<String>>::sse_encode(self.default_java, serializer);
+        <Vec<String>>::sse_encode(self.default_jvm_args, serializer);
         <bool>::sse_encode(self.close_on_launch, serializer);
         <Option<String>>::sse_encode(self.curseforge_api_key, serializer);
         <Option<String>>::sse_encode(self.modrinth_token, serializer);

@@ -6,7 +6,7 @@ Qelvo is a cross-platform Minecraft: Java Edition launcher for **Windows 10+, ma
 
 - **Instances** — create, edit, duplicate, delete, repair, per-instance game directories, icons, notes, memory, JVM/game arguments, server auto-join, window size, and fullscreen.
 - **Game & loader installation** — vanilla, Fabric, Legacy Fabric, Quilt, Forge, and NeoForge; missing files and Java runtimes are downloaded automatically.
-- **Accounts** — Microsoft device-code login, Yggdrasil / external login, offline accounts, token refresh, active-account switching.
+- **Accounts** — Microsoft device-code login, Yggdrasil / external login with automatic authlib-injector setup, offline accounts, token refresh, active-account switching.
 - **Mods** — import, enable/disable, delete, metadata and icon extraction, dependency installation, Modrinth update checks with one-click updates.
 - **Content browser** — search and install Mods, modpacks, resource packs, and shaders from Modrinth and CurseForge.
 - **Modpacks** — import `.mrpack` and CurseForge `.zip` packs, including overrides and required files; export any instance as a `.mrpack` with Modrinth hashes and local overrides.
@@ -16,6 +16,8 @@ Qelvo is a cross-platform Minecraft: Java Edition launcher for **Windows 10+, ma
 - **Tasks & logs** — live download/install progress, per-instance log capture, ANSI stripping, log level highlighting, and one-click log upload to mclo.gs.
 - **Server tools** — server status ping with MOTD, player count, version, and latency.
 - **Theming** — light/dark/system modes, seed color selection, dynamic color support, and responsive layouts.
+- **Settings** — game root, default memory, global JVM arguments, download concurrency, Java runtime, CurseForge API key, and launcher behavior.
+- **Drag & drop** — drop jars, packs, worlds, and `.mrpack` files onto the matching instance tab to import them.
 - **Launcher behavior** — optionally minimize Qelvo once the game process starts.
 
 ## Architecture

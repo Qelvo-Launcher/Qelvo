@@ -168,9 +168,18 @@ fn prepare_and_spawn(core: Arc<Core>, instance_id: &str, task_id: &str) -> Resul
                             .unwrap_or_else(|| "无退出码".to_owned())
                     ),
                 );
+                core_ref.toast(
+                    "error",
+                    format!(
+                        "游戏异常退出（{}），请查看日志",
+                        code.map(|code| code.to_string())
+                            .unwrap_or_else(|| "无退出码".to_owned())
+                    ),
+                );
             }
             Err(error) => {
                 core_ref.log(&id, "error", format!("等待进程失败：{error}"));
+                core_ref.toast("error", format!("等待游戏进程失败：{error}"));
             }
         }
         core_ref.notify_instances();

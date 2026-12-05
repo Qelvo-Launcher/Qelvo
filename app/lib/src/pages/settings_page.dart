@@ -20,6 +20,7 @@ class _SettingsPageState extends State<SettingsPage> {
   late final TextEditingController _gameRoot;
   late final TextEditingController _curseforgeKey;
   late final TextEditingController _memory;
+  late final TextEditingController _jvmArgs;
   String _themeMode = 'system';
   int? _seedColor;
   int _concurrency = 16;
@@ -52,6 +53,9 @@ class _SettingsPageState extends State<SettingsPage> {
       text: settings.curseforgeApiKey ?? '',
     );
     _memory = TextEditingController(text: settings.defaultMemoryMb.toString());
+    _jvmArgs = TextEditingController(
+      text: settings.defaultJvmArgs.join(' '),
+    );
     _themeMode = settings.themeMode;
     _seedColor = settings.seedColor;
     _concurrency = settings.downloadConcurrency;
@@ -68,6 +72,7 @@ class _SettingsPageState extends State<SettingsPage> {
     _gameRoot.dispose();
     _curseforgeKey.dispose();
     _memory.dispose();
+    _jvmArgs.dispose();
     super.dispose();
   }
 
@@ -109,8 +114,15 @@ class _SettingsPageState extends State<SettingsPage> {
     }
   }
 
-  Future<void> _save() async {
-    if (_saving) return;
+  List<String> _splitArgs(String input) {
+    return input
+        .split(RegExp(r'\s+'))
+        .map((value) => value.trim())
+        .where((value) => value.isNotEmpty)
+        .toList(growable: false);
+  }
+
+  Future<void> _save() async {    if (_saving) return;
     setState(() => _saving = true);
     try {
       final memory = int.tryParse(_memory.text) ?? 4096;
@@ -121,6 +133,7 @@ class _SettingsPageState extends State<SettingsPage> {
         downloadConcurrency: _concurrency.clamp(1, 30),
         defaultMemoryMb: memory.clamp(512, 65536),
         defaultJava: _javaPath,
+        defaultJvmArgs: _splitArgs(_jvmArgs.text),
         showSnapshots: _showSnapshots,
         showOldVersions: _showOldVersions,
         closeOnLaunch: _closeOnLaunch,
@@ -261,6 +274,19 @@ class _SettingsPageState extends State<SettingsPage> {
                               ),
                             ),
                           ],
+                        ),
+                        const SizedBox(height: 18),
+                        TextField(
+                          controller: _jvmArgs,
+                          minLines: 1,
+                          maxLines: 3,
+                          decoration: const InputDecoration(
+                            labelText: '全局 JVM 参数',
+                            helperText:
+                                '追加到所有实例的 JVM 参数，例如 -XX:+UseG1GC；留空使用默认值',
+                            border: OutlineInputBorder(),
+                            prefixIcon: Icon(Symbols.terminal),
+                          ),
                         ),
                         SwitchListTile(
                           contentPadding: EdgeInsets.zero,

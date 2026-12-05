@@ -49,6 +49,7 @@ pub fn add_offline(core: &Core, name: &str) -> Result<AccountSummary> {
             accounts.accounts.push(StoredAccount {
                 kind: "offline".to_owned(),
                 active: true,
+                api_root: None,
                 account,
             });
         }
@@ -125,10 +126,12 @@ pub fn start_microsoft_login(core: Arc<Core>) -> Result<DeviceCodeInfo> {
                         existing.account = account;
                         existing.kind = "microsoft".to_owned();
                         existing.active = true;
+                        existing.api_root = None;
                     } else {
                         accounts.accounts.push(StoredAccount {
                             kind: "microsoft".to_owned(),
                             active: true,
+                            api_root: None,
                             account,
                         });
                     }
@@ -211,6 +214,7 @@ pub fn add_yggdrasil(
         accounts.accounts.push(StoredAccount {
             kind: "yggdrasil".to_owned(),
             active: true,
+            api_root: Some(api_root.trim_end_matches('/').to_owned()),
             account,
         });
         core.save_accounts_file()?;

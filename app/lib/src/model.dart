@@ -109,6 +109,7 @@ class SettingsVm {
     required this.themeMode,
     required this.downloadConcurrency,
     required this.defaultMemoryMb,
+    required this.defaultJvmArgs,
     required this.closeOnLaunch,
     required this.showSnapshots,
     required this.showOldVersions,
@@ -125,6 +126,7 @@ class SettingsVm {
   final int downloadConcurrency;
   final int defaultMemoryMb;
   final String? defaultJava;
+  final List<String> defaultJvmArgs;
   final bool closeOnLaunch;
   final String? curseforgeApiKey;
   final bool showSnapshots;

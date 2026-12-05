@@ -34,6 +34,7 @@ class AppController extends ChangeNotifier {
     themeMode: 'system',
     downloadConcurrency: 16,
     defaultMemoryMb: 4096,
+    defaultJvmArgs: const [],
     closeOnLaunch: false,
     showSnapshots: true,
     showOldVersions: false,
@@ -43,6 +44,7 @@ class AppController extends ChangeNotifier {
   rt.Settings? _rawSettings;
   final Map<String, List<String>> logs = {};
   Set<String> _lastRunning = const {};
+  bool _snapshotSeen = false;
   final StreamController<ToastMessage> _toasts =
       StreamController<ToastMessage>.broadcast();
   Stream<ToastMessage> get toasts => _toasts.stream;
@@ -84,13 +86,14 @@ class AppController extends ChangeNotifier {
     final running = snapshot.runningInstances.toSet();
     final startedNew = running.difference(_lastRunning);
     _lastRunning = running;
-    if (startedNew.isNotEmpty && settings.closeOnLaunch) {
+    if (_snapshotSeen && startedNew.isNotEmpty && settings.closeOnLaunch) {
       unawaited(
         windowManager.minimize().catchError((Object _) {
           // Minimizing is best-effort and should never break launching.
         }),
       );
     }
+    _snapshotSeen = true;
   }
 
   InstanceVm _instance(rt.InstanceSummary value) => InstanceVm(
@@ -141,6 +144,7 @@ class AppController extends ChangeNotifier {
     downloadConcurrency: value.downloadConcurrency,
     defaultMemoryMb: value.defaultMemoryMb,
     defaultJava: value.defaultJava,
+    defaultJvmArgs: value.defaultJvmArgs,
     closeOnLaunch: value.closeOnLaunch,
     curseforgeApiKey: value.curseforgeApiKey,
     showSnapshots: value.showSnapshots,
@@ -525,6 +529,7 @@ class AppController extends ChangeNotifier {
     required int downloadConcurrency,
     required int defaultMemoryMb,
     String? defaultJava,
+    required List<String> defaultJvmArgs,
     required bool showSnapshots,
     required bool showOldVersions,
     required bool closeOnLaunch,
@@ -541,6 +546,7 @@ class AppController extends ChangeNotifier {
       downloadConcurrency: downloadConcurrency,
       defaultMemoryMb: defaultMemoryMb,
       defaultJava: defaultJava,
+      defaultJvmArgs: defaultJvmArgs,
       closeOnLaunch: closeOnLaunch,
       curseforgeApiKey: curseforgeApiKey,
       modrinthToken: raw.modrinthToken,

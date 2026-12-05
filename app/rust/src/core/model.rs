@@ -98,6 +98,8 @@ pub struct StoredAccount {
     /// offline | microsoft | yggdrasil | azauth
     pub kind: String,
     pub active: bool,
+    #[serde(default)]
+    pub api_root: Option<String>,
     pub account: crust_core::authenticator::Account,
 }
 

@@ -13,6 +13,8 @@ pub struct Settings {
     pub download_concurrency: u32,
     pub default_memory_mb: u32,
     pub default_java: Option<String>,
+    #[serde(default)]
+    pub default_jvm_args: Vec<String>,
     pub close_on_launch: bool,
     pub curseforge_api_key: Option<String>,
     pub modrinth_token: Option<String>,
@@ -31,6 +33,7 @@ impl Default for Settings {
             download_concurrency: 16,
             default_memory_mb: 4096,
             default_java: None,
+            default_jvm_args: Vec::new(),
             close_on_launch: false,
             curseforge_api_key: None,
             modrinth_token: None,

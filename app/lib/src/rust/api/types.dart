@@ -911,6 +911,7 @@ class Settings {
   final int downloadConcurrency;
   final int defaultMemoryMb;
   final String? defaultJava;
+  final List<String> defaultJvmArgs;
   final bool closeOnLaunch;
   final String? curseforgeApiKey;
   final String? modrinthToken;
@@ -926,6 +927,7 @@ class Settings {
     required this.downloadConcurrency,
     required this.defaultMemoryMb,
     this.defaultJava,
+    required this.defaultJvmArgs,
     required this.closeOnLaunch,
     this.curseforgeApiKey,
     this.modrinthToken,
@@ -946,6 +948,7 @@ class Settings {
       downloadConcurrency.hashCode ^
       defaultMemoryMb.hashCode ^
       defaultJava.hashCode ^
+      defaultJvmArgs.hashCode ^
       closeOnLaunch.hashCode ^
       curseforgeApiKey.hashCode ^
       modrinthToken.hashCode ^
@@ -965,6 +968,7 @@ class Settings {
           downloadConcurrency == other.downloadConcurrency &&
           defaultMemoryMb == other.defaultMemoryMb &&
           defaultJava == other.defaultJava &&
+          defaultJvmArgs == other.defaultJvmArgs &&
           closeOnLaunch == other.closeOnLaunch &&
           curseforgeApiKey == other.curseforgeApiKey &&
           modrinthToken == other.modrinthToken &&

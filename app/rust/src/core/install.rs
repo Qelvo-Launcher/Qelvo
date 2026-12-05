@@ -1,3 +1,4 @@
+use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -158,8 +159,71 @@ fn version_cmp(a: &str, b: &str) -> std::cmp::Ordering {
     split(a).cmp(&split(b))
 }
 
-pub fn launch_options(core: &Core, record: &InstanceRecord) -> Result<LaunchOptions> {
-    let root = core.game_root();
+fn ensure_authlib_injector(core: &Core) -> Result<PathBuf> {
+    let directory = core.store.cache_dir().join("authlib-injector");
+    std::fs::create_dir_all(&directory)?;
+    let jar = directory.join("authlib-injector.jar");
+    if jar.is_file() {
+        return Ok(jar);
+    }
+    let value: serde_json::Value = core.runtime.block_on(async {
+        let response = core
+            .http
+            .get("https://authlib-injector.yushi.moe/artifact/latest.json")
+            .send()
+            .await?;
+        response.json().await
+    })?;
+    let url = value
+        .get("download_url")
+        .and_then(|value| value.as_str())
+        .context("无法获取 authlib-injector 下载地址")?;
+    let bytes = core.runtime.block_on(async {
+        let response = core
+            .http
+            .get(url)
+            .send()
+            .await?
+            .error_for_status()?;
+        response.bytes().await
+    })?;
+    let temp = jar.with_extension("jar.part");
+    std::fs::write(&temp, &bytes)?;
+    std::fs::rename(&temp, &jar)?;
+    Ok(jar)
+}
+
+fn apply_yggdrasil_injection(core: &Core, args: &mut Vec<String>) -> Result<()> {
+    let Some(account) = core.active_account() else {
+        return Ok(());
+    };
+    if account.kind != "yggdrasil" {
+        return Ok(());
+    }
+    let Some(api_root) = account
+        .api_root
+        .as_deref()
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+    else {
+        return Ok(());
+    };
+    if args
+        .iter()
+        .any(|arg| arg.contains("authlib-injector"))
+    {
+        return Ok(());
+    }
+    let jar = ensure_authlib_injector(core)?;
+    args.push(format!(
+        "-javaagent:{}={}",
+        jar.to_string_lossy(),
+        api_root
+    ));
+    Ok(())
+}
+
+pub fn launch_options(core: &Core, record: &InstanceRecord) -> Result<LaunchOptions> {    let root = core.game_root();
     let settings = core.settings_snapshot();
     let mut options = LaunchOptions::new(root.clone(), record.version.clone());
     options.instance = Some(record.id.clone());
@@ -167,7 +231,9 @@ pub fn launch_options(core: &Core, record: &InstanceRecord) -> Result<LaunchOpti
     options.bypass_offline = true;
     options.ignore_log4j = false;
     options.verify = false;
-    options.jvm_args = record.jvm_args.clone();
+    options.jvm_args = settings.default_jvm_args.clone();
+    options.jvm_args.extend(record.jvm_args.clone());
+    apply_yggdrasil_injection(core, &mut options.jvm_args)?;
     options.game_args = record.game_args.clone();
     options.memory.min = format!("{}M", record.memory_min_mb.max(256));
     options.memory.max = format!("{}M", record.memory_max_mb.max(512));
