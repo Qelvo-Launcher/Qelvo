@@ -54,7 +54,7 @@ pub fn add_offline(core: &Core, name: &str) -> Result<AccountSummary> {
                 account,
             });
         }
-        core.save_accounts_file()?;
+        core.store.save_accounts(&accounts)?;
     }
     core.notify_accounts();
     core.toast("success", format!("Added offline account {name}"));
@@ -82,7 +82,7 @@ pub fn remove(core: &Core, id: &str) -> Result<()> {
                 first.active = true;
             }
         }
-        core.save_accounts_file()?;
+        core.store.save_accounts(&accounts)?;
     }
     core.notify_accounts();
     core.toast("success", "Account removed");
@@ -137,7 +137,7 @@ pub fn start_microsoft_login(core: Arc<Core>) -> Result<DeviceCodeInfo> {
                             account,
                         });
                     }
-                    let _ = core_for_task.save_accounts_file();
+                    let _ = core_for_task.store.save_accounts(&accounts);
                 }
                 core_for_task.notify_accounts();
                 core_for_task.toast("success", "Microsoft account signed in");
@@ -203,7 +203,7 @@ pub fn refresh(core: &Core, id: &str) -> Result<AccountSummary> {
             {
                 existing.account = account;
             }
-            core.save_accounts_file()?;
+            core.store.save_accounts(&accounts)?;
         }
         core.notify_accounts();
         core.toast("success", "External login token refreshed");
@@ -233,7 +233,7 @@ pub fn refresh(core: &Core, id: &str) -> Result<AccountSummary> {
         {
             existing.account = account;
         }
-        core.save_accounts_file()?;
+        core.store.save_accounts(&accounts)?;
     }
     core.notify_accounts();
     Ok(core
@@ -320,7 +320,7 @@ pub fn add_yggdrasil(
             api_root: Some(stored_root.clone()),
             account,
         });
-        core.save_accounts_file()?;
+        core.store.save_accounts(&accounts)?;
     }
     core.notify_accounts();
     core.toast("success", "External account signed in");
