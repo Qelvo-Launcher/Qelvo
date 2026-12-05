@@ -68,7 +68,7 @@ class AppController extends ChangeNotifier {
       notifyListeners();
       unawaited(_refreshTasks());
     } catch (exception) {
-      error = '初始化失败：$exception';
+      error = 'Initialization failed: $exception';
       notifyListeners();
     }
   }

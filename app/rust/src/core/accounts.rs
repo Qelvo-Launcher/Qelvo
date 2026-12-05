@@ -16,7 +16,7 @@ use crate::core::Core;
 pub fn add_offline(core: &Core, name: &str) -> Result<AccountSummary> {
     let name = name.trim();
     if name.is_empty() || name.chars().count() > 16 {
-        bail!("离线用户名需要 1-16 个字符");
+        bail!("Offline username must be 1-16 characters");
     }
     let uuid = offline_uuid(name);
     {
@@ -57,7 +57,7 @@ pub fn add_offline(core: &Core, name: &str) -> Result<AccountSummary> {
         core.save_accounts_file()?;
     }
     core.notify_accounts();
-    core.toast("success", format!("已添加离线账户 {name}"));
+    core.toast("success", format!("Added offline account {name}"));
     Ok(AccountSummary {
         id: uuid.clone(),
         name: name.to_owned(),
@@ -74,7 +74,7 @@ pub fn remove(core: &Core, id: &str) -> Result<()> {
         let before = accounts.accounts.len();
         accounts.accounts.retain(|account| account.account.uuid != id);
         if accounts.accounts.len() == before {
-            bail!("账户不存在");
+            bail!("Account not found");
         }
         if !accounts.accounts.iter().any(|account| account.active) {
             if let Some(first) = accounts.accounts.first_mut() {
@@ -84,7 +84,7 @@ pub fn remove(core: &Core, id: &str) -> Result<()> {
         core.save_accounts_file()?;
     }
     core.notify_accounts();
-    core.toast("success", "账户已移除");
+    core.toast("success", "Account removed");
     Ok(())
 }
 
@@ -93,11 +93,11 @@ pub fn start_microsoft_login(core: Arc<Core>) -> Result<DeviceCodeInfo> {
     let core_for_task = Arc::clone(&core);
     core.runtime.spawn(async move {
         let result = async {
-            let auth = Authenticator::new().context("无法初始化微软登录")?;
+            let auth = Authenticator::new().context("Could not initialize Microsoft sign-in")?;
             let flow = auth
                 .device_code()
                 .await
-                .context("无法获取设备代码")?;
+                .context("Could not get the device code")?;
             let info = DeviceCodeInfo {
                 flow_id: Uuid::new_v4().simple().to_string(),
                 user_code: flow.user_code().to_owned(),
@@ -107,7 +107,7 @@ pub fn start_microsoft_login(core: Arc<Core>) -> Result<DeviceCodeInfo> {
                 message: flow.message().to_owned(),
             };
             let _ = tx.send(Ok(info));
-            let account = flow.wait().await.context("微软登录未完成")?;
+            let account = flow.wait().await.context("Microsoft sign-in did not finish")?;
             Ok::<_, anyhow::Error>(account)
         }
         .await;
@@ -139,16 +139,16 @@ pub fn start_microsoft_login(core: Arc<Core>) -> Result<DeviceCodeInfo> {
                     let _ = core_for_task.save_accounts_file();
                 }
                 core_for_task.notify_accounts();
-                core_for_task.toast("success", "微软账户登录成功");
+                core_for_task.toast("success", "Microsoft account signed in");
             }
             Err(error) => {
-                core_for_task.toast("error", format!("微软登录失败：{error}"));
+                core_for_task.toast("error", format!("Microsoft sign-in failed: {error}"));
             }
         }
     });
     match rx.recv_timeout(Duration::from_secs(30)) {
         Ok(result) => result,
-        Err(_) => bail!("获取微软设备代码超时"),
+        Err(_) => bail!("Timed out while getting the Microsoft device code"),
     }
 }
 
@@ -160,7 +160,7 @@ pub fn refresh(core: &Core, id: &str) -> Result<AccountSummary> {
             .iter()
             .find(|account| account.account.uuid == id)
             .cloned()
-            .context("账户不存在")?
+            .context("Account not found")?
     };
     if stored.kind == "yggdrasil" {
         let Some(api_root) = stored.api_root.clone() else {
@@ -170,7 +170,7 @@ pub fn refresh(core: &Core, id: &str) -> Result<AccountSummary> {
         let account = core
             .runtime
             .block_on(yggdrasil.refresh(&stored.account))
-            .context("刷新外置登录令牌失败")?;
+            .context("Failed to refresh external login token")?;
         {
             let mut accounts = core.accounts.write();
             if let Some(existing) = accounts
@@ -183,7 +183,7 @@ pub fn refresh(core: &Core, id: &str) -> Result<AccountSummary> {
             core.save_accounts_file()?;
         }
         core.notify_accounts();
-        core.toast("success", "外置登录令牌已刷新");
+        core.toast("success", "External login token refreshed");
         return Ok(core
             .accounts
             .read()
@@ -196,11 +196,11 @@ pub fn refresh(core: &Core, id: &str) -> Result<AccountSummary> {
     if stored.kind != "microsoft" {
         return Ok(stored.summary());
     }
-    let auth = Authenticator::new().context("无法初始化微软登录")?;
+    let auth = Authenticator::new().context("Could not initialize Microsoft sign-in")?;
     let account = core
         .runtime
         .block_on(auth.refresh(&stored.account))
-        .context("刷新微软令牌失败")?;
+        .context("Failed to refresh Microsoft token")?;
     {
         let mut accounts = core.accounts.write();
         if let Some(existing) = accounts
@@ -236,7 +236,7 @@ pub fn add_yggdrasil(
     let account = core
         .runtime
         .block_on(yggdrasil.login(username, Some(password)))
-        .context("外置登录失败")?;
+        .context("External login failed")?;
     let uuid = account.uuid.clone();
     {
         let mut accounts = core.accounts.write();
@@ -252,7 +252,7 @@ pub fn add_yggdrasil(
         core.save_accounts_file()?;
     }
     core.notify_accounts();
-    core.toast("success", "外置账户登录成功");
+    core.toast("success", "External account signed in");
     Ok(AccountSummary {
         id: uuid.clone(),
         name: username.to_owned(),

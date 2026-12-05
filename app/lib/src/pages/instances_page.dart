@@ -1,15 +1,15 @@
 import 'dart:io';
 
 import 'package:file_selector/file_selector.dart';
-import 'package:m3e_core/m3e_core.dart';
+import 'package:fluent_ui/fluent_ui.dart';
 import 'package:material_symbols_icons/symbols.dart';
-import 'package:material_ui/material_ui.dart';
 
 import '../controller.dart';
 import '../model.dart';
+import '../ui/brand_icons.dart';
 import '../ui/widgets.dart';
 
-enum _InstanceAction { manage, duplicate, export, repair, openFolder, delete }
+enum _InstanceAction { duplicate, export, repair, openFolder, delete }
 
 class InstancesPage extends StatefulWidget {
   const InstancesPage({
@@ -36,9 +36,6 @@ class InstancesPage extends StatefulWidget {
 class _InstancesPageState extends State<InstancesPage> {
   Future<void> _action(_InstanceAction action, InstanceVm instance) async {
     switch (action) {
-      case _InstanceAction.manage:
-        widget.onOpen(instance);
-        break;
       case _InstanceAction.duplicate:
         await widget.controller.duplicateInstance(instance.id);
         break;
@@ -46,13 +43,13 @@ class _InstancesPageState extends State<InstancesPage> {
         final location = await getSaveLocation(
           suggestedName: '${instance.name}.mrpack',
           acceptedTypeGroups: const [
-            XTypeGroup(label: 'Modrinth 整合包', extensions: ['mrpack']),
+            XTypeGroup(label: 'Modrinth modpack', extensions: ['mrpack']),
           ],
         );
         if (location == null) break;
         try {
           await widget.controller.exportModpack(instance.id, location.path);
-          if (mounted) showToast(context, '正在导出整合包…');
+          if (mounted) showToast(context, 'Exporting modpack…');
         } catch (exception) {
           if (mounted) showToast(context, exception.toString(), error: true);
         }
@@ -67,107 +64,98 @@ class _InstancesPageState extends State<InstancesPage> {
         if (!mounted) return;
         final confirmed = await confirmDialog(
           context,
-          title: '删除「${instance.name}」？',
-          message: '该实例的 Mod、世界与配置将一并删除，此操作无法撤销。',
-          confirmLabel: '删除',
+          title: 'Delete instance',
+          message: "This removes the instance's mods, worlds and configuration. This cannot be undone.",
+          confirmLabel: 'Delete',
           destructive: true,
         );
-        if (confirmed) {
-          await widget.controller.deleteInstance(instance.id);
-        }
+        if (confirmed) await widget.controller.deleteInstance(instance.id);
         break;
     }
   }
 
   @override
   Widget build(BuildContext context) {
-    final colors = Theme.of(context).colorScheme;
     final instances = widget.controller.instances;
-    return CustomScrollView(
-      slivers: [
-        SliverPadding(
-          padding: const EdgeInsets.fromLTRB(28, 20, 28, 16),
-          sliver: SliverToBoxAdapter(
+    return ScaffoldPage(
+      padding: kPagePadding,
+      content: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Padding(
+            padding: const EdgeInsets.only(bottom: 12),
             child: Row(
               children: [
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
+                Text(
+                  '${instances.length} instances',
+                  style: FluentTheme.of(context).typography.caption?.copyWith(
+                    color: FluentTheme.of(
+                      context,
+                    ).resources.textFillColorSecondary,
+                  ),
+                ),
+                const Spacer(),
+                Button(
+                  onPressed: widget.onImport,
+                  child: const Row(
+                    mainAxisSize: MainAxisSize.min,
                     children: [
-                      Text(
-                        '${instances.length} 个实例',
-                        style: Theme.of(context).textTheme.titleLarge?.copyWith(
-                          fontWeight: FontWeight.w700,
-                        ),
-                      ),
-                      const SizedBox(height: 2),
-                      Text(
-                        '选择实例启动游戏，或管理它的 Mod、世界与设置',
-                        style: TextStyle(color: colors.onSurfaceVariant),
-                      ),
+                      Icon(Symbols.unarchive, size: 15),
+                      SizedBox(width: 6),
+                      Text('Import modpack'),
                     ],
                   ),
                 ),
-                OutlinedButton.icon(
-                  onPressed: widget.onImport,
-                  icon: const Icon(Symbols.unarchive),
-                  label: const Text('导入整合包'),
-                ),
-                const SizedBox(width: 8),
-                M3EButton.icon(
+                const SizedBox(width: 6),
+                FilledButton(
                   onPressed: widget.onInstall,
-                  size: M3EButtonSize.md,
-                  icon: const Icon(Symbols.add),
-                  label: const Text('安装新游戏'),
+                  child: const Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(Symbols.add, size: 15),
+                      SizedBox(width: 6),
+                      Text('Install new game'),
+                    ],
+                  ),
                 ),
               ],
             ),
           ),
-        ),
-        if (instances.isEmpty)
-          SliverFillRemaining(
-            hasScrollBody: false,
-            child: EmptyState(
-              icon: Symbols.sports_esports,
-              title: '还没有游戏实例',
-              message: '安装一个 Minecraft 版本，或导入现成的整合包。',
-              action: FilledButton.icon(
-                onPressed: widget.onInstall,
-                icon: const Icon(Symbols.add),
-                label: const Text('安装游戏'),
-              ),
-            ),
-          )
-        else
-          SliverPadding(
-            padding: const EdgeInsets.fromLTRB(28, 0, 28, 28),
-            sliver: SliverGrid.builder(
-              gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
-                maxCrossAxisExtent: 600,
-                mainAxisExtent: 210,
-                crossAxisSpacing: 16,
-                mainAxisSpacing: 16,
-              ),
-              itemCount: instances.length,
-              itemBuilder: (context, index) {
-                final instance = instances[index];
-                return _InstanceCard(
-                  instance: instance,
-                  selected: instance.id == widget.selectedId,
-                  onOpen: () => widget.onOpen(instance),
-                  onLaunch: () => widget.onLaunch(instance),
-                  onAction: (action) => _action(action, instance),
-                );
-              },
-            ),
+          Expanded(
+            child: instances.isEmpty
+                ? EmptyState(
+                    icon: Symbols.sports_esports,
+                    title: 'No game instances',
+                    message: 'Install a Minecraft version or import an existing modpack.',
+                    action: FilledButton(
+                      onPressed: widget.onInstall,
+                      child: const Text('Install game'),
+                    ),
+                  )
+                : ListView.separated(
+                    itemCount: instances.length,
+                    separatorBuilder: (_, __) => const SizedBox(height: 6),
+                    itemBuilder: (context, index) {
+                      final instance = instances[index];
+                      return _InstanceRow(
+                        instance: instance,
+                        selected: instance.id == widget.selectedId,
+                        onOpen: () => widget.onOpen(instance),
+                        onLaunch: () => widget.onLaunch(instance),
+                        onAction: (action) => _action(action, instance),
+                      );
+                    },
+                  ),
           ),
-      ],
+
+        ],
+      ),
     );
   }
 }
 
-class _InstanceCard extends StatefulWidget {
-  const _InstanceCard({
+class _InstanceRow extends StatelessWidget {
+  const _InstanceRow({
     required this.instance,
     required this.selected,
     required this.onOpen,
@@ -182,234 +170,165 @@ class _InstanceCard extends StatefulWidget {
   final ValueChanged<_InstanceAction> onAction;
 
   @override
-  State<_InstanceCard> createState() => _InstanceCardState();
-}
-
-class _InstanceCardState extends State<_InstanceCard> {
-  bool _hover = false;
-
-  @override
   Widget build(BuildContext context) {
-    final colors = Theme.of(context).colorScheme;
-    final instance = widget.instance;
-    final selected = widget.selected;
-    return MouseRegion(
-      onEnter: (_) => setState(() => _hover = true),
-      onExit: (_) => setState(() => _hover = false),
-      child: AnimatedScale(
-        scale: _hover ? 1.008 : 1,
-        duration: const Duration(milliseconds: 160),
-        curve: Curves.easeOutCubic,
-        child: Material(
-      color: colors.surfaceContainerLow,
-      borderRadius: BorderRadius.circular(22),
-      clipBehavior: Clip.antiAlias,
-      child: InkWell(
-        onTap: widget.onOpen,
-        hoverColor: colors.surfaceContainerHighest.withValues(alpha: 0.5),
-        child: Padding(
-          padding: const EdgeInsets.all(18),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(
+    final theme = FluentTheme.of(context);
+    final icon = instance.icon;
+    return Card(
+      padding: EdgeInsets.zero,
+      borderColor: selected ? theme.accentColor.normal : null,
+      child: GestureDetector(
+        onDoubleTap: onOpen,
+        child: Row(
+          children: [
+            const SizedBox(width: 12),
+            ClipRRect(
+              borderRadius: BorderRadius.circular(5),
+              child: SizedBox(
+                width: 44,
+                height: 44,
+                child: icon == null
+                    ? const BrandIcon('minecraft', size: 44)
+                    : Image.file(
+                        File(icon),
+                        fit: BoxFit.cover,
+                        errorBuilder: (_, __, ___) =>
+                            const BrandIcon('minecraft', size: 44),
+                      ),
+              ),
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisAlignment: MainAxisAlignment.center,
                 children: [
-                  _InstanceAvatar(instance: instance),
-                  const SizedBox(width: 14),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Row(
-                          children: [
-                            Flexible(
-                              child: Text(
-                                instance.name,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: Theme.of(context).textTheme.titleMedium
-                                    ?.copyWith(fontWeight: FontWeight.w700),
-                              ),
-                            ),
-                            if (selected) ...[
-                              const SizedBox(width: 6),
-                              Icon(
-                                Symbols.check_circle,
-                                size: 16,
-                                color: colors.primary,
-                              ),
-                            ],
-                          ],
-                        ),
-                        const SizedBox(height: 3),
-                        Text(
-                          'Minecraft ${instance.version}',
-                          style: TextStyle(
-                            color: colors.onSurfaceVariant,
-                            fontSize: 12,
+                  Row(
+                    children: [
+                      Flexible(
+                        child: Text(
+                          instance.name,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: theme.typography.bodyStrong?.copyWith(
+                            fontWeight: FontWeight.w600,
                           ),
                         ),
+                      ),
+                      if (instance.running) ...[
+                        const SizedBox(width: 8),
+                        _MiniTag('Running', color: Colors.green.normal),
                       ],
-                    ),
+                    ],
                   ),
-                  PopupMenuButton<_InstanceAction>(
-                    tooltip: '更多',
-                    icon: const Icon(Symbols.more_vert),
-                    onSelected: widget.onAction,
-                    itemBuilder: (context) => const [
-                      PopupMenuItem(
-                        value: _InstanceAction.manage,
-                        child: _MenuRow(Symbols.settings, '管理实例'),
+                  const SizedBox(height: 3),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 3,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    children: [
+                      Text(
+                        'Minecraft ${instance.version}',
+                        style: theme.typography.caption?.copyWith(
+                          color: theme.resources.textFillColorSecondary,
+                        ),
                       ),
-                      PopupMenuItem(
-                        value: _InstanceAction.duplicate,
-                        child: _MenuRow(Symbols.copy_all, '复制实例'),
-                      ),
-                      PopupMenuItem(
-                        value: _InstanceAction.export,
-                        child: _MenuRow(Symbols.ios_share, '导出整合包'),
-                      ),
-                      PopupMenuItem(
-                        value: _InstanceAction.repair,
-                        child: _MenuRow(Symbols.build, '校验文件'),
-                      ),
-                      PopupMenuItem(
-                        value: _InstanceAction.openFolder,
-                        child: _MenuRow(Symbols.folder_open, '打开文件夹'),
-                      ),
-                      PopupMenuDivider(),
-                      PopupMenuItem(
-                        value: _InstanceAction.delete,
-                        child: _MenuRow(Symbols.delete, '删除实例'),
-                      ),
+                      if (instance.loaderKind.isNotEmpty)
+                        LoaderBadge(
+                          kind: instance.loaderKind,
+                          buildNumber: instance.loaderBuild,
+                        ),
+                      if (instance.modCount > 0)
+                        _MiniTag('${instance.modCount} Mods'),
+                      if (instance.lastPlayedAt != null)
+                        _MiniTag(
+                          formatRelativeTime(instance.lastPlayedAt!),
+                        ),
                     ],
                   ),
                 ],
               ),
-              const SizedBox(height: 12),
-              Wrap(
-                spacing: 8,
-                runSpacing: 6,
+            ),
+            Button(
+              onPressed: onOpen,
+              child: const Text('Settings'),
+            ),
+            const SizedBox(width: 6),
+            FilledButton(
+              onPressed: onLaunch,
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
                 children: [
-                  LoaderBadge(
-                    kind: instance.loaderKind,
-                    buildNumber: instance.loaderBuild,
+                  Icon(
+                    instance.running ? Symbols.stop : Symbols.play_arrow,
+                    size: 14,
                   ),
-                  if (instance.modCount > 0)
-                    _Tag('${instance.modCount} Mods', colors.secondary),
-                  if (instance.running) _Tag('运行中', colors.tertiary),
-                  if (instance.lastPlayedAt != null)
-                    _Tag(
-                      formatRelativeTime(instance.lastPlayedAt!),
-                      colors.onSurfaceVariant,
-                    ),
+                  const SizedBox(width: 5),
+                  Text(instance.running ? 'Stop' : 'Launch'),
                 ],
               ),
-              const Spacer(),
-              Row(
-                children: [
-                  Expanded(
-                    child: FilledButton.icon(
-                      onPressed: widget.onLaunch,
-                      icon: Icon(
-                        instance.running ? Symbols.stop_circle : Symbols.play_arrow,
-                      ),
-                      label: Text(instance.running ? '停止' : '启动游戏'),
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                  OutlinedButton.icon(
-                    onPressed: widget.onOpen,
-                    icon: const Icon(Symbols.tune),
-                    label: const Text('管理'),
-                  ),
-                ],
+            ),
+            const SizedBox(width: 4),
+            DropDownButton(
+              buttonBuilder: (context, open) => IconButton(
+                onPressed: open,
+                icon: const Icon(Symbols.more_vert, size: 16),
               ),
-            ],
-          ),
-        ),
-      ),
+              items: [
+                MenuFlyoutItem(
+                  text: const Text('Duplicate'),
+                  onPressed: () => onAction(_InstanceAction.duplicate),
+                ),
+                MenuFlyoutItem(
+                  text: const Text('Export modpack'),
+                  onPressed: () => onAction(_InstanceAction.export),
+                ),
+                MenuFlyoutItem(
+                  text: const Text('Verify files'),
+                  onPressed: () => onAction(_InstanceAction.repair),
+                ),
+                MenuFlyoutItem(
+                  text: const Text('Open game directory'),
+                  onPressed: () => onAction(_InstanceAction.openFolder),
+                ),
+                const MenuFlyoutSeparator(),
+                MenuFlyoutItem(
+                  text: const Text('Delete instance'),
+                  onPressed: () => onAction(_InstanceAction.delete),
+                ),
+              ],
+            ),
+            const SizedBox(width: 4),
+          ],
         ),
       ),
     );
   }
 }
 
-class _MenuRow extends StatelessWidget {
-  const _MenuRow(this.icon, this.label);
+class _MiniTag extends StatelessWidget {
+  const _MiniTag(this.label, {this.color});
 
-  final IconData icon;
   final String label;
+  final Color? color;
 
   @override
   Widget build(BuildContext context) {
-    return Row(
-      children: [
-        Icon(icon, size: 20),
-        const SizedBox(width: 12),
-        Text(label),
-      ],
-    );
-  }
-}
-
-class _Tag extends StatelessWidget {
-  const _Tag(this.label, this.color);
-
-  final String label;
-  final Color color;
-
-  @override
-  Widget build(BuildContext context) {
+    final theme = FluentTheme.of(context);
+    final tint = color ?? theme.resources.textFillColorSecondary;
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+      padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
       decoration: BoxDecoration(
-        color: color.withValues(alpha: 0.12),
-        borderRadius: BorderRadius.circular(999),
+        color: tint.withValues(alpha: 0.12),
+        borderRadius: BorderRadius.circular(3),
       ),
       child: Text(
         label,
         style: TextStyle(
-          fontSize: 10.5,
-          fontWeight: FontWeight.w600,
-          color: color,
+          fontSize: 9.5,
+          color: tint,
+          fontWeight: FontWeight.w500,
         ),
       ),
-    );
-  }
-}
-
-class _InstanceAvatar extends StatelessWidget {
-  const _InstanceAvatar({required this.instance});
-
-  final InstanceVm instance;
-
-  @override
-  Widget build(BuildContext context) {
-    final colors = Theme.of(context).colorScheme;
-    return Container(
-      width: 54,
-      height: 54,
-      decoration: BoxDecoration(
-        color: colors.primaryContainer,
-        borderRadius: BorderRadius.circular(16),
-      ),
-      clipBehavior: Clip.antiAlias,
-      child: instance.icon == null
-          ? Icon(
-              Symbols.terrain,
-              color: colors.onPrimaryContainer,
-              size: 28,
-            )
-          : Image.file(
-              File(instance.icon!),
-              fit: BoxFit.cover,
-              errorBuilder: (_, __, ___) => Icon(
-                Symbols.terrain,
-                color: colors.onPrimaryContainer,
-                size: 28,
-              ),
-            ),
     );
   }
 }

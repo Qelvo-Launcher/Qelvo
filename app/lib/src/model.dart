@@ -32,7 +32,7 @@ class InstanceVm {
 
   bool get hasLoader => loaderKind.isNotEmpty;
   String get loaderLabel {
-    if (!hasLoader) return '原版';
+    if (!hasLoader) return 'Vanilla';
     final name = switch (loaderKind) {
       'legacyfabric' => 'Legacy Fabric',
       'neoforge' => 'NeoForge',
@@ -95,8 +95,8 @@ class AccountVm {
 
   String get kindLabel => switch (kind) {
     'microsoft' => 'Microsoft',
-    'yggdrasil' => '外置登录',
-    'offline' => '离线',
+    'yggdrasil' => 'External login',
+    'offline' => 'Offline',
     _ => kind,
   };
 }
@@ -402,12 +402,12 @@ String formatBytes(int bytes) {
 }
 
 String formatRelativeTime(int millis) {
-  if (millis <= 0) return '从未';
+  if (millis <= 0) return 'Never';
   final date = DateTime.fromMillisecondsSinceEpoch(millis);
   final diff = DateTime.now().difference(date);
-  if (diff.inMinutes < 1) return '刚刚';
-  if (diff.inHours < 1) return '${diff.inMinutes} 分钟前';
-  if (diff.inDays < 1) return '${diff.inHours} 小时前';
-  if (diff.inDays < 30) return '${diff.inDays} 天前';
+  if (diff.inMinutes < 1) return 'Just now';
+  if (diff.inHours < 1) return '${diff.inMinutes} min ago';
+  if (diff.inDays < 1) return '${diff.inHours} h ago';
+  if (diff.inDays < 30) return '${diff.inDays} d ago';
   return '${date.year}-${date.month.toString().padLeft(2, '0')}-${date.day.toString().padLeft(2, '0')}';
 }

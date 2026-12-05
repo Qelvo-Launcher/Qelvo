@@ -63,7 +63,7 @@ pub fn create(core: &Core, request: CreateInstanceRequest) -> Result<InstanceSum
     core.store.create_instance_dirs(&root, &id)?;
     core.store.save_instance(&root, &record)?;
     core.notify_instances();
-    core.toast("success", format!("已创建实例「{}」", record.name));
+    core.toast("success", format!("Created instance {}", record.name));
     Ok(record.summary(false, 0))
 }
 
@@ -158,7 +158,7 @@ pub fn update(core: &Core, request: UpdateInstanceRequest) -> Result<InstanceDet
 
 pub fn delete(core: &Core, id: &str) -> Result<()> {
     if core.is_running(id) {
-        bail!("请先停止该实例再删除");
+        bail!("Stop the instance before deleting it");
     }
     let root = core.game_root();
     let dir = core.store.instance_dir(&root, id)?;
@@ -167,7 +167,7 @@ pub fn delete(core: &Core, id: &str) -> Result<()> {
             .with_context(|| format!("failed to remove {}", dir.display()))?;
     }
     core.notify_instances();
-    core.toast("success", "实例已删除");
+    core.toast("success", "Instance deleted");
     Ok(())
 }
 
@@ -185,7 +185,7 @@ pub fn duplicate(core: &Core, id: &str) -> Result<InstanceSummary> {
     record.last_played_at = None;
     core.store.save_instance(&root, &record)?;
     core.notify_instances();
-    core.toast("success", "实例已复制");
+    core.toast("success", "Instance duplicated");
     Ok(record.summary(false, 0))
 }
 
@@ -217,7 +217,7 @@ pub fn set_icon(core: &Core, id: &str, source: &str) -> Result<String> {
     let dir = core.store.instance_dir(&root, id)?;
     let source_path = Path::new(source);
     if !source_path.is_file() {
-        bail!("图标文件不存在");
+        bail!("Icon file not found");
     }
     let ext = source_path
         .extension()
@@ -226,7 +226,7 @@ pub fn set_icon(core: &Core, id: &str, source: &str) -> Result<String> {
         .filter(|value| matches!(value.as_str(), "png" | "jpg" | "jpeg" | "webp"))
         .unwrap_or_else(|| "png".to_owned());
     let target = dir.join(format!("icon.{ext}"));
-    std::fs::copy(source_path, &target).context("无法复制图标文件")?;
+    std::fs::copy(source_path, &target).context("Could not copy the icon file")?;
     let mut record = core.store.load_instance(&root, id)?;
     record.icon = Some(target.to_string_lossy().to_string());
     core.store.save_instance(&root, &record)?;

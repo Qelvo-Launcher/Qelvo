@@ -24,10 +24,10 @@ fn core() -> Result<&'static Arc<Core>, String> {
     if let Some(core) = CORE.get() {
         return Ok(core);
     }
-    let core = Core::new().map_err(|error| format!("无法初始化 Qelvo 核心：{error}"))?;
+    let core = Core::new().map_err(|error| format!("Could not initialize the Qelvo core: {error}"))?;
     let _ = CORE.set(core);
     CORE.get()
-        .ok_or_else(|| "无法初始化 Qelvo 核心".to_owned())
+        .ok_or_else(|| "Could not initialize the Qelvo core".to_owned())
 }
 
 fn failure(error: impl std::fmt::Display) -> String {
@@ -71,7 +71,7 @@ pub fn get_settings() -> Result<Settings, String> {
 pub fn update_settings(settings: Settings) -> Result<AppSnapshot, String> {
     let core = core()?;
     core.save_settings(settings).map_err(failure)?;
-    core.toast("success", "设置已保存");
+    core.toast("success", "Settings saved");
     Ok(core.snapshot())
 }
 
@@ -107,7 +107,7 @@ pub fn repair_instance(id: String) -> Result<String, String> {
     let core = core()?.clone();
     let root = core.game_root();
     let record = core.store.load_instance(&root, &id).map_err(failure)?;
-    let task_id = core.task_start("install", format!("修复 {}", record.name));
+    let task_id = core.task_start("install", format!("Repairing {}", record.name));
     let core_ref = Arc::clone(&core);
     let task_for_task = task_id.clone();
     let id_for_task = id.clone();
@@ -116,7 +116,7 @@ pub fn repair_instance(id: String) -> Result<String, String> {
         match install::install_instance(Arc::clone(&core_ref), &record, &task_for_task, true) {
             Ok(()) => {
                 core_ref.task_finish(&task_for_task, None);
-                core_ref.toast("success", format!("「{name}」校验完成"));
+                core_ref.toast("success", format!("Verification finished for {name}"));
                 core_ref.notify_instances();
             }
             Err(error) => {
@@ -169,7 +169,7 @@ pub fn set_instance_icon(id: String, source: String) -> Result<String, String> {
 pub fn import_worlds(id: String, paths: Vec<String>) -> Result<u32, String> {
     let core = core()?;
     let count = mods::import_worlds(&core, &id, paths).map_err(failure)?;
-    core.toast("success", format!("已导入 {count} 个世界"));
+    core.toast("success", format!("Imported {count} worlds"));
     Ok(count)
 }
 
@@ -177,7 +177,7 @@ pub fn import_mods(id: String, paths: Vec<String>) -> Result<u32, String> {
     let core = core()?;
     let count = mods::import(&core, &id, paths).map_err(failure)?;
     core.notify_instances();
-    core.toast("success", format!("已导入 {count} 个文件"));
+    core.toast("success", format!("Imported {count} files"));
     Ok(count)
 }
 
@@ -204,7 +204,7 @@ pub fn import_packs(id: String, kind: String, paths: Vec<String>) -> Result<u32,
             count += 1;
         }
     }
-    core.toast("success", format!("已导入 {count} 个内容包"));
+    core.toast("success", format!("Imported {count} content packs"));
     Ok(count)
 }
 

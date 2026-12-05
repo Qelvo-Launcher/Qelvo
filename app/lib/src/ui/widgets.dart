@@ -1,12 +1,26 @@
-import 'package:material_ui/material_ui.dart';
+import 'package:fluent_ui/fluent_ui.dart';
 import 'package:material_symbols_icons/symbols.dart';
 
+import 'brand_icons.dart';
 
-const kContentMaxWidth = 1280.0;
-const kPagePadding = EdgeInsets.fromLTRB(32, 24, 32, 32);
+const kContentMaxWidth = 1180.0;
+const kPagePadding = EdgeInsets.fromLTRB(20, 16, 20, 20);
 
-class PageHeader extends StatelessWidget {
-  const PageHeader({
+TextStyle? fluentSecondary(BuildContext context) {
+  final theme = FluentTheme.of(context);
+  return theme.typography.body?.copyWith(
+    color: theme.resources.textFillColorSecondary,
+  );
+}
+
+Color fluentCardColor(BuildContext context) =>
+    FluentTheme.of(context).cardColor;
+
+Color fluentBorderColor(BuildContext context) =>
+    FluentTheme.of(context).resources.controlStrokeColorDefault;
+
+class QPageHeader extends StatelessWidget {
+  const QPageHeader({
     super.key,
     required this.title,
     this.subtitle,
@@ -19,12 +33,10 @@ class PageHeader extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final colors = Theme.of(context).colorScheme;
-    final text = Theme.of(context).textTheme;
+    final theme = FluentTheme.of(context);
     return Padding(
-      padding: const EdgeInsets.only(bottom: 24),
+      padding: const EdgeInsets.only(bottom: 18),
       child: Row(
-        crossAxisAlignment: CrossAxisAlignment.center,
         children: [
           Expanded(
             child: Column(
@@ -32,18 +44,16 @@ class PageHeader extends StatelessWidget {
               children: [
                 Text(
                   title,
-                  style: text.headlineMedium?.copyWith(
-                    fontWeight: FontWeight.w700,
-                    letterSpacing: -0.5,
-                    color: colors.onSurface,
+                  style: theme.typography.subtitle?.copyWith(
+                    fontWeight: FontWeight.w600,
                   ),
                 ),
                 if (subtitle != null) ...[
-                  const SizedBox(height: 6),
+                  const SizedBox(height: 2),
                   Text(
                     subtitle!,
-                    style: text.bodyLarge?.copyWith(
-                      color: colors.onSurfaceVariant,
+                    style: theme.typography.caption?.copyWith(
+                      color: theme.resources.textFillColorSecondary,
                     ),
                   ),
                 ],
@@ -52,7 +62,7 @@ class PageHeader extends StatelessWidget {
           ),
           ...trailing.map(
             (widget) => Padding(
-              padding: const EdgeInsets.only(left: 12),
+              padding: const EdgeInsets.only(left: 8),
               child: widget,
             ),
           ),
@@ -70,15 +80,15 @@ class SectionLabel extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
+    final theme = FluentTheme.of(context);
     return Padding(
-      padding: const EdgeInsets.only(bottom: 12, top: 8),
+      padding: const EdgeInsets.only(bottom: 8, top: 4),
       child: Row(
         children: [
           Text(
             label,
-            style: theme.textTheme.titleMedium?.copyWith(
-              fontWeight: FontWeight.w700,
+            style: theme.typography.bodyStrong?.copyWith(
+              fontWeight: FontWeight.w600,
             ),
           ),
           const Spacer(),
@@ -97,33 +107,36 @@ class LoaderBadge extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final colors = Theme.of(context).colorScheme;
-    final (label, icon, tint) = switch (kind) {
-      'fabric' => ('Fabric', Symbols.extension, colors.tertiary),
-      'legacyfabric' => ('Legacy Fabric', Symbols.extension, colors.tertiary),
-      'quilt' => ('Quilt', Symbols.layers, colors.secondary),
-      'forge' => ('Forge', Symbols.handyman, colors.primary),
-      'neoforge' => ('NeoForge', Symbols.bolt, colors.primary),
-      _ => ('原版', Symbols.grass, colors.onSurfaceVariant),
+    final theme = FluentTheme.of(context);
+    final accent = theme.accentColor;
+    final (label, tint) = switch (kind) {
+      'fabric' => ('Fabric', accent.light),
+      'legacyfabric' => ('Legacy Fabric', accent.light),
+      'quilt' => ('Quilt', accent.lighter),
+      'forge' => ('Forge', accent.normal),
+      'neoforge' => ('NeoForge', accent.normal),
+      _ => ('Vanilla', theme.resources.textFillColorSecondary),
     };
+    final asset = loaderIconAsset(kind) ?? 'minecraft';
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+      padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
       decoration: BoxDecoration(
         color: tint.withValues(alpha: 0.12),
-        borderRadius: BorderRadius.circular(999),
+        borderRadius: BorderRadius.circular(4),
       ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Icon(icon, size: 14, color: tint),
-          const SizedBox(width: 6),
+          BrandIcon(asset, size: 12, radius: 2),
+          const SizedBox(width: 4),
           Text(
             buildNumber == null || buildNumber!.isEmpty
                 ? label
                 : '$label ${buildNumber!}',
-            style: Theme.of(context).textTheme.labelMedium?.copyWith(
+            style: TextStyle(
+              fontSize: 10.5,
+              fontWeight: FontWeight.w500,
               color: tint,
-              fontWeight: FontWeight.w700,
             ),
           ),
         ],
@@ -137,25 +150,25 @@ class MetricPill extends StatelessWidget {
     super.key,
     required this.icon,
     required this.label,
-    this.color,
+    this.tint,
   });
 
   final IconData icon;
   final String label;
-  final Color? color;
+  final Color? tint;
 
   @override
   Widget build(BuildContext context) {
-    final colors = Theme.of(context).colorScheme;
-    final tint = color ?? colors.onSurfaceVariant;
+    final theme = FluentTheme.of(context);
+    final color = tint ?? theme.resources.textFillColorSecondary;
     return Row(
       mainAxisSize: MainAxisSize.min,
       children: [
-        Icon(icon, size: 15, color: tint),
-        const SizedBox(width: 5),
+        Icon(icon, size: 14, color: color),
+        const SizedBox(width: 4),
         Text(
           label,
-          style: Theme.of(context).textTheme.labelMedium?.copyWith(color: tint),
+          style: TextStyle(fontSize: 11, color: color),
         ),
       ],
     );
@@ -178,46 +191,38 @@ class EmptyState extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final colors = Theme.of(context).colorScheme;
-    final text = Theme.of(context).textTheme;
+    final theme = FluentTheme.of(context);
     return Center(
       child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 420),
+        constraints: const BoxConstraints(maxWidth: 380),
         child: Padding(
-          padding: const EdgeInsets.all(32),
+          padding: const EdgeInsets.all(24),
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              Container(
-                width: 84,
-                height: 84,
-                decoration: BoxDecoration(
-                  color: colors.secondaryContainer,
-                  borderRadius: BorderRadius.circular(28),
-                ),
-                child: Icon(
-                  icon,
-                  size: 40,
-                  color: colors.onSecondaryContainer,
-                ),
+              Icon(
+                icon,
+                size: 36,
+                color: theme.resources.textFillColorTertiary,
               ),
-              const SizedBox(height: 20),
+              const SizedBox(height: 14),
               Text(
                 title,
                 textAlign: TextAlign.center,
-                style: text.titleLarge?.copyWith(fontWeight: FontWeight.w700),
+                style: theme.typography.bodyStrong?.copyWith(
+                  fontWeight: FontWeight.w600,
+                ),
               ),
-              const SizedBox(height: 8),
+              const SizedBox(height: 4),
               Text(
                 message,
                 textAlign: TextAlign.center,
-                style: text.bodyMedium?.copyWith(
-                  color: colors.onSurfaceVariant,
-                  height: 1.5,
+                style: theme.typography.caption?.copyWith(
+                  color: theme.resources.textFillColorSecondary,
                 ),
               ),
               if (action != null) ...[
-                const SizedBox(height: 22),
+                const SizedBox(height: 16),
                 action!,
               ],
             ],
@@ -229,36 +234,31 @@ class EmptyState extends StatelessWidget {
 }
 
 class ErrorBanner extends StatelessWidget {
-  const ErrorBanner({super.key, required this.message, this.onDismiss});
+  const ErrorBanner({super.key, required this.message});
 
   final String message;
-  final VoidCallback? onDismiss;
 
   @override
   Widget build(BuildContext context) {
-    final colors = Theme.of(context).colorScheme;
+    final theme = FluentTheme.of(context);
     return Container(
-      margin: const EdgeInsets.only(bottom: 20),
-      padding: const EdgeInsets.all(16),
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
       decoration: BoxDecoration(
-        color: colors.errorContainer,
-        borderRadius: BorderRadius.circular(16),
+        color: Colors.red.normal.withValues(alpha: 0.08),
+        borderRadius: BorderRadius.circular(4),
+        border: Border.all(color: Colors.red.normal.withValues(alpha: 0.35)),
       ),
       child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Icon(Symbols.error, color: colors.onErrorContainer),
-          const SizedBox(width: 12),
+          Icon(Symbols.error, size: 16, color: Colors.red.normal),
+          const SizedBox(width: 8),
           Expanded(
-            child: Text(
+            child: SelectableText(
               message,
-              style: TextStyle(color: colors.onErrorContainer),
+              style: theme.typography.caption?.copyWith(color: Colors.red.normal),
             ),
           ),
-          if (onDismiss != null)
-            IconButton(
-              onPressed: onDismiss,
-              icon: Icon(Symbols.close, color: colors.onErrorContainer),
-            ),
         ],
       ),
     );
@@ -266,14 +266,17 @@ class ErrorBanner extends StatelessWidget {
 }
 
 class SetCardWidth extends StatelessWidget {
-  const SetCardWidth({super.key, required this.child, this.width = 360});
+  const SetCardWidth({super.key, required this.width, required this.child});
 
-  final Widget child;
   final double width;
+  final Widget child;
 
   @override
   Widget build(BuildContext context) {
-    return SizedBox(width: width, child: child);
+    return Align(
+      alignment: Alignment.topLeft,
+      child: SizedBox(width: width, child: child),
+    );
   }
 }
 
@@ -281,29 +284,22 @@ Future<bool> confirmDialog(
   BuildContext context, {
   required String title,
   required String message,
-  String confirmLabel = '确认',
+  String confirmLabel = 'OK',
   bool destructive = false,
 }) async {
-  final colors = Theme.of(context).colorScheme;
   final result = await showDialog<bool>(
     context: context,
-    builder: (context) => AlertDialog(
-      icon: Icon(destructive ? Symbols.warning : Symbols.help, color: destructive ? colors.error : null),
+    barrierDismissible: true,
+    builder: (context) => ContentDialog(
       title: Text(title),
       content: Text(message),
       actions: [
-        TextButton(
-          onPressed: () => Navigator.of(context).pop(false),
-          child: const Text('取消'),
+        Button(
+          onPressed: () => Navigator.pop(context, false),
+          child: const Text('Cancel'),
         ),
         FilledButton(
-          onPressed: () => Navigator.of(context).pop(true),
-          style: destructive
-              ? FilledButton.styleFrom(
-                  backgroundColor: colors.error,
-                  foregroundColor: colors.onError,
-                )
-              : null,
+          onPressed: () => Navigator.pop(context, true),
           child: Text(confirmLabel),
         ),
       ],
@@ -313,15 +309,12 @@ Future<bool> confirmDialog(
 }
 
 void showToast(BuildContext context, String message, {bool error = false}) {
-  final colors = Theme.of(context).colorScheme;
-  ScaffoldMessenger.of(context)
-    ..clearSnackBars()
-    ..showSnackBar(
-      SnackBar(
-        content: Text(message),
-        behavior: SnackBarBehavior.floating,
-        backgroundColor: error ? colors.errorContainer : null,
-        showCloseIcon: true,
-      ),
-    );
+  displayInfoBar(
+    context,
+    builder: (context, close) => InfoBar(
+      title: Text(message),
+      severity: error ? InfoBarSeverity.error : InfoBarSeverity.success,
+      onClose: close,
+    ),
+  );
 }

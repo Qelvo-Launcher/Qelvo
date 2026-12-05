@@ -134,7 +134,7 @@ pub fn install_modrinth_version(
     version: ContentVersion,
     kind: &str,
 ) -> Result<String> {
-    let task = core.task_start("download", format!("下载 {}", version.name));
+    let task = core.task_start("download", format!("Downloading {}", version.name));
     let task_for_task = task.clone();
     let core_for_task = Arc::clone(core);
     let instance_id = instance_id.to_owned();
@@ -215,7 +215,7 @@ async fn download_content(
     let target = unique_download_path(&target_dir, &file_name);
     let total = version.file_size.max(0) as u64;
     download_to_file(core, task_id, &version.download_url, &target, total, &version.sha1).await?;
-    core.log(instance_id, "info", format!("已安装 {}", file_name));
+    core.log(instance_id, "info", format!("Installed {}", file_name));
 
     // Install required dependencies (one level deep) so Modrinth installs work
     // like they do in dedicated launchers.
@@ -259,18 +259,18 @@ async fn download_content(
             core.log(
                 instance_id,
                 "warning",
-                format!("依赖 {} 下载失败：{error}", dep_file.filename),
+                format!("Failed to download dependency {}: {error}", dep_file.filename),
             );
         }
     }
 
-    core.toast("success", format!("已安装 {}", file_name));
+    core.toast("success", format!("Installed {}", file_name));
     Ok(())
 }
 
 pub fn apply_mod_update(core: &Arc<Core>, instance_id: &str, update: ModUpdate) -> Result<String> {
     let name = update.name.clone();
-    let task = core.task_start("download", format!("更新 {name}"));
+    let task = core.task_start("download", format!("Updating {name}"));
     let task_for_task = task.clone();
     let core_for_task = Arc::clone(core);
     let instance_id = instance_id.to_owned();
@@ -304,12 +304,12 @@ pub fn apply_mod_update(core: &Arc<Core>, instance_id: &str, update: ModUpdate) 
         match result {
             Ok(()) => {
                 core_for_task.task_finish(&task_for_task, None);
-                core_for_task.toast("success", format!("已更新 {name}"));
+                core_for_task.toast("success", format!("Updated {name}"));
                 core_for_task.notify_instances();
             }
             Err(error) => {
                 core_for_task.task_finish(&task_for_task, Some(error.to_string()));
-                core_for_task.toast("error", format!("更新 {name} 失败：{error}"));
+                core_for_task.toast("error", format!("Failed to update {name}: {error}"));
             }
         }
     });
@@ -369,7 +369,7 @@ pub async fn download_to_file(
     use futures_util::StreamExt;
     use tokio::io::AsyncWriteExt;
     if core.is_task_cancelled(task_id) {
-        bail!("任务已取消");
+        bail!("Task cancelled");
     }
     let response = core
         .http
@@ -395,7 +395,7 @@ pub async fn download_to_file(
         if core.is_task_cancelled(task_id) {
             drop(file);
             let _ = tokio::fs::remove_file(&temp).await;
-            bail!("任务已取消");
+            bail!("Task cancelled");
         }
         let chunk = chunk.context("download stream failed")?;
         downloaded = downloaded.saturating_add(chunk.len() as u64);
@@ -427,7 +427,7 @@ pub fn install_curseforge_file(
     file_name: String,
     kind: &str,
 ) -> Result<String> {
-    let task = core.task_start("download", format!("下载 {file_name}"));
+    let task = core.task_start("download", format!("Downloading {file_name}"));
     let task_for_task = task.clone();
     let core_for_task = Arc::clone(core);
     let instance_id = instance_id.to_owned();
@@ -445,14 +445,14 @@ pub fn install_curseforge_file(
                     0,
                 )
                 .await?;
-                core_for_task.toast("success", "已开始创建整合包实例");
+                core_for_task.toast("success", "Creating modpack instance");
                 return Ok::<_, anyhow::Error>(());
             }
             let dir = target_directory(&core_for_task, &instance_id, &kind)?;
             std::fs::create_dir_all(&dir)?;
             let target = unique_download_path(&dir, &safe_file_name(&file_name));
             download_to_file(&core_for_task, &task_for_task, &url, &target, 0, "").await?;
-            core_for_task.toast("success", format!("已安装 {file_name}"));
+            core_for_task.toast("success", format!("Installed {file_name}"));
             Ok::<_, anyhow::Error>(())
         }
         .await;
@@ -469,7 +469,7 @@ pub async fn curseforge_download_url(core: &Core, project_id: i64, file_id: i64)
         .settings_snapshot()
         .curseforge_api_key
         .filter(|key| !key.trim().is_empty())
-        .context("未配置 CurseForge API Key")?;
+        .context("CurseForge API key is not configured")?;
     let url = format!("{CURSEFORGE_BASE}/mods/{project_id}/files/{file_id}/download-url");
     let response = core
         .http
@@ -482,7 +482,7 @@ pub async fn curseforge_download_url(core: &Core, project_id: i64, file_id: i64)
         .get("data")
         .and_then(Value::as_str)
         .map(str::to_owned)
-        .context("CurseForge 未返回下载地址")
+        .context("CurseForge did not return a download URL")
 }
 
 pub fn search_curseforge(
@@ -497,7 +497,7 @@ pub fn search_curseforge(
         .settings_snapshot()
         .curseforge_api_key
         .filter(|key| !key.trim().is_empty())
-        .context("未配置 CurseForge API Key")?;
+        .context("CurseForge API key is not configured")?;
     let class_id = match project_type {
         "modpack" => "4471",
         "resourcepack" => "12",
@@ -595,7 +595,7 @@ pub fn list_curseforge_files(
         .settings_snapshot()
         .curseforge_api_key
         .filter(|key| !key.trim().is_empty())
-        .context("未配置 CurseForge API Key")?;
+        .context("CurseForge API key is not configured")?;
     let mut url = format!(
         "{CURSEFORGE_BASE}/mods/{project_id}/files?pageSize=50"
     );
@@ -731,7 +731,7 @@ pub fn upload_log(core: &Core, instance_id: &str) -> Result<String> {
         }
     }
     if text.trim().is_empty() {
-        bail!("没有可上传的日志");
+        bail!("No logs to upload");
     }
     const LIMIT: usize = 9 * 1024 * 1024;
     if text.len() > LIMIT {
@@ -759,12 +759,12 @@ pub fn upload_log(core: &Core, instance_id: &str) -> Result<String> {
             .get("url")
             .and_then(Value::as_str)
             .map(str::to_owned)
-            .context("mclo.gs 未返回链接")
+            .context("mclo.gs did not return a URL")
     } else {
         let error = value
             .get("error")
             .and_then(Value::as_str)
-            .unwrap_or("日志上传失败");
+            .unwrap_or("Log upload failed");
         bail!("{error}")
     }
 }
@@ -774,7 +774,7 @@ pub fn export_modpack(
     instance_id: &str,
     destination: String,
 ) -> Result<String> {
-    let task = core.task_start("export", "导出整合包");
+    let task = core.task_start("export", "Exporting modpack");
     let core_for_task = Arc::clone(core);
     let id = instance_id.to_owned();
     let task_for_task = task.clone();
@@ -791,12 +791,12 @@ pub fn export_modpack(
                 core_for_task.task_finish(&task_for_task, None);
                 core_for_task.toast(
                     "success",
-                    format!("整合包已导出到 {destination}"),
+                    format!("Modpack exported to {destination}"),
                 );
             }
             Err(error) => {
                 core_for_task.task_finish(&task_for_task, Some(error.to_string()));
-                core_for_task.toast("error", format!("导出失败：{error}"));
+                core_for_task.toast("error", format!("Export failed: {error}"));
             }
         }
     });
@@ -838,18 +838,18 @@ fn export_modpack_impl(
     }
     mods.sort();
     let total = mods.len() as i64;
-    core.task_update(task_id, 0, total, format!("整理 {} 个 Mod", mods.len()));
+    core.task_update(task_id, 0, total, format!("Collecting {} mods", mods.len()));
 
     let client = ferinth();
     for (index, path) in mods.iter().enumerate() {
         if core.is_task_cancelled(task_id) {
-            bail!("任务已取消");
+            bail!("Task cancelled");
         }
         let file_name = path
             .file_name()
             .map(|value| value.to_string_lossy().to_string())
             .unwrap_or_else(|| "mod.jar".to_owned());
-        core.task_update(task_id, index as i64, total, format!("分析 {file_name}"));
+        core.task_update(task_id, index as i64, total, format!("Analyzing {file_name}"));
         let hashes = match file_hashes(path) {
             Ok(value) => value,
             Err(_) => {
@@ -942,13 +942,13 @@ fn export_modpack_impl(
     let total = overrides.len() as i64;
     for (index, (relative, source)) in overrides.into_iter().enumerate() {
         if core.is_task_cancelled(task_id) {
-            bail!("任务已取消");
+            bail!("Task cancelled");
         }
         core.task_update(
             task_id,
             index as i64,
             total,
-            format!("打包 {relative}"),
+            format!("Packing {relative}"),
         );
         let mut source_file = std::fs::File::open(&source)?;
         zip.start_file(format!("overrides/{relative}"), options)?;

@@ -32,21 +32,21 @@ struct RemoteFile {
 pub fn import(core: Arc<Core>, archive_path: &str, name_override: Option<String>) -> Result<ImportResult> {
     let path = PathBuf::from(archive_path);
     if !path.is_file() {
-        bail!("模组包文件不存在");
+        bail!("Modpack file not found");
     }
-    let file = File::open(&path).context("无法打开模组包")?;
-    let mut archive = ZipArchive::new(file).context("不是有效的压缩包")?;
+    let file = File::open(&path).context("Could not open the modpack")?;
+    let mut archive = ZipArchive::new(file).context("Not a valid archive")?;
 
     let plan = if has_entry(&mut archive, "modrinth.index.json") {
         read_mrpack(&mut archive, &path, name_override)?
     } else if has_entry(&mut archive, "manifest.json") {
         read_curseforge(&mut archive, &path, name_override)?
     } else {
-        bail!("无法识别该模组包：缺少 modrinth.index.json 或 manifest.json")
+        bail!("Unrecognized modpack: missing modrinth.index.json or manifest.json")
     };
 
     if plan.game_version.trim().is_empty() {
-        bail!("模组包未声明 Minecraft 版本");
+        bail!("Modpack does not declare a Minecraft version");
     }
 
     let cached = core
@@ -57,7 +57,7 @@ pub fn import(core: Arc<Core>, archive_path: &str, name_override: Option<String>
     if let Some(parent) = cached.parent() {
         std::fs::create_dir_all(parent)?;
     }
-    std::fs::copy(&path, &cached).context("无法缓存模组包")?;
+    std::fs::copy(&path, &cached).context("Could not cache the modpack")?;
 
     let request = CreateInstanceRequest {
         name: plan.name.clone(),
@@ -72,7 +72,7 @@ pub fn import(core: Arc<Core>, archive_path: &str, name_override: Option<String>
     let root = core.game_root();
     let instance_dir = core.store.instance_dir(&root, &instance_id)?;
     let record = core.store.load_instance(&root, &instance_id)?;
-    let task_id = core.task_start("modpack", format!("导入模组包 {}", plan.name));
+    let task_id = core.task_start("modpack", format!("Importing modpack {}", plan.name));
     let core_ref = Arc::clone(&core);
     let id_for_task = instance_id.clone();
     let pack_name = plan.name.clone();
@@ -82,7 +82,7 @@ pub fn import(core: Arc<Core>, archive_path: &str, name_override: Option<String>
     let cache_path = cached.clone();
     core.runtime.spawn_blocking(move || {
         let result = (|| -> Result<()> {
-            core_ref.task_update(&task_for_task, 0, 0, "安装游戏与加载器");
+            core_ref.task_update(&task_for_task, 0, 0, "Installing game and loader");
             crate::core::install::install_instance(
                 Arc::clone(&core_ref),
                 &record,
@@ -94,7 +94,7 @@ pub fn import(core: Arc<Core>, archive_path: &str, name_override: Option<String>
             let total = required.len() as i64;
             for (index, remote) in required.into_iter().enumerate() {
                 if core_ref.is_task_cancelled(&task_for_task) {
-                    bail!("任务已取消");
+                    bail!("Task cancelled");
                 }
                 let relative = safe_relative(&remote.path)?;
                 let destination = target.join(relative);
@@ -102,7 +102,7 @@ pub fn import(core: Arc<Core>, archive_path: &str, name_override: Option<String>
                     &task_for_task,
                     index as i64,
                     total,
-                    format!("下载 {}", remote.path),
+                    format!("Downloading {}", remote.path),
                 );
                 let result = core_ref.runtime.block_on(download_remote(
                     &core_ref,
@@ -114,11 +114,11 @@ pub fn import(core: Arc<Core>, archive_path: &str, name_override: Option<String>
                     core_ref.log(
                         &id_for_task,
                         "warning",
-                        format!("跳过 {}：{error}", remote.path),
+                        format!("Skipped {}: {error}", remote.path),
                     );
                 }
             }
-            core_ref.task_update(&task_for_task, total, total, "解压模组包覆盖文件");
+            core_ref.task_update(&task_for_task, total, total, "Extracting modpack overrides");
             extract_overrides(&cache_path, &target, &plan.overrides_prefix)?;
             let _ = std::fs::remove_file(&cache_path);
             Ok(())
@@ -126,12 +126,12 @@ pub fn import(core: Arc<Core>, archive_path: &str, name_override: Option<String>
         match result {
             Ok(()) => {
                 core_ref.task_finish(&task_for_task, None);
-                core_ref.toast("success", format!("模组包「{pack_name}」导入完成"));
+                core_ref.toast("success", format!("Modpack {pack_name} imported"));
                 core_ref.notify_instances();
             }
             Err(error) => {
                 core_ref.task_finish(&task_for_task, Some(error.to_string()));
-                core_ref.toast("error", format!("导入失败：{error}"));
+                core_ref.toast("error", format!("Import failed: {error}"));
             }
         }
     });
@@ -180,17 +180,17 @@ fn read_mrpack(
     let mut text = String::new();
     archive
         .by_name("modrinth.index.json")
-        .context("缺少 modrinth.index.json")?
+        .context("Missing modrinth.index.json")?
         .read_to_string(&mut text)?;
-    let value: Value = serde_json::from_str(&text).context("modrinth.index.json 格式错误")?;
+    let value: Value = serde_json::from_str(&text).context("Invalid modrinth.index.json")?;
     let dependencies = value
         .get("dependencies")
         .and_then(Value::as_object)
-        .context("模组包缺少依赖信息")?;
+        .context("Modpack is missing dependency information")?;
     let game_version = dependencies
         .get("minecraft")
         .and_then(Value::as_str)
-        .context("模组包缺少 Minecraft 版本")?
+        .context("Modpack is missing the Minecraft version")?
         .to_owned();
     let mut loader_kind = String::new();
     let mut loader_build = String::new();
@@ -268,14 +268,14 @@ fn read_curseforge(
     let mut text = String::new();
     archive
         .by_name("manifest.json")
-        .context("缺少 manifest.json")?
+        .context("Missing manifest.json")?
         .read_to_string(&mut text)?;
-    let value: Value = serde_json::from_str(&text).context("manifest.json 格式错误")?;
+    let value: Value = serde_json::from_str(&text).context("Invalid manifest.json")?;
     let minecraft = value.get("minecraft").cloned().unwrap_or_default();
     let game_version = minecraft
         .get("version")
         .and_then(Value::as_str)
-        .context("缺少 Minecraft 版本")?
+        .context("Missing Minecraft version")?
         .to_owned();
     let loader = minecraft
         .get("modLoaders")
@@ -388,11 +388,11 @@ fn safe_relative(path: &str) -> Result<PathBuf> {
         match component {
             Component::Normal(part) => output.push(part),
             Component::CurDir => {}
-            _ => bail!("模组包包含非法路径：{path}"),
+            _ => bail!("Modpack contains an invalid path: {path}"),
         }
     }
     if output.as_os_str().is_empty() {
-        bail!("模组包包含空路径");
+        bail!("Modpack contains an empty path");
     }
     Ok(output)
 }

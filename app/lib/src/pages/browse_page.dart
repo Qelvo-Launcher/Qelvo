@@ -1,10 +1,9 @@
-import 'package:cached_network_image/cached_network_image.dart';
-import 'package:m3e_core/m3e_core.dart';
-import 'package:material_ui/material_ui.dart';
+import 'package:fluent_ui/fluent_ui.dart';
 import 'package:material_symbols_icons/symbols.dart';
 
 import '../controller.dart';
 import '../model.dart';
+import '../ui/brand_icons.dart';
 import '../ui/widgets.dart';
 
 class BrowsePage extends StatefulWidget {
@@ -22,27 +21,38 @@ class BrowsePage extends StatefulWidget {
 }
 
 class _BrowsePageState extends State<BrowsePage> {
+  static const _tabs = <(String, String, IconData)>[
+    ('game', 'Game', Symbols.sports_esports),
+    ('mod', 'Mod', Symbols.extension),
+    ('modpack', 'Modpack', Symbols.inventory_2),
+    ('resourcepack', 'Resource Packs', Symbols.photo_library),
+    ('shader', 'Shaders', Symbols.wb_sunny),
+  ];
+
   final _search = TextEditingController();
-  String _source = 'modrinth';
   String _type = 'game';
+  String _source = 'modrinth';
   String? _gameVersion;
   String? _loader;
-  List<VersionVm> _versions = const [];
+
   List<VersionVm> _gameVersions = const [];
   bool _loadingGames = true;
-  bool _loading = false;
-  bool _loadingMore = false;
-  bool _hasMore = true;
-  String? _error;
+  String? _gameError;
+
   List<ContentHitVm> _hits = const [];
+  bool _loading = false;
+  String? _error;
 
   @override
   void initState() {
     super.initState();
-    _search.addListener(() => setState(() {}));
-    _loadVersions();
     _loadGames();
-    _run();
+  }
+
+  @override
+  void dispose() {
+    _search.dispose();
+    super.dispose();
   }
 
   Future<void> _loadGames() async {
@@ -60,7 +70,7 @@ class _BrowsePageState extends State<BrowsePage> {
       if (!mounted) return;
       setState(() {
         _loadingGames = false;
-        _error = exception.toString();
+        _gameError = exception.toString();
       });
     }
   }
@@ -73,31 +83,12 @@ class _BrowsePageState extends State<BrowsePage> {
         .toList(growable: false);
   }
 
-  Future<void> _loadVersions() async {
-    try {
-      final versions = await widget.controller.versions();
-      if (!mounted) return;
-      setState(() => _versions = versions.take(80).toList(growable: false));
-    } catch (_) {
-      // Filters are optional; search still works without them.
-    }
-  }
-
-  @override
-  void dispose() {
-    _search.dispose();
-    super.dispose();
-  }
-
-  Future<void> _run({bool reset = true}) async {
-    if (_type == 'game' || _loading) return;
+  Future<void> _searchContent() async {
+    if (_loading) return;
     setState(() {
       _loading = true;
       _error = null;
-      if (reset) {
-        _hits = const [];
-        _hasMore = true;
-      }
+      _hits = const [];
     });
     try {
       final hits = await widget.controller.search(
@@ -111,7 +102,6 @@ class _BrowsePageState extends State<BrowsePage> {
       setState(() {
         _hits = hits;
         _loading = false;
-        _hasMore = hits.length >= 20;
       });
     } catch (exception) {
       if (!mounted) return;
@@ -122,462 +112,240 @@ class _BrowsePageState extends State<BrowsePage> {
     }
   }
 
-  Future<void> _loadMore() async {
-    if (_loading || _loadingMore || !_hasMore) return;
-    setState(() => _loadingMore = true);
-    try {
-      final more = await widget.controller.search(
-        _search.text.trim(),
-        source: _source,
-        projectType: _type,
-        gameVersion: _gameVersion,
-        loader: _loader,
-        offset: _hits.length,
-      );
-      if (!mounted) return;
-      setState(() {
-        _hits = [..._hits, ...more];
-        _hasMore = more.length >= 20;
-        _loadingMore = false;
-      });
-    } catch (exception) {
-      if (!mounted) return;
-      setState(() {
-        _loadingMore = false;
-        _error = exception.toString();
-      });
-    }
+  void _selectTab(String type) {
+    if (_type == type) return;
+    setState(() {
+      _type = type;
+      _hits = const [];
+      _error = null;
+    });
+    if (type != 'game') _searchContent();
   }
 
   @override
   Widget build(BuildContext context) {
-    final content = _type == 'game'
-        ? _buildGameBrowser(context)
-        : _buildContentBrowser(context);
-    return AnimatedSwitcher(
-      duration: const Duration(milliseconds: 240),
-      switchInCurve: Curves.easeOutCubic,
-      switchOutCurve: Curves.easeInCubic,
-      transitionBuilder: (child, animation) => FadeTransition(
-        opacity: animation,
-        child: SlideTransition(
-          position: Tween<Offset>(
-            begin: const Offset(0.02, 0),
-            end: Offset.zero,
-          ).animate(animation),
-          child: child,
-        ),
-      ),
-      child: KeyedSubtree(key: ValueKey(_type), child: content),
-    );
-  }
-
-  Widget _buildContentBrowser(BuildContext context) {
-    final hasQuery = _search.text.trim().isNotEmpty;
-    return CustomScrollView(
-      slivers: [
-        SliverPadding(
-          padding: kPagePadding,
-          sliver: SliverToBoxAdapter(
-            child: Center(
-              child: ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: kContentMaxWidth),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    const PageHeader(title: '下载'),
-                    Row(
-                      crossAxisAlignment: CrossAxisAlignment.start,
+    return ScaffoldPage(
+      padding: kPagePadding,
+      content: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              for (final tab in _tabs)
+                Padding(
+                  padding: const EdgeInsets.only(right: 4),
+                  child: ToggleButton(
+                    checked: _type == tab.$1,
+                    onChanged: (_) => _selectTab(tab.$1),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
                       children: [
-                        Expanded(
-                          child: SizedBox(
-                            height: 52,
-                            child: TextField(
-                              controller: _search,
-                              textInputAction: TextInputAction.search,
-                              onSubmitted: (_) => _run(),
-                              decoration: InputDecoration(
-                                hintText: '搜索项目名称，例如 Sodium、Iris、Create…',
-                                prefixIcon: const Icon(Symbols.search),
-                                suffixIcon: IconButton(
-                                  onPressed: () => _run(),
-                                  icon: const Icon(Symbols.arrow_forward),
-                                ),
-                              ),
-                            ),
-                          ),
-                        ),
-                        const SizedBox(width: 12),
-                        SizedBox(
-                          width: 176,
-                          child: DropdownButtonFormField<String>(
-                            initialValue: _source,
-                            isExpanded: true,
-                            decoration: const InputDecoration(
-                              isDense: true,
-                              prefixIcon: Icon(Symbols.storefront, size: 20),
-                            ),
-                            items: const [
-                              DropdownMenuItem(
-                                value: 'modrinth',
-                                child: Text('Modrinth'),
-                              ),
-                              DropdownMenuItem(
-                                value: 'curseforge',
-                                child: Text('CurseForge'),
-                              ),
-                            ],
-                            onChanged: (value) {
-                              if (value == null) return;
-                              setState(() => _source = value);
-                              _run();
-                            },
-                          ),
-                        ),
+                        Icon(tab.$3, size: 14),
+                        const SizedBox(width: 6),
+                        Text(tab.$2),
                       ],
                     ),
-                    const SizedBox(height: 16),
-                    Wrap(
-                      spacing: 8,
-                      children: [
-                        for (final entry in const [
-                          ('game', '游戏', Symbols.sports_esports),
-                          ('mod', 'Mod', Symbols.extension),
-                          ('modpack', '整合包', Symbols.inventory_2),
-                          ('resourcepack', '资源包', Symbols.photo_library),
-                          ('shader', '光影', Symbols.wb_sunny),
-                        ])
-                          ChoiceChip(
-                            selected: _type == entry.$1,
-                            onSelected: (_) {
-                              setState(() {
-                                _type = entry.$1;
-                                if (_type == 'resourcepack' ||
-                                    _type == 'shader') {
-                                  _loader = null;
-                                }
-                              });
-                              _run();
-                            },
-                            avatar: Icon(entry.$3, size: 18),
-                            label: Text(entry.$2),
-                          ),
-                      ],
-                    ),
-                    const SizedBox(height: 12),
-                    Wrap(
-                      spacing: 12,
-                      runSpacing: 8,
-                      children: [
-                        SizedBox(
-                          width: 190,
-                          child: DropdownButtonFormField<String?>(
-                            initialValue: _gameVersion,
-                            isExpanded: true,
-                            decoration: const InputDecoration(
-                              labelText: '游戏版本',
-                              isDense: true,
-                            ),
-                            items: [
-                              const DropdownMenuItem<String?>(
-                                value: null,
-                                child: Text('全部版本'),
-                              ),
-                              for (final version in _versions)
-                                DropdownMenuItem<String?>(
-                                  value: version.id,
-                                  child: Text(version.id),
-                                ),
-                            ],
-                            onChanged: (value) {
-                              setState(() => _gameVersion = value);
-                              _run();
-                            },
-                          ),
+                  ),
+                ),
+            ],
+          ),
+          const SizedBox(height: 12),
+          Row(
+            children: [
+              Expanded(
+                child: TextBox(
+                  controller: _search,
+                  placeholder: _type == 'game' ? 'Search Minecraft versions' : 'Search projects',
+                  prefix: const Padding(
+                    padding: EdgeInsets.only(left: 8),
+                    child: Icon(Symbols.search, size: 15),
+                  ),
+                  onSubmitted: (_) {
+                    if (_type == 'game') {
+                      setState(() {});
+                    } else {
+                      _searchContent();
+                    }
+                  },
+                ),
+              ),
+              if (_type != 'game') ...[
+                const SizedBox(width: 8),
+                SizedBox(
+                  width: 150,
+                  child: ComboBox<String>(
+                    value: _source,
+                    isExpanded: true,
+                    items: const [
+                      ComboBoxItem(
+                        value: 'modrinth',
+                        child: Row(
+                          children: [
+                            const BrandIcon('modrinth', size: 14, radius: 2),
+                            const SizedBox(width: 6),
+                            const Text('Modrinth'),
+                          ],
                         ),
-                        if (_type == 'mod' || _type == 'modpack')
-                          SizedBox(
-                            width: 170,
-                            child: DropdownButtonFormField<String?>(
-                              initialValue: _loader,
-                              isExpanded: true,
-                              decoration: const InputDecoration(
-                                labelText: '加载器',
-                                isDense: true,
-                              ),
-                              items: const [
-                                DropdownMenuItem<String?>(
-                                  value: null,
-                                  child: Text('全部加载器'),
-                                ),
-                                DropdownMenuItem<String?>(
-                                  value: 'fabric',
-                                  child: Text('Fabric'),
-                                ),
-                                DropdownMenuItem<String?>(
-                                  value: 'quilt',
-                                  child: Text('Quilt'),
-                                ),
-                                DropdownMenuItem<String?>(
-                                  value: 'forge',
-                                  child: Text('Forge'),
-                                ),
-                                DropdownMenuItem<String?>(
-                                  value: 'neoforge',
-                                  child: Text('NeoForge'),
-                                ),
-                                DropdownMenuItem<String?>(
-                                  value: 'legacyfabric',
-                                  child: Text('Legacy Fabric'),
-                                ),
-                              ],
-                              onChanged: (value) {
-                                setState(() => _loader = value);
-                                _run();
-                              },
-                            ),
-                          ),
-                        if (_gameVersion != null || _loader != null)
-                          Align(
-                            alignment: Alignment.center,
-                            child: TextButton.icon(
-                              onPressed: () {
-                                setState(() {
-                                  _gameVersion = null;
-                                  _loader = null;
-                                });
-                                _run();
-                              },
-                              icon: const Icon(
-                                Symbols.filter_alt_off,
-                                size: 18,
-                              ),
-                              label: const Text('清除筛选'),
-                            ),
-                          ),
-                      ],
-                    ),
-                    const SizedBox(height: 20),
-                    if (_error != null) ...[
-                      if (_source == 'curseforge' &&
-                          _error!.contains('CurseForge API Key'))
-                        _HintCard(
-                          icon: Symbols.key,
-                          title: '需要 CurseForge API Key',
-                          message: '前往「设置」填入 CurseForge API Key 后即可使用 CurseForge 搜索。',
-                        )
-                      else
-                        ErrorBanner(message: _error!),
+                      ),
+                      ComboBoxItem(
+                        value: 'curseforge',
+                        child: Row(
+                          children: [
+                            const BrandIcon('curseforge', size: 14, radius: 2),
+                            const SizedBox(width: 6),
+                            const Text('CurseForge'),
+                          ],
+                        ),
+                      ),
                     ],
-                    if (_loading)
-                      const Padding(
-                        padding: EdgeInsets.symmetric(vertical: 72),
-                        child: Center(
-                          child: M3ECircularWavyProgressIndicator(),
-                        ),
-                      )
-                    else if (_hits.isEmpty)
-                      SizedBox(
-                        height: 300,
-                        child: EmptyState(
-                          icon: hasQuery
-                              ? Symbols.search_off
-                              : Symbols.travel_explore,
-                          title: hasQuery ? '没有找到内容' : '搜索 Minecraft 内容',
-                          message: hasQuery ? '尝试更换关键词或调整筛选条件。' : '输入项目名称，从 Modrinth 或 CurseForge 安装 Mod、整合包、资源包与光影。',
-                        ),
-                      )
-                    else
-                      LayoutBuilder(
-                        builder: (context, constraints) {
-                          final columns = constraints.maxWidth >= 1080
-                              ? 3
-                              : constraints.maxWidth >= 700
-                              ? 2
-                              : 1;
-                          const gap = 16.0;
-                          final width =
-                              (constraints.maxWidth - gap * (columns - 1)) /
-                              columns;
-                          return Wrap(
-                            spacing: gap,
-                            runSpacing: gap,
-                            children: [
-                              for (final hit in _hits)
-                                SizedBox(
-                                  width: width,
-                                  child: _HitCard(
-                                    hit: hit,
-                                    source: _source,
-                                    onTap: () => _openProject(hit),
-                                  ),
-                                ),
-                            ],
-                          );
-                        },
-                      ),
-                    if (!_loading && _hits.isNotEmpty && _hasMore)
-                      Padding(
-                        padding: const EdgeInsets.only(top: 20),
-                        child: Center(
-                          child: OutlinedButton.icon(
-                            onPressed: _loadingMore ? null : _loadMore,
-                            icon: _loadingMore
-                                ? const SizedBox(
-                                    width: 16,
-                                    height: 16,
-                                    child: CircularProgressIndicator(
-                                      strokeWidth: 2,
-                                    ),
-                                  )
-                                : const Icon(Symbols.expand_more),
-                            label: Text(_loadingMore ? '正在加载…' : '加载更多'),
-                          ),
-                        ),
-                      ),
-                    const SizedBox(height: 40),
-                  ],
+                    onChanged: (value) {
+                      if (value == null) return;
+                      setState(() => _source = value);
+                      _searchContent();
+                    },
+                  ),
                 ),
-              ),
-            ),
+                const SizedBox(width: 6),
+                SizedBox(
+                  width: 120,
+                  child: ComboBox<String?>(
+                    value: _gameVersion,
+                    placeholder: const Text('Game version'),
+                    isExpanded: true,
+                    items: [
+                      const ComboBoxItem(value: null, child: Text('All versions')),
+                      for (final version in _gameVersions.take(60))
+                        ComboBoxItem(
+                          value: version.id,
+                          child: Text(version.id),
+                        ),
+                    ],
+                    onChanged: (value) {
+                      setState(() => _gameVersion = value);
+                      _searchContent();
+                    },
+                  ),
+                ),
+                const SizedBox(width: 6),
+                SizedBox(
+                  width: 100,
+                  child: ComboBox<String?>(
+                    value: _loader,
+                    placeholder: const Text('Loader'),
+                    isExpanded: true,
+                    items: const [
+                      ComboBoxItem(value: null, child: Text('All')),
+                      ComboBoxItem(value: 'fabric', child: Text('Fabric')),
+                      ComboBoxItem(value: 'quilt', child: Text('Quilt')),
+                      ComboBoxItem(value: 'forge', child: Text('Forge')),
+                      ComboBoxItem(value: 'neoforge', child: Text('NeoForge')),
+                      ComboBoxItem(value: 'legacyfabric', child: Text('Legacy')),
+                    ],
+                    onChanged: (value) {
+                      setState(() => _loader = value);
+                      _searchContent();
+                    },
+                  ),
+                ),
+                const SizedBox(width: 6),
+                FilledButton(
+                  onPressed: _searchContent,
+                  child: const Text('Search'),
+                ),
+              ],
+            ],
           ),
-        ),
-      ],
+          const SizedBox(height: 12),
+          if (_type == 'game')
+            Expanded(child: _buildGames(context))
+          else
+            Expanded(child: _buildContent(context)),
+        ],
+      ),
     );
   }
 
-  Widget _buildGameBrowser(BuildContext context) {
-    final colors = Theme.of(context).colorScheme;
+  Widget _buildGames(BuildContext context) {
+    final theme = FluentTheme.of(context);
+    if (_loadingGames) {
+      return const Center(child: ProgressRing());
+    }
+    if (_gameError != null) {
+      return Center(child: ErrorBanner(message: _gameError!));
+    }
     final versions = _filteredGames;
-    return CustomScrollView(
-      slivers: [
-        SliverPadding(
-          padding: kPagePadding,
-          sliver: SliverToBoxAdapter(
-            child: Center(
-              child: ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: kContentMaxWidth),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      '安装游戏',
-                      style: Theme.of(context).textTheme.titleLarge?.copyWith(
-                        fontWeight: FontWeight.w700,
-                      ),
-                    ),
-                    const SizedBox(height: 2),
-                    Text(
-                      '选择 Minecraft 版本，然后安装加载器并创建实例',
-                      style: TextStyle(color: colors.onSurfaceVariant),
-                    ),
-                    const SizedBox(height: 16),
-                    TextField(
-                      controller: _search,
-                      decoration: const InputDecoration(
-                        hintText: '搜索 Minecraft 版本',
-                        prefixIcon: Icon(Symbols.search),
-                      ),
-                    ),
-                    const SizedBox(height: 12),
-                    Wrap(
-                      spacing: 8,
-                      children: [
-                        for (final entry in const [
-                          ('game', '游戏', Symbols.sports_esports),
-                          ('mod', 'Mod', Symbols.extension),
-                          ('modpack', '整合包', Symbols.inventory_2),
-                          ('resourcepack', '资源包', Symbols.photo_library),
-                          ('shader', '光影', Symbols.wb_sunny),
-                        ])
-                          ChoiceChip(
-                            selected: _type == entry.$1,
-                            onSelected: (_) {
-                              setState(() => _type = entry.$1);
-                              if (entry.$1 != 'game') _run();
-                            },
-                            avatar: Icon(entry.$3, size: 18),
-                            label: Text(entry.$2),
-                          ),
-                      ],
-                    ),
-                    const SizedBox(height: 16),
-                    SizedBox(
-                      height: 620,
-                      child: _loadingGames
-                          ? const Center(
-                              child: M3ECircularWavyProgressIndicator(),
-                            )
-                          : versions.isEmpty
-                          ? const EmptyState(
-                              icon: Symbols.search_off,
-                              title: '没有匹配的版本',
-                              message: '尝试更换搜索关键词。',
-                            )
-                          : M3ESegmentedList.builder(
-                              itemCount: versions.length,
-                              margin: const EdgeInsets.only(bottom: 12),
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 14,
-                                vertical: 11,
-                              ),
-                              outerRadius: 16,
-                              innerRadius: 5,
-                              gap: 2,
-                              isSelected: (index) => false,
-                              onTap: (index) => widget.onInstallGame(
-                                versions[index].id,
-                              ),
-                              itemBuilder: (context, index) {
-                                final version = versions[index];
-                                return Row(
-                                  children: [
-                                    Icon(
-                                      version.kind == 'snapshot'
-                                          ? Symbols.science
-                                          : Symbols.deployed_code,
-                                      size: 20,
-                                      color: colors.onSurfaceVariant,
-                                    ),
-                                    const SizedBox(width: 12),
-                                    Expanded(
-                                      child: Text(
-                                        version.id,
-                                        maxLines: 1,
-                                        overflow: TextOverflow.ellipsis,
-                                        style: const TextStyle(
-                                          fontWeight: FontWeight.w600,
-                                          fontSize: 13.5,
-                                        ),
-                                      ),
-                                    ),
-                                    _VersionKindBadge(kind: version.kind),
-                                    const SizedBox(width: 12),
-                                    FilledButton.tonal(
-                                      onPressed: () => widget.onInstallGame(
-                                        version.id,
-                                      ),
-                                      child: const Text('安装'),
-                                    ),
-                                  ],
-                                );
-                              },
-                            ),
-                    ),
-                    const SizedBox(height: 40),
-                  ],
+    if (versions.isEmpty) {
+      return const EmptyState(
+        icon: Symbols.search_off,
+        title: 'No matching versions',
+        message: 'Try a different search term.',
+      );
+    }
+    return ListView.separated(
+      itemCount: versions.length,
+      separatorBuilder: (_, __) => const SizedBox(height: 4),
+      itemBuilder: (context, index) {
+        final version = versions[index];
+        return Card(
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+          child: Row(
+            children: [
+              const BrandIcon('minecraft', size: 18, radius: 2),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Text(
+                  version.id,
+                  style: theme.typography.body?.copyWith(
+                    fontWeight: FontWeight.w500,
+                  ),
                 ),
               ),
-            ),
+              _VersionBadge(kind: version.kind),
+              const SizedBox(width: 10),
+              FilledButton(
+                onPressed: () => widget.onInstallGame(version.id),
+                child: const Text('Install'),
+              ),
+            ],
           ),
-        ),
-      ],
+        );
+      },
     );
   }
 
-  Future<void> _openProject(ContentHitVm hit) async {
+  Widget _buildContent(BuildContext context) {
+    if (_loading) return const Center(child: ProgressRing());
+    if (_error != null) {
+      return Center(child: ErrorBanner(message: _error!));
+    }
+    if (_hits.isEmpty) {
+      return const EmptyState(
+        icon: Symbols.travel_explore,
+        title: 'Search for content',
+        message: 'Search mods, modpacks, resource packs and shaders on Modrinth or CurseForge.',
+      );
+    }
+    return GridView.builder(
+      gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
+        maxCrossAxisExtent: 360,
+        mainAxisExtent: 168,
+        crossAxisSpacing: 10,
+        mainAxisSpacing: 10,
+      ),
+      itemCount: _hits.length,
+      itemBuilder: (context, index) {
+        final hit = _hits[index];
+        return _HitCard(
+          hit: hit,
+          onTap: () => _openProject(context, hit),
+        );
+      },
+    );
+  }
+
+  Future<void> _openProject(BuildContext context, ContentHitVm hit) async {
     if (widget.controller.instances.isEmpty && _type != 'modpack') {
-      showToast(context, '请先创建一个实例，再安装内容');
+      showToast(context, 'Create an instance before installing content');
       return;
     }
     await showDialog<void>(
@@ -586,218 +354,184 @@ class _BrowsePageState extends State<BrowsePage> {
         controller: widget.controller,
         hit: hit,
         source: _source,
-        type: _type,
+        kind: _type,
       ),
     );
   }
 }
 
-class _HintCard extends StatelessWidget {
-  const _HintCard({
-    required this.icon,
-    required this.title,
-    required this.message,
-  });
+class _VersionBadge extends StatelessWidget {
+  const _VersionBadge({required this.kind});
 
-  final IconData icon;
-  final String title;
-  final String message;
+  final String kind;
 
   @override
   Widget build(BuildContext context) {
-    final colors = Theme.of(context).colorScheme;
+    final theme = FluentTheme.of(context);
+    final snapshot = kind == 'snapshot';
+    final old = kind == 'old_beta' || kind == 'old_alpha';
+    final tint = snapshot
+        ? Colors.orange.normal
+        : old
+        ? theme.resources.textFillColorTertiary
+        : Colors.green.normal;
     return Container(
-      margin: const EdgeInsets.only(bottom: 20),
-      padding: const EdgeInsets.all(18),
+      padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
       decoration: BoxDecoration(
-        color: colors.secondaryContainer,
-        borderRadius: BorderRadius.circular(18),
+        color: tint.withValues(alpha: 0.12),
+        borderRadius: BorderRadius.circular(3),
       ),
-      child: Row(
-        children: [
-          Icon(icon, color: colors.onSecondaryContainer),
-          const SizedBox(width: 14),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  title,
-                  style: TextStyle(
-                    fontWeight: FontWeight.w700,
-                    color: colors.onSecondaryContainer,
-                  ),
-                ),
-                const SizedBox(height: 4),
-                Text(
-                  message,
-                  style: TextStyle(color: colors.onSecondaryContainer),
-                ),
-              ],
-            ),
-          ),
-        ],
+      child: Text(
+        snapshot
+            ? 'Snapshot'
+            : old
+            ? 'Old'
+            : 'Release',
+        style: TextStyle(fontSize: 9.5, color: tint),
       ),
     );
   }
 }
 
-class _HitCard extends StatefulWidget {
-  const _HitCard({
-    required this.hit,
-    required this.source,
-    required this.onTap,
-  });
+class _HitCard extends StatelessWidget {
+  const _HitCard({required this.hit, required this.onTap});
 
   final ContentHitVm hit;
-  final String source;
   final VoidCallback onTap;
 
   @override
-  State<_HitCard> createState() => _HitCardState();
-}
-
-class _HitCardState extends State<_HitCard> {
-  bool _hover = false;
-
-  @override
   Widget build(BuildContext context) {
-    final colors = Theme.of(context).colorScheme;
-    final hit = widget.hit;
-    return MouseRegion(
-      onEnter: (_) => setState(() => _hover = true),
-      onExit: (_) => setState(() => _hover = false),
-      child: AnimatedScale(
-        scale: _hover ? 1.01 : 1,
-        duration: const Duration(milliseconds: 180),
-        child: _CardSurface(
-          color: Color.alphaBlend(
-            colors.primary.withValues(alpha: _hover ? 0.08 : 0.04),
-            colors.surfaceContainerLow,
+    final theme = FluentTheme.of(context);
+    return HoverButton(
+      onPressed: onTap,
+      builder: (context, states) {
+        return Container(
+          decoration: BoxDecoration(
+            color: states.isHovered
+                ? theme.resources.subtleFillColorSecondary
+                : theme.cardColor,
+            borderRadius: BorderRadius.circular(4),
+            border: Border.all(
+              color: theme.resources.controlStrokeColorDefault,
+            ),
           ),
-          onTap: widget.onTap,
-          child: Padding(
-            padding: const EdgeInsets.all(16),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    ClipRRect(
-                      borderRadius: BorderRadius.circular(14),
+          padding: const EdgeInsets.all(12),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  ClipRRect(
+                    borderRadius: BorderRadius.circular(4),
+                    child: SizedBox(
+                      width: 40,
+                      height: 40,
                       child: hit.iconUrl == null
-                          ? Container(
-                              width: 54,
-                              height: 54,
-                              color: colors.secondaryContainer,
+                          ? ColoredBox(
+                              color: theme.resources.subtleFillColorSecondary,
                               child: Icon(
                                 Symbols.extension,
-                                color: colors.onSecondaryContainer,
+                                size: 20,
+                                color: theme.resources.textFillColorSecondary,
                               ),
                             )
-                          : CachedNetworkImage(
-                              imageUrl: hit.iconUrl!,
-                              width: 54,
-                              height: 54,
+                          : Image.network(
+                              hit.iconUrl!,
                               fit: BoxFit.cover,
-                              errorWidget: (_, __, ___) => Container(
-                                width: 54,
-                                height: 54,
-                                color: colors.secondaryContainer,
+                              errorBuilder: (_, __, ___) => ColoredBox(
+                                color: theme
+                                    .resources
+                                    .subtleFillColorSecondary,
                                 child: Icon(
                                   Symbols.extension,
-                                  color: colors.onSecondaryContainer,
+                                  size: 20,
+                                  color: theme
+                                      .resources
+                                      .textFillColorSecondary,
                                 ),
                               ),
                             ),
                     ),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            hit.title,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: Theme.of(context).textTheme.titleMedium
-                                ?.copyWith(fontWeight: FontWeight.w700),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          hit.title,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: theme.typography.body?.copyWith(
+                            fontWeight: FontWeight.w600,
                           ),
-                          const SizedBox(height: 3),
-                          Text(
-                            hit.author.isEmpty ? '未知作者' : hit.author,
-                            style: TextStyle(
-                              color: colors.onSurfaceVariant,
-                              fontSize: 12,
-                            ),
+                        ),
+                        Text(
+                          hit.author.isEmpty ? 'Unknown author' : hit.author,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: theme.typography.caption?.copyWith(
+                            color: theme.resources.textFillColorSecondary,
                           ),
-                          const SizedBox(height: 4),
-                          Row(
-                            children: [
-                              Icon(
-                                Symbols.download,
-                                size: 13,
-                                color: colors.onSurfaceVariant,
-                              ),
-                              const SizedBox(width: 4),
-                              Text(
-                                _formatDownloads(hit.downloads),
-                                style: TextStyle(
-                                  color: colors.onSurfaceVariant,
-                                  fontSize: 12,
-                                ),
-                              ),
-                            ],
-                          ),
-                        ],
-                      ),
+                        ),
+                      ],
                     ),
-                  ],
-                ),
-                const SizedBox(height: 12),
-                Text(
+                  ),
+                  Icon(
+                    Symbols.download,
+                    size: 12,
+                    color: theme.resources.textFillColorTertiary,
+                  ),
+                  const SizedBox(width: 3),
+                  Text(
+                    _formatDownloads(hit.downloads),
+                    style: theme.typography.caption?.copyWith(
+                      fontSize: 10,
+                      color: theme.resources.textFillColorTertiary,
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 8),
+              Expanded(
+                child: Text(
                   hit.description,
                   maxLines: 3,
                   overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    color: colors.onSurfaceVariant,
+                  style: theme.typography.caption?.copyWith(
+                    color: theme.resources.textFillColorSecondary,
                     height: 1.4,
-                    fontSize: 13,
                   ),
                 ),
-                if (hit.categories.isNotEmpty) ...[
-                  const SizedBox(height: 12),
-                  Wrap(
-                    spacing: 6,
-                    runSpacing: 4,
-                    children: [
-                      for (final category in hit.categories.take(3))
-                        Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 8,
-                            vertical: 3,
-                          ),
-                          decoration: BoxDecoration(
-                            color: colors.surfaceContainerHighest,
-                            borderRadius: BorderRadius.circular(999),
-                          ),
-                          child: Text(
-                            category,
-                            style: TextStyle(
-                              fontSize: 10,
-                              color: colors.onSurfaceVariant,
-                            ),
+              ),
+              if (hit.categories.isNotEmpty)
+                Wrap(
+                  spacing: 4,
+                  children: [
+                    for (final category in hit.categories.take(3))
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 5,
+                          vertical: 1,
+                        ),
+                        decoration: BoxDecoration(
+                          color: theme.resources.subtleFillColorSecondary,
+                          borderRadius: BorderRadius.circular(3),
+                        ),
+                        child: Text(
+                          category,
+                          style: theme.typography.caption?.copyWith(
+                            fontSize: 9.5,
+                            color: theme.resources.textFillColorSecondary,
                           ),
                         ),
-                    ],
-                  ),
-                ],
-              ],
-            ),
+                      ),
+                  ],
+                ),
+            ],
           ),
-        ),
-      ),
+        );
+      },
     );
   }
 
@@ -817,24 +551,24 @@ class _ProjectDialog extends StatefulWidget {
     required this.controller,
     required this.hit,
     required this.source,
-    required this.type,
+    required this.kind,
   });
 
   final AppController controller;
   final ContentHitVm hit;
   final String source;
-  final String type;
+  final String kind;
 
   @override
   State<_ProjectDialog> createState() => _ProjectDialogState();
 }
 
 class _ProjectDialogState extends State<_ProjectDialog> {
-  InstanceVm? _target;
   List<ContentVersionVm> _versions = const [];
   bool _loading = true;
   String? _error;
   String? _installing;
+  InstanceVm? _target;
 
   @override
   void initState() {
@@ -843,20 +577,13 @@ class _ProjectDialogState extends State<_ProjectDialog> {
     _load();
   }
 
-  String get _kind => widget.type == 'mod' ? 'mod' : widget.type;
-
   Future<void> _load() async {
-    setState(() {
-      _loading = true;
-      _error = null;
-    });
     try {
-      final instance = _target ?? widget.controller.instances.firstOrNull;
       final versions = await widget.controller.contentVersions(
         widget.hit.id,
         source: widget.source,
-        gameVersion: _kind == 'modpack' ? null : instance?.version,
-        loader: widget.type == 'mod' ? instance?.loaderKind : null,
+        gameVersion: widget.kind == 'modpack' ? null : _target?.version,
+        loader: widget.kind == 'mod' ? _target?.loaderKind : null,
       );
       if (!mounted) return;
       setState(() {
@@ -873,22 +600,23 @@ class _ProjectDialogState extends State<_ProjectDialog> {
   }
 
   Future<void> _install(ContentVersionVm version) async {
-    final isPack = _kind == 'modpack';
-    final target = _target;
-    if (!isPack && target == null) return;
     setState(() => _installing = version.id);
     try {
       await widget.controller.installContent(
-        target?.id ?? '',
+        _target?.id ?? '',
         version,
         source: widget.source,
-        kind: _kind,
+        kind: widget.kind,
       );
       if (!mounted) return;
-      showToast(context, isPack ? '已开始创建整合包实例' : '已开始安装 ${version.name}');
+      showToast(
+        context,
+        widget.kind == 'modpack'
+            ? 'Creating modpack instance'
+            : 'Installing ${version.name}',
+      );
     } catch (exception) {
-      if (!mounted) return;
-      showToast(context, exception.toString(), error: true);
+      if (mounted) showToast(context, exception.toString(), error: true);
     } finally {
       if (mounted) setState(() => _installing = null);
     }
@@ -896,185 +624,121 @@ class _ProjectDialogState extends State<_ProjectDialog> {
 
   @override
   Widget build(BuildContext context) {
-    final colors = Theme.of(context).colorScheme;
-    final hit = widget.hit;
-    return Dialog(
-      clipBehavior: Clip.antiAlias,
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 760, maxHeight: 760),
+    final theme = FluentTheme.of(context);
+    return ContentDialog(
+      title: Text(widget.hit.title),
+      content: SizedBox(
+        width: 620,
+        height: 460,
         child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Container(
-              padding: const EdgeInsets.all(22),
-              decoration: BoxDecoration(
-                gradient: LinearGradient(
-                  colors: [
-                    colors.primaryContainer.withValues(alpha: 0.7),
-                    colors.surface,
-                  ],
-                  begin: Alignment.topLeft,
-                  end: Alignment.bottomRight,
-                ),
+            Text(
+              widget.hit.description,
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+              style: theme.typography.caption?.copyWith(
+                color: theme.resources.textFillColorSecondary,
               ),
-              child: Row(
+            ),
+            if (widget.kind != 'modpack') ...[
+              const SizedBox(height: 10),
+              Row(
                 children: [
-                  ClipRRect(
-                    borderRadius: BorderRadius.circular(16),
-                    child: hit.iconUrl == null
-                        ? Container(
-                            width: 64,
-                            height: 64,
-                            color: colors.secondaryContainer,
-                            child: const Icon(Symbols.extension),
-                          )
-                        : CachedNetworkImage(
-                            imageUrl: hit.iconUrl!,
-                            width: 64,
-                            height: 64,
-                            fit: BoxFit.cover,
-                            errorWidget: (_, __, ___) => Container(
-                              width: 64,
-                              height: 64,
-                              color: colors.secondaryContainer,
-                              child: const Icon(Symbols.extension),
+                  const Text('Install to'),
+                  const SizedBox(width: 8),
+                  SizedBox(
+                    width: 320,
+                    child: ComboBox<String>(
+                      value: _target?.id,
+                      isExpanded: true,
+                      items: [
+                        for (final instance in widget.controller.instances)
+                          ComboBoxItem(
+                            value: instance.id,
+                            child: Text(
+                              '${instance.name} · ${instance.version}',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
                             ),
                           ),
-                  ),
-                  const SizedBox(width: 16),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          hit.title,
-                          style: Theme.of(context).textTheme.headlineSmall
-                              ?.copyWith(fontWeight: FontWeight.w800),
-                        ),
-                        const SizedBox(height: 4),
-                        Text(
-                          hit.description,
-                          maxLines: 2,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(color: colors.onSurfaceVariant),
-                        ),
                       ],
+                      onChanged: (value) {
+                        final instance = widget.controller.instances
+                            .where((item) => item.id == value)
+                            .firstOrNull;
+                        if (instance != null) {
+                          setState(() => _target = instance);
+                          _load();
+                        }
+                      },
                     ),
-                  ),
-                  IconButton(
-                    onPressed: () => Navigator.of(context).pop(),
-                    icon: const Icon(Symbols.close),
                   ),
                 ],
               ),
-            ),
-            if (_kind != 'modpack')
-              Padding(
-                padding: const EdgeInsets.fromLTRB(22, 16, 22, 8),
-                child: Row(
-                  children: [
-                    const Icon(Symbols.install_desktop, size: 20),
-                    const SizedBox(width: 10),
-                    const Text('安装到'),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: DropdownButtonFormField<String>(
-                        initialValue: _target?.id,
-                        decoration: const InputDecoration(
-                          isDense: true,
-                          border: OutlineInputBorder(),
-                        ),
-                        items: widget.controller.instances
-                            .map(
-                              (instance) => DropdownMenuItem(
-                                value: instance.id,
-                                child: Text(
-                                  '${instance.name} · ${instance.version}',
-                                ),
-                              ),
-                            )
-                            .toList(),
-                        onChanged: (value) {
-                          final instance = widget.controller.instances
-                              .where((item) => item.id == value)
-                              .firstOrNull;
-                          setState(() => _target = instance);
-                          _load();
-                        },
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            if (_error != null)
-              Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 22),
-                child: ErrorBanner(message: _error!),
-              ),
+            ],
+            const SizedBox(height: 10),
             Expanded(
               child: _loading
-                  ? const Center(child: CircularProgressIndicator())
+                  ? const Center(child: ProgressRing())
+                  : _error != null
+                  ? Center(child: ErrorBanner(message: _error!))
                   : _versions.isEmpty
-                  ? EmptyState(
-                      icon: Symbols.search_off,
-                      title: '没有兼容的版本',
-                      message: _target == null
-                          ? '请选择一个安装目标。'
-                          : '该内容没有适用于 Minecraft ${_target!.version} 的版本。',
-                      action: OutlinedButton(
-                        onPressed: _load,
-                        child: const Text('重新查询'),
-                      ),
-                    )
-                  : ListView.builder(
-                      padding: const EdgeInsets.fromLTRB(16, 8, 16, 20),
+                  ? const Center(child: Text('No compatible versions'))
+                  : ListView.separated(
                       itemCount: _versions.length,
+                      separatorBuilder: (_, __) => const SizedBox(height: 4),
                       itemBuilder: (context, index) {
                         final version = _versions[index];
                         final installing = _installing == version.id;
                         return Card(
-                          elevation: 0,
-                          color: colors.surfaceContainerLow,
-                          margin: const EdgeInsets.only(bottom: 8),
-                          child: ListTile(
-                            contentPadding: const EdgeInsets.symmetric(
-                              horizontal: 14,
-                              vertical: 4,
-                            ),
-                            title: Text(
-                              version.name,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: const TextStyle(
-                                fontWeight: FontWeight.w600,
-                              ),
-                            ),
-                            subtitle: Text(
-                              [
-                                if (version.versionNumber.isNotEmpty)
-                                  version.versionNumber,
-                                if (version.gameVersions.isNotEmpty)
-                                  'MC ${version.gameVersions.take(2).join(', ')}',
-                                if (version.fileSize > 0)
-                                  formatBytes(version.fileSize),
-                              ].join(' · '),
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                            ),
-                            trailing: FilledButton.tonalIcon(
-                              onPressed: installing || _installing != null
-                                  ? null
-                                  : () => _install(version),
-                              icon: installing
-                                  ? const SizedBox(
-                                      width: 16,
-                                      height: 16,
-                                      child: CircularProgressIndicator(
-                                        strokeWidth: 2,
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 12,
+                            vertical: 8,
+                          ),
+                          child: Row(
+                            children: [
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text(
+                                      version.name,
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: theme.typography.body?.copyWith(
+                                        fontWeight: FontWeight.w500,
                                       ),
-                                    )
-                                  : const Icon(Symbols.download, size: 18),
-                              label: const Text('安装'),
-                            ),
+                                    ),
+                                    Text(
+                                      [
+                                        if (version.versionNumber.isNotEmpty)
+                                          version.versionNumber,
+                                        if (version.gameVersions.isNotEmpty)
+                                          version.gameVersions.first,
+                                      ].join(' · '),
+                                      style: theme.typography.caption?.copyWith(
+                                        color: theme
+                                            .resources
+                                            .textFillColorSecondary,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                              FilledButton(
+                                onPressed: installing || _installing != null
+                                    ? null
+                                    : () => _install(version),
+                                child: installing
+                                    ? const SizedBox(
+                                        width: 12,
+                                        height: 12,
+                                        child: ProgressRing(strokeWidth: 2),
+                                      )
+                                    : const Text('Install'),
+                              ),
+                            ],
                           ),
                         );
                       },
@@ -1083,70 +747,12 @@ class _ProjectDialogState extends State<_ProjectDialog> {
           ],
         ),
       ),
-    );
-  }
-}
-
-extension<T> on List<T> {
-  T? get firstOrNull => isEmpty ? null : first;
-}
-
-class _CardSurface extends StatelessWidget {
-  const _CardSurface({
-    required this.color,
-    required this.onTap,
-    required this.child,
-  });
-
-  final Color color;
-  final VoidCallback? onTap;
-  final Widget child;
-
-  @override
-  Widget build(BuildContext context) {
-    return Material(
-      color: color,
-      borderRadius: BorderRadius.circular(22),
-      clipBehavior: Clip.antiAlias,
-      child: InkWell(onTap: onTap, child: child),
-    );
-  }
-}
-
-class _VersionKindBadge extends StatelessWidget {
-  const _VersionKindBadge({required this.kind});
-
-  final String kind;
-
-  @override
-  Widget build(BuildContext context) {
-    final colors = Theme.of(context).colorScheme;
-    final snapshot = kind == 'snapshot';
-    final old = kind == 'old_beta' || kind == 'old_alpha';
-    final tint = snapshot
-        ? colors.tertiary
-        : old
-        ? colors.outline
-        : colors.primary;
-    final label = snapshot
-        ? '快照'
-        : old
-        ? '远古'
-        : '正式';
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-      decoration: BoxDecoration(
-        color: tint.withValues(alpha: 0.13),
-        borderRadius: BorderRadius.circular(999),
-      ),
-      child: Text(
-        label,
-        style: TextStyle(
-          fontSize: 9.5,
-          fontWeight: FontWeight.w700,
-          color: tint,
+      actions: [
+        Button(
+          onPressed: () => Navigator.pop(context),
+          child: const Text('Close'),
         ),
-      ),
+      ],
     );
   }
 }

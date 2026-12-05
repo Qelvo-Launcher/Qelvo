@@ -1,6 +1,6 @@
 # Qelvo
 
-Qelvo is a cross-platform Minecraft: Java Edition launcher for **Windows 10+, macOS, and Linux**, built with **Flutter** and a **Rust** core. The interface uses Material 3 Expressive with dynamic color, and the launcher engine is powered by [`crust_core`](https://crates.io/crates/crust_core).
+Qelvo is a cross-platform Minecraft: Java Edition launcher for **Windows 10+, macOS, and Linux**, built with **Flutter** and a **Rust** core. The interface uses Fluent Design (Windows 11) with a flowing gradient home background, and the launcher engine is powered by [`crust_core`](https://crates.io/crates/crust_core).
 
 ## Features
 
@@ -15,9 +15,9 @@ Qelvo is a cross-platform Minecraft: Java Edition launcher for **Windows 10+, ma
 - **Java** — detect installed runtimes, validate them, install Azul JRE/JDKs, and choose per-instance or global Java.
 - **Tasks & logs** — live download/install progress with cancellation, per-instance log capture, ANSI stripping, log level highlighting, and one-click log upload to mclo.gs.
 - **Server tools** — server status ping with MOTD, player count, version, and latency.
-- **HMCL-style layout** — custom title bar, account/game/general sidebar groups, scroll-to-switch accounts and instances, a home launch panel, page-based instance management, and a category-based settings page; no dashboard counters, so the focus stays on playing.
-- **Theming & motion** — light/dark/system modes with animated theme changes, seed color selection, page transition animations, and hover/press feedback built on `m3e_core`.
-- **Settings** — auto-saved category pages for game root, default memory, global JVM arguments, download concurrency, download source (Mojang / BMCLAPI mirror), Java runtime, CurseForge API key, and launcher behavior.
+- **Launcher-focused desktop UI** — Fluent Design (Windows 11) controls, a custom-drawn window frame, compact sidebar, acrylic home launch panel over a flowing gradient background, and page-based instance management; no dashboard counters, so the focus stays on playing.
+- **Theming** — light/dark/system modes and accent color presets applied through Fluent Design theming.
+- **Settings** — auto-saved single-page settings for game root, default memory, global JVM arguments, download concurrency, download source (Mojang / BMCLAPI mirror), Java runtime, CurseForge API key, and launcher behavior.
 - **Drag & drop** — drop jars, packs, worlds, and `.mrpack` files onto the matching instance tab to import them.
 - **Launcher behavior** — optionally minimize Qelvo once the game process starts.
 
@@ -75,11 +75,13 @@ Qelvo stores settings, accounts, and instances in the platform configuration dir
 
 - A custom HTTP proxy setting is not implemented yet.
 - Mod update checks use Modrinth hashes. CurseForge update checks would require its fingerprint API and a configured API key.
-- The interface is currently Chinese-only; the language field is reserved for a future localization pass.
+- The UI ships in English with a small localization layer; additional translations can be added without changing widget code.
 
 ## Third-party components
 
 - [`crust_core`](https://crates.io/crates/crust_core) — Minecraft launcher engine (MIT), vendored under `app/rust/vendor/crust_core` with BMCLAPI mirror support
 - [`ferinth`](https://crates.io/crates/ferinth) — Modrinth API client
-- [`m3e_core`](https://pub.dev/packages/m3e_core) — Material 3 Expressive components
+- [`fluent_ui`](https://pub.dev/packages/fluent_ui) — Fluent Design (Windows 11) widget set
+
+Brand marks (Minecraft, Fabric, Quilt, Forge, NeoForge, Modrinth, CurseForge, Microsoft, Java) belong to their respective owners and are used only to identify the corresponding platforms.
 - `flutter_rust_bridge` — Dart ↔ Rust bindings

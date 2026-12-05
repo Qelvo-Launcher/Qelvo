@@ -1,11 +1,15 @@
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:fluent_ui/fluent_ui.dart';
 import 'package:flutter/services.dart';
-import 'package:material_ui/material_ui.dart';
 import 'package:material_symbols_icons/symbols.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../controller.dart';
 import '../model.dart';
 import '../rust/api/types.dart' as rt;
+import '../ui/brand_icons.dart';
 import '../ui/widgets.dart';
 
 class AccountsPage extends StatelessWidget {
@@ -17,40 +21,36 @@ class AccountsPage extends StatelessWidget {
     final name = TextEditingController();
     final result = await showDialog<String>(
       context: context,
-      builder: (context) => AlertDialog(
-        icon: const Icon(Symbols.person_add),
-        title: const Text('添加离线账户'),
+      builder: (context) => ContentDialog(
+        title: const Text('Add offline account'),
         content: SizedBox(
           width: 360,
           child: Column(
             mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              TextField(
+              TextBox(
                 controller: name,
                 autofocus: true,
                 maxLength: 16,
-                decoration: const InputDecoration(
-                  labelText: '用户名',
-                  hintText: 'Steve',
-                  border: OutlineInputBorder(),
-                ),
+                placeholder: 'Username, e.g. Steve',
               ),
               const SizedBox(height: 8),
               Text(
-                '离线账户无需密码，仅适用于离线服务器与单人游戏。',
-                style: Theme.of(context).textTheme.bodySmall,
+                'Offline accounts need no password and work on offline servers and singleplayer.',
+                style: FluentTheme.of(context).typography.caption,
               ),
             ],
           ),
         ),
         actions: [
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(),
-            child: const Text('取消'),
+          Button(
+            onPressed: () => Navigator.pop(context),
+            child: const Text('Cancel'),
           ),
           FilledButton(
-            onPressed: () => Navigator.of(context).pop(name.text.trim()),
-            child: const Text('添加'),
+            onPressed: () => Navigator.pop(context, name.text.trim()),
+            child: const Text('Add'),
           ),
         ],
       ),
@@ -66,7 +66,6 @@ class AccountsPage extends StatelessWidget {
       if (!context.mounted) return;
       await showDialog<void>(
         context: context,
-        barrierDismissible: true,
         builder: (context) =>
             _MicrosoftDialog(controller: controller, info: info),
       );
@@ -78,174 +77,340 @@ class AccountsPage extends StatelessWidget {
   }
 
   Future<void> _yggdrasil(BuildContext context) async {
-    final root = TextEditingController(text: 'https://authserver.example.com');
-    final username = TextEditingController();
-    final password = TextEditingController();
-    final submitted = await showDialog<bool>(
+    await showDialog<void>(
       context: context,
-      builder: (context) => AlertDialog(
-        icon: const Icon(Symbols.dns),
-        title: const Text('外置登录'),
-        content: SizedBox(
-          width: 420,
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              TextField(
-                controller: root,
-                decoration: const InputDecoration(
-                  labelText: '认证服务器地址',
-                  border: OutlineInputBorder(),
+      builder: (context) => _YggdrasilDialog(controller: controller),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = FluentTheme.of(context);
+    final accounts = controller.accounts;
+    return ScaffoldPage(
+      padding: kPagePadding,
+      content: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Padding(
+            padding: const EdgeInsets.only(bottom: 12),
+            child: Row(
+              children: [
+                Text(
+                  '${accounts.length} accounts',
+                  style: theme.typography.caption?.copyWith(
+                    color: theme.resources.textFillColorSecondary,
+                  ),
                 ),
-              ),
-              const SizedBox(height: 14),
-              TextField(
-                controller: username,
-                decoration: const InputDecoration(
-                  labelText: '用户名 / 邮箱',
-                  border: OutlineInputBorder(),
+                const Spacer(),
+                Button(
+                  onPressed: () => _offline(context),
+                  child: const Text('Offline account'),
                 ),
-              ),
-              const SizedBox(height: 14),
-              TextField(
-                controller: password,
-                obscureText: true,
-                decoration: const InputDecoration(
-                  labelText: '密码',
-                  border: OutlineInputBorder(),
+                const SizedBox(width: 6),
+                Button(
+                  onPressed: () => _yggdrasil(context),
+                  child: const Text('External login'),
                 ),
-              ),
-            ],
+                const SizedBox(width: 6),
+                FilledButton(
+                  onPressed: () => _microsoft(context),
+                  child: const Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      BrandIcon('microsoft', size: 14, radius: 2),
+                      SizedBox(width: 6),
+                      Text('Sign in with Microsoft'),
+                    ],
+                  ),
+                ),
+              ],
+            ),
           ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(false),
-            child: const Text('取消'),
+          Expanded(
+            child: accounts.isEmpty
+                ? EmptyState(
+                    icon: Symbols.person_add,
+                    title: 'No accounts yet',
+                    message: 'Add a Microsoft account for skins and online servers, or create an offline account.',
+                    action: FilledButton(
+                      onPressed: () => _microsoft(context),
+                      child: const Text('Sign in with Microsoft'),
+                    ),
+                  )
+                : ListView.separated(
+                    itemCount: accounts.length,
+                    separatorBuilder: (_, __) => const SizedBox(height: 8),
+                    itemBuilder: (context, index) => _AccountCard(
+                      account: accounts[index],
+                      controller: controller,
+                    ),
+                  ),
           ),
-          FilledButton(
-            onPressed: () => Navigator.of(context).pop(true),
-            child: const Text('登录'),
+          const SizedBox(height: 8),
+          Text(
+            'External login downloads and injects authlib-injector at launch.',
+            style: theme.typography.caption?.copyWith(
+              color: theme.resources.textFillColorTertiary,
+            ),
           ),
         ],
       ),
     );
-    if (submitted == true && context.mounted) {
-      await controller.addYggdrasil(
-        root.text.trim(),
-        username.text.trim(),
-        password.text,
-      );
+  }
+}
+
+class _YggdrasilDialog extends StatefulWidget {
+  const _YggdrasilDialog({required this.controller});
+
+  final AppController controller;
+
+  @override
+  State<_YggdrasilDialog> createState() => _YggdrasilDialogState();
+}
+
+class _YggdrasilDialogState extends State<_YggdrasilDialog> {
+  final _endpoint = TextEditingController(
+    text: 'https://authserver.example.com',
+  );
+  final _username = TextEditingController();
+  final _password = TextEditingController();
+
+  int _step = 1;
+  bool _probing = false;
+  bool _signingIn = false;
+  String? _serverName;
+  String? _error;
+  String? _apiRoot;
+
+  @override
+  void dispose() {
+    _endpoint.dispose();
+    _username.dispose();
+    _password.dispose();
+    super.dispose();
+  }
+
+  String _normalize(String input) {
+    var root = input.trim();
+    if (root.isEmpty) return root;
+    if (!root.startsWith('http://') && !root.startsWith('https://')) {
+      root = 'https://$root';
+    }
+    while (root.endsWith('/')) {
+      root = root.substring(0, root.length - 1);
+    }
+    return root;
+  }
+
+  Future<void> _probe({bool skip = false}) async {
+    final root = _normalize(_endpoint.text);
+    if (root.isEmpty) {
+      setState(() => _error = 'Enter a server address');
+      return;
+    }
+    if (skip) {
+      setState(() {
+        _apiRoot = root;
+        _serverName = null;
+        _step = 2;
+        _error = null;
+      });
+      return;
+    }
+    setState(() {
+      _probing = true;
+      _error = null;
+    });
+    final client = HttpClient()..connectionTimeout = const Duration(seconds: 10);
+    try {
+      final request = await client.getUrl(Uri.parse(root));
+      request.headers.set('Accept', 'application/json');
+      final response = await request.close();
+      if (response.statusCode < 200 || response.statusCode >= 300) {
+        throw HttpException('HTTP ${response.statusCode}');
+      }
+      final body = await response.transform(utf8.decoder).join();
+      final json = jsonDecode(body);
+      String? name;
+      if (json is Map) {
+        final meta = json['meta'];
+        if (meta is Map) {
+          name = (meta['serverName'] ?? meta['implementationName'])?.toString();
+        }
+        name ??= json['serverName']?.toString();
+      }
+      if (!mounted) return;
+      setState(() {
+        _apiRoot = root;
+        _serverName = name;
+        _step = 2;
+        _probing = false;
+      });
+    } catch (exception) {
+      if (!mounted) return;
+      setState(() {
+        _probing = false;
+        _error =
+            'Could not read server metadata. Check the address or continue manually.';
+      });
+    } finally {
+      client.close(force: true);
+    }
+  }
+
+  Future<void> _signIn() async {
+    final root = _apiRoot ?? _normalize(_endpoint.text);
+    final username = _username.text.trim();
+    if (username.isEmpty || _password.text.isEmpty) {
+      setState(() => _error = 'Enter your username and password');
+      return;
+    }
+    setState(() {
+      _signingIn = true;
+      _error = null;
+    });
+    try {
+      await widget.controller.addYggdrasil(root, username, _password.text);
+      if (!mounted) return;
+      Navigator.pop(context);
+    } catch (exception) {
+      if (!mounted) return;
+      setState(() {
+        _signingIn = false;
+        _error = exception.toString();
+      });
     }
   }
 
   @override
   Widget build(BuildContext context) {
-    final colors = Theme.of(context).colorScheme;
-    final accounts = controller.accounts;
-    return CustomScrollView(
-      slivers: [
-        SliverPadding(
-          padding: kPagePadding,
-          sliver: SliverToBoxAdapter(
-            child: Center(
-              child: ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 980),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
+    final theme = FluentTheme.of(context);
+    return ContentDialog(
+      title: const Text('External Login'),
+      content: SizedBox(
+        width: 460,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              _step == 1 ? 'Step 1 of 2 · Server address' : 'Step 2 of 2 · Account',
+              style: theme.typography.caption?.copyWith(
+                color: theme.resources.textFillColorSecondary,
+              ),
+            ),
+            const SizedBox(height: 12),
+            if (_step == 1) ...[
+              const Text('Authentication endpoint'),
+              const SizedBox(height: 4),
+              TextBox(
+                controller: _endpoint,
+                autofocus: true,
+                placeholder: 'https://authserver.example.com',
+                onSubmitted: (_) => _probe(),
+              ),
+              const SizedBox(height: 8),
+              Text(
+                'Qelvo will read the endpoint metadata to detect the server name.',
+                style: theme.typography.caption?.copyWith(
+                  color: theme.resources.textFillColorTertiary,
+                ),
+              ),
+            ] else ...[
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                decoration: BoxDecoration(
+                  color: theme.resources.subtleFillColorSecondary,
+                  borderRadius: BorderRadius.circular(4),
+                ),
+                child: Row(
                   children: [
-                    PageHeader(
-                      title: '账户',
-                      trailing: [
-                        MenuAnchor(
-                          builder: (context, menu, child) => FilledButton.icon(
-                            onPressed: () =>
-                                menu.isOpen ? menu.close() : menu.open(),
-                            icon: const Icon(Symbols.add),
-                            label: const Text('添加账户'),
-                          ),
-                          menuChildren: [
-                            MenuItemButton(
-                              leadingIcon: const Icon(Symbols.window),
-                              onPressed: () => _microsoft(context),
-                              child: const Text('Microsoft 账户'),
-                            ),
-                            MenuItemButton(
-                              leadingIcon: const Icon(Symbols.dns),
-                              onPressed: () => _yggdrasil(context),
-                              child: const Text('外置登录'),
-                            ),
-                            MenuItemButton(
-                              leadingIcon: const Icon(Symbols.person),
-                              onPressed: () => _offline(context),
-                              child: const Text('离线账户'),
-                            ),
-                          ],
-                        ),
-                      ],
-                    ),
-                    if (accounts.isEmpty)
-                      SizedBox(
-                        height: 340,
-                        child: EmptyState(
-                          icon: Symbols.person_add,
-                          title: '还没有账户',
-                          message: '添加 Microsoft 账户以使用正版皮肤与服务器，或创建离线账户。',
-                          action: FilledButton.icon(
-                            onPressed: () => _microsoft(context),
-                            icon: const Icon(Symbols.window),
-                            label: const Text('使用 Microsoft 登录'),
-                          ),
-                        ),
-                      )
-                    else
-                      ...accounts.map(
-                        (account) => _AccountCard(
-                          account: account,
-                          controller: controller,
-                        ),
-                      ),
-                    const SizedBox(height: 32),
-                    Container(
-                      padding: const EdgeInsets.all(20),
-                      decoration: BoxDecoration(
-                        color: colors.surfaceContainerLow,
-                        borderRadius: BorderRadius.circular(20),
-                      ),
-                      child: Row(
+                    const Icon(Symbols.dns, size: 15),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          Icon(Symbols.shield, color: colors.primary),
-                          const SizedBox(width: 14),
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text(
-                                  '令牌安全',
-                                  style: Theme.of(context).textTheme.titleSmall
-                                      ?.copyWith(fontWeight: FontWeight.w700),
-                                ),
-                                const SizedBox(height: 4),
-                                Text(
-                                  'Qelvo 将令牌保存在本地配置目录，并设置仅当前用户可读。请不要把账户文件分享给他人。',
-                                  style: TextStyle(
-                                    color: colors.onSurfaceVariant,
-                                    height: 1.5,
-                                  ),
-                                ),
-                              ],
+                          Text(
+                            _serverName ?? 'External authentication server',
+                            style: theme.typography.body?.copyWith(
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                          Text(
+                            _apiRoot ?? _normalize(_endpoint.text),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: theme.typography.caption?.copyWith(
+                              color: theme.resources.textFillColorSecondary,
                             ),
                           ),
                         ],
                       ),
                     ),
+                    Button(
+                      onPressed: () => setState(() {
+                        _step = 1;
+                        _error = null;
+                      }),
+                      child: const Text('Change'),
+                    ),
                   ],
                 ),
               ),
-            ),
-          ),
+              const SizedBox(height: 12),
+              const Text('Username or email'),
+              const SizedBox(height: 4),
+              TextBox(controller: _username, autofocus: true),
+              const SizedBox(height: 10),
+              const Text('Password'),
+              const SizedBox(height: 4),
+              TextBox(controller: _password, obscureText: true),
+            ],
+            if (_error != null) ...[
+              const SizedBox(height: 10),
+              Text(
+                _error!,
+                style: theme.typography.caption?.copyWith(
+                  color: Colors.red.normal,
+                ),
+              ),
+            ],
+          ],
         ),
+      ),
+      actions: [
+        Button(
+          onPressed: _probing || _signingIn ? null : () => Navigator.pop(context),
+          child: const Text('Cancel'),
+        ),
+        if (_step == 1) ...[
+          Button(
+            onPressed: _probing ? null : () => _probe(skip: true),
+            child: const Text('Skip probe'),
+          ),
+          FilledButton(
+            onPressed: _probing ? null : _probe,
+            child: _probing
+                ? const SizedBox(
+                    width: 12,
+                    height: 12,
+                    child: ProgressRing(strokeWidth: 2),
+                  )
+                : const Text('Probe'),
+          ),
+        ] else
+          FilledButton(
+            onPressed: _signingIn ? null : _signIn,
+            child: _signingIn
+                ? const SizedBox(
+                    width: 12,
+                    height: 12,
+                    child: ProgressRing(strokeWidth: 2),
+                  )
+                : const Text('Sign in'),
+          ),
       ],
     );
   }
@@ -259,134 +424,120 @@ class _AccountCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final colors = Theme.of(context).colorScheme;
+    final theme = FluentTheme.of(context);
     final uuid = account.uuid.replaceAll('-', '');
-    final skin =
-        account.skinUrl ??
+    final skin = account.skinUrl ??
         (uuid.length == 32
             ? 'https://crafatar.com/avatars/$uuid?size=96&overlay'
             : null);
     return Card(
-      elevation: 0,
-      color: account.active
-          ? Color.alphaBlend(
-              colors.primary.withValues(alpha: 0.08),
-              colors.surfaceContainerLow,
-            )
-          : colors.surfaceContainerLow,
-      margin: const EdgeInsets.only(bottom: 12),
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(20),
-        side: BorderSide(
-          color: account.active ? colors.primary : Colors.transparent,
-          width: 1.5,
-        ),
-      ),
-      child: Padding(
-        padding: const EdgeInsets.all(16),
-        child: Row(
-          children: [
-            Container(
-              width: 56,
-              height: 56,
-              decoration: BoxDecoration(
-                color: colors.secondaryContainer,
-                borderRadius: BorderRadius.circular(16),
-              ),
-              clipBehavior: Clip.antiAlias,
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+      borderColor: account.active ? theme.accentColor.normal : null,
+      child: Row(
+        children: [
+          ClipRRect(
+            borderRadius: BorderRadius.circular(5),
+            child: SizedBox(
+              width: 44,
+              height: 44,
               child: skin == null
-                  ? Icon(Symbols.person, color: colors.onSecondaryContainer)
+                  ? ColoredBox(
+                      color: theme.resources.subtleFillColorSecondary,
+                      child: Icon(
+                        Symbols.person,
+                        size: 24,
+                        color: theme.resources.textFillColorSecondary,
+                      ),
+                    )
                   : Image.network(
                       skin,
                       fit: BoxFit.cover,
-                      errorBuilder: (_, __, ___) => Icon(
-                        Symbols.person,
-                        color: colors.onSecondaryContainer,
+                      errorBuilder: (_, __, ___) => ColoredBox(
+                        color: theme.resources.subtleFillColorSecondary,
+                        child: Icon(
+                          Symbols.person,
+                          size: 24,
+                          color: theme.resources.textFillColorSecondary,
+                        ),
                       ),
                     ),
             ),
-            const SizedBox(width: 16),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
-                    children: [
-                      Flexible(
-                        child: Text(
-                          account.name,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: Theme.of(context).textTheme.titleMedium
-                              ?.copyWith(fontWeight: FontWeight.w700),
+          ),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    Flexible(
+                      child: Text(
+                        account.name,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: theme.typography.bodyStrong?.copyWith(
+                          fontWeight: FontWeight.w600,
                         ),
                       ),
-                      if (account.active) ...[
-                        const SizedBox(width: 8),
-                        Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 8,
-                            vertical: 2,
-                          ),
-                          decoration: BoxDecoration(
-                            color: colors.primary,
-                            borderRadius: BorderRadius.circular(999),
-                          ),
-                          child: Text(
-                            '当前',
-                            style: TextStyle(
-                              color: colors.onPrimary,
-                              fontSize: 10,
-                              fontWeight: FontWeight.w700,
-                            ),
+                    ),
+                    if (account.active) ...[
+                      const SizedBox(width: 8),
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 6,
+                          vertical: 1,
+                        ),
+                        decoration: BoxDecoration(
+                          color: theme.accentColor.normal,
+                          borderRadius: BorderRadius.circular(3),
+                        ),
+                        child: const Text(
+                          'Current',
+                          style: TextStyle(
+                            color: Colors.white,
+                            fontSize: 9.5,
+                            fontWeight: FontWeight.w600,
                           ),
                         ),
-                      ],
+                      ),
                     ],
+                  ],
+                ),
+                const SizedBox(height: 2),
+                Text(
+                  account.kindLabel,
+                  style: theme.typography.caption?.copyWith(
+                    fontSize: 11,
+                    color: theme.resources.textFillColorSecondary,
                   ),
-                  const SizedBox(height: 3),
-                  Text(
-                    account.kindLabel,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      color: colors.onSurfaceVariant,
-                      fontSize: 12,
-                    ),
-                  ),
-                ],
-              ),
+                ),
+              ],
             ),
-            if (account.kind != 'offline')
-              IconButton(
-                tooltip: '刷新登录令牌',
-                onPressed: () => controller.refreshAccount(account.id),
-                icon: const Icon(Symbols.sync),
-              ),
-            if (!account.active)
-              FilledButton.tonal(
-                onPressed: () => controller.setActiveAccount(account.id),
-                child: const Text('设为当前'),
-              ),
-            const SizedBox(width: 8),
+          ),
+          if (!account.active)
+            Button(
+              onPressed: () => controller.setActiveAccount(account.id),
+              child: const Text('Use this account'),
+            ),
+          if (account.kind != 'offline')
             IconButton(
-              tooltip: '移除账户',
-              onPressed: () async {
-                final confirmed = await confirmDialog(
-                  context,
-                  title: '移除 ${account.name}？',
-                  message: '本地保存的登录令牌会被删除。',
-                  destructive: true,
-                  confirmLabel: '移除',
-                );
-                if (confirmed) {
-                  await controller.removeAccount(account.id);
-                }
-              },
-              icon: const Icon(Symbols.logout),
+              onPressed: () => controller.refreshAccount(account.id),
+              icon: const Icon(Symbols.sync, size: 16),
             ),
-          ],
-        ),
+          IconButton(
+            onPressed: () async {
+              final confirmed = await confirmDialog(
+                context,
+                title: 'Remove account',
+                message: 'The locally stored login token will be deleted.',
+                confirmLabel: 'Remove',
+                destructive: true,
+              );
+              if (confirmed) await controller.removeAccount(account.id);
+            },
+            icon: const Icon(Symbols.delete_outline, size: 16),
+          ),
+        ],
       ),
     );
   }
@@ -435,10 +586,9 @@ class _MicrosoftDialogState extends State<_MicrosoftDialog> {
 
   @override
   Widget build(BuildContext context) {
-    final colors = Theme.of(context).colorScheme;
-    return AlertDialog(
-      icon: const Icon(Symbols.window),
-      title: const Text('使用 Microsoft 登录'),
+    final theme = FluentTheme.of(context);
+    return ContentDialog(
+      title: const Text('Sign in with Microsoft'),
       content: SizedBox(
         width: 460,
         child: Column(
@@ -446,76 +596,74 @@ class _MicrosoftDialogState extends State<_MicrosoftDialog> {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Text(
-              '1. 打开下面的链接\n2. 输入设备代码并完成登录\n3. 返回 Qelvo，账户会自动添加',
-              style: TextStyle(color: colors.onSurfaceVariant, height: 1.6),
+              '1. Open the link below\n2. Enter the device code and sign in\n3. Return to Qelvo; the account is added automatically',
+              style: theme.typography.caption?.copyWith(
+                color: theme.resources.textFillColorSecondary,
+                height: 1.6,
+              ),
             ),
-            const SizedBox(height: 18),
+            const SizedBox(height: 16),
             Container(
               width: double.infinity,
-              padding: const EdgeInsets.all(20),
+              padding: const EdgeInsets.all(18),
               decoration: BoxDecoration(
-                color: colors.primaryContainer,
-                borderRadius: BorderRadius.circular(18),
+                color: theme.resources.subtleFillColorSecondary,
+                borderRadius: BorderRadius.circular(4),
               ),
               child: Column(
                 children: [
-                  Text(
+                  SelectableText(
                     widget.info.userCode,
-                    textAlign: TextAlign.center,
-                    style: Theme.of(context).textTheme.headlineMedium?.copyWith(
-                      fontWeight: FontWeight.w800,
-                      letterSpacing: 6,
-                      color: colors.onPrimaryContainer,
+                    style: theme.typography.title?.copyWith(
+                      fontWeight: FontWeight.w700,
+                      letterSpacing: 5,
                     ),
                   ),
-                  const SizedBox(height: 6),
+                  const SizedBox(height: 4),
                   SelectableText(
                     widget.info.verificationUri,
-                    style: TextStyle(
-                      color: colors.onPrimaryContainer,
-                      fontSize: 12,
+                    style: theme.typography.caption?.copyWith(
+                      color: theme.resources.textFillColorSecondary,
                     ),
                   ),
                 ],
               ),
             ),
-            const SizedBox(height: 16),
+            const SizedBox(height: 14),
             Row(
               children: [
-                Expanded(
-                  child: FilledButton.icon(
-                    onPressed: _open,
-                    icon: const Icon(Symbols.open_in_new),
-                    label: Text(_opened ? '重新打开页面' : '打开登录页面'),
-                  ),
+                FilledButton(
+                  onPressed: _open,
+                  child: Text(_opened ? 'Reopen page' : 'Open sign-in page'),
                 ),
-                const SizedBox(width: 10),
-                OutlinedButton.icon(
+                const SizedBox(width: 8),
+                Button(
                   onPressed: () async {
                     await Clipboard.setData(
                       ClipboardData(text: widget.info.userCode),
                     );
                     if (context.mounted) {
-                      showToast(context, '设备代码已复制');
+                      showToast(context, 'Device code copied');
                     }
                   },
-                  icon: const Icon(Symbols.content_copy),
-                  label: const Text('复制代码'),
+                  child: const Text('Copy code'),
                 ),
               ],
             ),
-            const SizedBox(height: 16),
+            const SizedBox(height: 14),
             Row(
               children: [
                 const SizedBox(
-                  width: 16,
-                  height: 16,
-                  child: CircularProgressIndicator(strokeWidth: 2),
+                  width: 14,
+                  height: 14,
+                  child: ProgressRing(strokeWidth: 2),
                 ),
-                const SizedBox(width: 10),
+                const SizedBox(width: 8),
                 Text(
-                  '等待授权 · ${_remaining > 0 ? '$_remaining 秒' : '已过期'}',
-                  style: TextStyle(color: colors.onSurfaceVariant),
+                  'Waiting for authorization · ${_remaining > 0 ? '$_remaining s' : 'expired'}',
+                  style: theme.typography.caption?.copyWith(
+                    color: theme.resources.textFillColorSecondary,
+                  ),
                 ),
               ],
             ),
@@ -523,9 +671,9 @@ class _MicrosoftDialogState extends State<_MicrosoftDialog> {
         ),
       ),
       actions: [
-        TextButton(
-          onPressed: () => Navigator.of(context).pop(),
-          child: const Text('关闭'),
+        Button(
+          onPressed: () => Navigator.pop(context),
+          child: const Text('Close'),
         ),
       ],
     );

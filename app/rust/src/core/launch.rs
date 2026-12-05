@@ -13,9 +13,9 @@ pub fn launch(core: Arc<Core>, instance_id: &str) -> Result<String> {
     let root = core.game_root();
     let record = core.store.load_instance(&root, instance_id)?;
     if core.is_running(instance_id) {
-        bail!("该实例已在运行");
+        bail!("The instance is already running");
     }
-    let task_id = core.task_start("launch", format!("启动 {}", record.name));
+    let task_id = core.task_start("launch", format!("Launching {}", record.name));
     let task_for_task = task_id.clone();
     let core_ref = Arc::clone(&core);
     let id = instance_id.to_owned();
@@ -24,8 +24,8 @@ pub fn launch(core: Arc<Core>, instance_id: &str) -> Result<String> {
             Ok(()) => {}
             Err(error) => {
                 core_ref.task_finish(&task_for_task, Some(error.to_string()));
-                core_ref.log(&id, "error", format!("启动失败：{error}"));
-                core_ref.toast("error", format!("启动失败：{error}"));
+                core_ref.log(&id, "error", format!("Launch failed: {error}"));
+                core_ref.toast("error", format!("Launch failed: {error}"));
             }
         }
     });
@@ -47,7 +47,7 @@ fn prepare_and_spawn(core: Arc<Core>, instance_id: &str, task_id: &str) -> Resul
                 total,
                 element,
             } => {
-                core_ref.log(&log_id, "info", format!("准备 {element}"));
+                core_ref.log(&log_id, "info", format!("Preparing {element}"));
                 core_ref.task_update(
                     &task_id_owned,
                     downloaded as i64,
@@ -58,13 +58,13 @@ fn prepare_and_spawn(core: Arc<Core>, instance_id: &str, task_id: &str) -> Resul
             Event::Check {
                 checked, total, ..
             } => {
-                core_ref.task_update(&task_id_owned, checked as i64, total as i64, "校验文件");
+                core_ref.task_update(&task_id_owned, checked as i64, total as i64, "Verifying files");
             }
             Event::Extract(element) => {
-                core_ref.log(&log_id, "info", format!("解压 {element}"));
+                core_ref.log(&log_id, "info", format!("Extracting {element}"));
             }
             Event::Patch(element) => {
-                core_ref.log(&log_id, "info", format!("补丁 {element}"));
+                core_ref.log(&log_id, "info", format!("Patching {element}"));
             }
             Event::Error(error) => {
                 core_ref.log(&log_id, "error", error);
@@ -73,24 +73,24 @@ fn prepare_and_spawn(core: Arc<Core>, instance_id: &str, task_id: &str) -> Resul
         }
     });
     let launch = Launch::new(options, account)
-        .map_err(|error| anyhow::anyhow!("无法初始化启动器：{error}"))?
+        .map_err(|error| anyhow::anyhow!("Could not initialize launcher: {error}"))?
         .with_events(events);
-    core.task_update(task_id, 0, 0, "校验并补全游戏文件");
+    core.task_update(task_id, 0, 0, "Verifying and completing game files");
     let prepared = core.runtime.block_on(async {
         tokio::select! {
             result = launch.prepare() => result.map_err(|error| {
-                anyhow::anyhow!("准备游戏文件失败：{error}")
+                anyhow::anyhow!("Failed to prepare game files: {error}")
             }),
-            _ = core.wait_task_cancelled(task_id) => bail!("任务已取消"),
+            _ = core.wait_task_cancelled(task_id) => bail!("Task cancelled"),
         }
     })?;
     if core.is_task_cancelled(task_id) {
-        bail!("任务已取消");
+        bail!("Task cancelled");
     }
     let plan = launch
         .plan(&prepared)
-        .map_err(|error| anyhow::anyhow!("生成启动命令失败：{error}"))?;
-    core.task_update(task_id, 0, 0, "启动进程");
+        .map_err(|error| anyhow::anyhow!("Failed to build the launch command: {error}"))?;
+    core.task_update(task_id, 0, 0, "Starting process");
 
     let instance_dir = core.store.instance_dir(&root, instance_id)?;
     let logs_dir = instance_dir.join("logs");
@@ -117,7 +117,7 @@ fn prepare_and_spawn(core: Arc<Core>, instance_id: &str, task_id: &str) -> Resul
     }
     let mut child = command
         .spawn()
-        .with_context(|| format!("无法启动 Java：{}", plan.java.display()))?;
+        .with_context(|| format!("Could not start Java: {}", plan.java.display()))?;
     let stdout = child.stdout.take();
     let stderr = child.stderr.take();
 
@@ -147,7 +147,7 @@ fn prepare_and_spawn(core: Arc<Core>, instance_id: &str, task_id: &str) -> Resul
         ..Default::default()
     });
     core.task_finish(task_id, None);
-    core.toast("success", format!("「{}」已启动", record.name));
+    core.toast("success", format!("Started {}", record.name));
 
     let core_ref = Arc::clone(&core);
     let id = instance_id.to_owned();
@@ -163,30 +163,30 @@ fn prepare_and_spawn(core: Arc<Core>, instance_id: &str, task_id: &str) -> Resul
         }
         match status {
             Ok(status) if status.success() => {
-                core_ref.log(&id, "info", "游戏已正常退出");
+                core_ref.log(&id, "info", "Game exited normally");
             }
             Ok(_) => {
                 core_ref.log(
                     &id,
                     "warning",
                     format!(
-                        "游戏进程退出：{}",
-                        code.map(|code| format!("代码 {code}"))
-                            .unwrap_or_else(|| "无退出码".to_owned())
+                        "Game process exited: {}",
+                        code.map(|code| format!("Code {code}"))
+                            .unwrap_or_else(|| "No exit code".to_owned())
                     ),
                 );
                 core_ref.toast(
                     "error",
                     format!(
-                        "游戏异常退出（{}），请查看日志",
+                        "Game exited abnormally ({}) - check the logs",
                         code.map(|code| code.to_string())
-                            .unwrap_or_else(|| "无退出码".to_owned())
+                            .unwrap_or_else(|| "No exit code".to_owned())
                     ),
                 );
             }
             Err(error) => {
-                core_ref.log(&id, "error", format!("等待进程失败：{error}"));
-                core_ref.toast("error", format!("等待游戏进程失败：{error}"));
+                core_ref.log(&id, "error", format!("Failed to wait for the process: {error}"));
+                core_ref.toast("error", format!("Failed to wait for the game process: {error}"));
             }
         }
         core_ref.notify_instances();
@@ -271,13 +271,13 @@ pub fn stop(core: &Core, instance_id: &str) -> Result<()> {
             .map(|handle| handle.child.clone())
     };
     let Some(child) = handle else {
-        bail!("该实例未在运行");
+        bail!("The instance is not running");
     };
     core.task_update(
         &format!("stop-{instance_id}"),
         0,
         0,
-        "正在结束进程",
+        "Stopping process",
     );
     let result = {
         let mut child = child.lock();
@@ -285,11 +285,11 @@ pub fn stop(core: &Core, instance_id: &str) -> Result<()> {
     };
     match result {
         Ok(()) => {
-            core.log(instance_id, "warning", "已请求停止游戏进程");
-            core.toast("success", "已停止游戏");
+            core.log(instance_id, "warning", "Requested game process stop");
+            core.toast("success", "Game stopped");
             Ok(())
         }
-        Err(error) => Err(anyhow::anyhow!("无法停止进程：{error}")),
+        Err(error) => Err(anyhow::anyhow!("Could not stop process: {error}")),
     }
 }
 

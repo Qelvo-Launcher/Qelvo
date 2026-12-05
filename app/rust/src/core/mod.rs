@@ -277,7 +277,7 @@ impl Core {
             }
             task.status = "cancelled".to_owned();
             task.finished_at = Some(now_millis());
-            task.message = "已取消".to_owned();
+            task.message = "Cancelled".to_owned();
             task.clone()
         };
         self.cancelled_tasks.lock().insert(id.to_owned());

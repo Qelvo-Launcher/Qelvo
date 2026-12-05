@@ -21,7 +21,7 @@ pub fn list_versions(core: &Core, include_snapshots: bool, include_old: bool) ->
     let manifest = core
         .runtime
         .block_on(meta.version_manifest())
-        .context("无法获取 Minecraft 版本列表")?;
+        .context("Could not fetch the Minecraft version list")?;
     Ok(manifest
         .versions
         .into_iter()
@@ -48,13 +48,13 @@ pub fn list_loader_builds(
     let game_version = game_version.trim();
     match kind.as_str() {
         "fabric" | "legacyfabric" | "quilt" => {
-            let loader_kind = LoaderKind::parse(&kind).context("未知的模组加载器")?;
-            let endpoints = Endpoints::for_kind(loader_kind).context("该加载器不支持自动安装")?;
+            let loader_kind = LoaderKind::parse(&kind).context("Unknown mod loader")?;
+            let endpoints = Endpoints::for_kind(loader_kind).context("This loader does not support automatic installation")?;
             let meta = FabricMeta::new(HttpClient::new()?, endpoints);
             let versions = core
                 .runtime
                 .block_on(meta.versions())
-                .context("无法获取加载器版本列表")?;
+                .context("Could not fetch loader versions")?;
             let mut builds: Vec<LoaderBuildInfo> = versions
                 .loader
                 .into_iter()
@@ -120,7 +120,7 @@ pub fn list_loader_builds(
             builds.sort_by(|a, b| version_cmp(&b.version, &a.version));
             Ok(builds)
         }
-        other => bail!("未知的模组加载器：{other}"),
+        other => bail!("Unknown mod loader: {other}"),
     }
 }
 
@@ -177,7 +177,7 @@ fn ensure_authlib_injector(core: &Core) -> Result<PathBuf> {
     let url = value
         .get("download_url")
         .and_then(|value| value.as_str())
-        .context("无法获取 authlib-injector 下载地址")?;
+        .context("Could not get the authlib-injector download URL")?;
     let bytes = core.runtime.block_on(async {
         let response = core
             .http
@@ -268,7 +268,7 @@ pub fn launch_options(core: &Core, record: &InstanceRecord) -> Result<LaunchOpti
 pub fn account_for_launch(core: &Core) -> Result<crust_core::authenticator::Account> {
     let account = core
         .active_account()
-        .context("请先添加一个账户")?;
+        .context("Add an account first")?;
     Ok(account.account)
 }
 
@@ -283,14 +283,14 @@ pub fn prepare(
     options.verify = verify;
     let account = account_for_launch(core)?;
     let launch = Launch::new(options, account)
-        .map_err(|error| anyhow::anyhow!("无法初始化启动器：{error}"))?
+        .map_err(|error| anyhow::anyhow!("Could not initialize launcher: {error}"))?
         .with_events(events);
     core.runtime.block_on(async {
         tokio::select! {
             result = launch.prepare() => result.map_err(|error| {
-                anyhow::anyhow!("安装或校验游戏文件失败：{error}")
+                anyhow::anyhow!("Failed to install or verify game files: {error}")
             }),
-            _ = core.wait_task_cancelled(task_id) => bail!("任务已取消"),
+            _ = core.wait_task_cancelled(task_id) => bail!("Task cancelled"),
         }
     })
 }
@@ -310,7 +310,7 @@ pub fn install_instance(
             total,
             element,
         } => {
-            core_ref.log(&id, "info", format!("下载 {element}"));
+            core_ref.log(&id, "info", format!("Downloading {element}"));
             core_ref.task_update(
                 &task,
                 downloaded as i64,
@@ -321,13 +321,13 @@ pub fn install_instance(
         Event::Check {
             checked, total, ..
         } => {
-            core_ref.task_update(&task, checked as i64, total as i64, "校验文件");
+            core_ref.task_update(&task, checked as i64, total as i64, "Verifying files");
         }
         Event::Extract(element) => {
-            core_ref.log(&id, "info", format!("解压 {element}"));
+            core_ref.log(&id, "info", format!("Extracting {element}"));
         }
         Event::Patch(element) => {
-            core_ref.log(&id, "info", format!("应用补丁 {element}"));
+            core_ref.log(&id, "info", format!("Applying patch {element}"));
         }
         Event::Speed(speed) => {
             core_ref.task_update(
@@ -353,7 +353,7 @@ pub fn install_new_instance(
     let summary = instances::create(&core, request)?;
     let root = core.game_root();
     let record = core.store.load_instance(&root, &summary.id)?;
-    let task_id = core.task_start("install", format!("安装 {}", record.name));
+    let task_id = core.task_start("install", format!("Installing {}", record.name));
     let task_for_task = task_id.clone();
     let core_for_task = Arc::clone(&core);
     let record_for_task = record.clone();
@@ -369,7 +369,7 @@ pub fn install_new_instance(
                 core_for_task.task_finish(&task_for_task, None);
                 core_for_task.toast(
                     "success",
-                    format!("「{}」已就绪", record_for_task.name),
+                    format!("{} is ready", record_for_task.name),
                 );
                 core_for_task.notify_instances();
             }
@@ -377,7 +377,7 @@ pub fn install_new_instance(
                 core_for_task.task_finish(&task_for_task, Some(error.to_string()));
                 core_for_task.toast(
                     "error",
-                    format!("安装「{}」失败：{error}", record_for_task.name),
+                    format!("Failed to install {}: {error}", record_for_task.name),
                 );
             }
         }
@@ -392,8 +392,8 @@ pub fn install_java(core: &Arc<Core>, major: u32, package_type: &str) -> Result<
     let http = HttpClient::new()?;
     let platform = Platform::current();
     let arch = Arch::current();
-    let task_id = core.task_start("java", format!("安装 Java {major}"));
-    core.task_update(&task_id, 0, 0, "查询 Azul 运行时");
+    let task_id = core.task_start("java", format!("Installing Java {major}"));
+    core.task_update(&task_id, 0, 0, "Querying Azul runtimes");
     let request = AzulRequest::new(
         major.to_string(),
         Some(if package_type.trim().is_empty() {
@@ -432,7 +432,7 @@ pub fn install_java(core: &Arc<Core>, major: u32, package_type: &str) -> Result<
             result = crust_core::launcher::java::install_azul(
                 &install, &request, &events,
             ) => result.map_err(|error| anyhow::anyhow!("{error}")),
-            _ = core.wait_task_cancelled(&task_id) => bail!("任务已取消"),
+            _ = core.wait_task_cancelled(&task_id) => bail!("Task cancelled"),
         }
     });
     match result {
@@ -442,7 +442,7 @@ pub fn install_java(core: &Arc<Core>, major: u32, package_type: &str) -> Result<
         }
         Err(error) => {
             core.task_finish(&task_id, Some(error.to_string()));
-            Err(anyhow::anyhow!("安装 Java 失败：{error}"))
+            Err(anyhow::anyhow!("Failed to install Java: {error}"))
         }
     }
 }
