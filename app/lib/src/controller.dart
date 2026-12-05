@@ -38,6 +38,7 @@ class AppController extends ChangeNotifier {
     closeOnLaunch: false,
     showSnapshots: true,
     showOldVersions: false,
+    downloadMirror: 'auto',
     maxConcurrentTasks: 4,
   );
 
@@ -149,6 +150,7 @@ class AppController extends ChangeNotifier {
     curseforgeApiKey: value.curseforgeApiKey,
     showSnapshots: value.showSnapshots,
     showOldVersions: value.showOldVersions,
+    downloadMirror: value.downloadMirror,
     maxConcurrentTasks: value.maxConcurrentTasks,
   );
 
@@ -229,6 +231,15 @@ class AppController extends ChangeNotifier {
       tasks = remoteTasks.map(_task).toList(growable: false);
       notifyListeners();
     } catch (_) {}
+  }
+
+  Future<void> cancelTask(String id) async {
+    try {
+      await rust.cancelTask(id: id);
+    } catch (_) {
+      // The task may have finished between the tap and the request.
+    }
+    await _refreshTasks();
   }
 
   Future<void> _guard(
@@ -532,6 +543,7 @@ class AppController extends ChangeNotifier {
     required List<String> defaultJvmArgs,
     required bool showSnapshots,
     required bool showOldVersions,
+    required String downloadMirror,
     required bool closeOnLaunch,
     required int maxConcurrentTasks,
     String? curseforgeApiKey,
@@ -552,6 +564,7 @@ class AppController extends ChangeNotifier {
       modrinthToken: raw.modrinthToken,
       showSnapshots: showSnapshots,
       showOldVersions: showOldVersions,
+      downloadMirror: downloadMirror,
       maxConcurrentTasks: maxConcurrentTasks,
     );
     await _guard(() async {

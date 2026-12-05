@@ -9,7 +9,7 @@ crate-type = ["cdylib", "staticlib"]
 
 [dependencies]
 flutter_rust_bridge = "=2.13.0"
-crust_core = "1.0.3"
+crust_core = { path = "vendor/crust_core" }
 
 tokio = { version = "1.53", features = [
     "rt-multi-thread",

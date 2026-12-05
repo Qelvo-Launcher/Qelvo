@@ -9,7 +9,7 @@ pub mod modpack;
 pub mod mods;
 pub mod store;
 
-use std::collections::{HashMap, VecDeque};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -43,6 +43,8 @@ pub struct Core {
     pub settings: RwLock<Settings>,
     pub accounts: RwLock<AccountsFile>,
     pub tasks: Mutex<HashMap<String, TaskInfo>>,
+    pub cancelled_tasks: Mutex<HashSet<String>>,
+    pub task_notifies: Mutex<HashMap<String, Arc<tokio::sync::Notify>>>,
     pub running: Mutex<HashMap<String, RunningHandle>>,
     pub events: tokio::sync::broadcast::Sender<CoreEvent>,
     pub logs: Mutex<HashMap<String, VecDeque<String>>>,
@@ -53,6 +55,7 @@ impl Core {
     pub fn new() -> Result<Arc<Self>> {
         let store = Store::new()?;
         let settings = store.load_settings()?;
+        apply_download_mirror(&settings);
         let accounts = store.load_accounts().unwrap_or_default();
         let runtime = tokio::runtime::Builder::new_multi_thread()
             .enable_all()
@@ -71,6 +74,8 @@ impl Core {
             settings: RwLock::new(settings),
             accounts: RwLock::new(accounts),
             tasks: Mutex::new(HashMap::new()),
+            cancelled_tasks: Mutex::new(HashSet::new()),
+            task_notifies: Mutex::new(HashMap::new()),
             running: Mutex::new(HashMap::new()),
             events,
             logs: Mutex::new(HashMap::new()),
@@ -101,6 +106,7 @@ impl Core {
 
     pub fn save_settings(&self, settings: Settings) -> Result<()> {
         self.store.save_settings(&settings)?;
+        apply_download_mirror(&settings);
         *self.settings.write() = settings;
         self.ensure_base_dirs()?;
         Ok(())
@@ -249,8 +255,50 @@ impl Core {
             finished_at: None,
         };
         self.tasks.lock().insert(id.clone(), task.clone());
+        self.task_notifies
+            .lock()
+            .insert(id.clone(), Arc::new(tokio::sync::Notify::new()));
         self.emit_task(&task, false);
         id
+    }
+
+    pub fn is_task_cancelled(&self, id: &str) -> bool {
+        self.cancelled_tasks.lock().contains(id)
+    }
+
+    pub fn cancel_task(&self, id: &str) -> bool {
+        let cancelled = {
+            let mut tasks = self.tasks.lock();
+            let Some(task) = tasks.get_mut(id) else {
+                return false;
+            };
+            if task.status != "running" {
+                return false;
+            }
+            task.status = "cancelled".to_owned();
+            task.finished_at = Some(now_millis());
+            task.message = "已取消".to_owned();
+            task.clone()
+        };
+        self.cancelled_tasks.lock().insert(id.to_owned());
+        if let Some(notify) = self.task_notifies.lock().remove(id) {
+            notify.notify_one();
+        }
+        self.emit_task(&cancelled, true);
+        true
+    }
+
+    pub async fn wait_task_cancelled(&self, id: &str) {
+        let notify = self.task_notifies.lock().get(id).cloned();
+        let Some(notify) = notify else {
+            std::future::pending::<()>().await;
+            return;
+        };
+        let notified = notify.notified();
+        if self.is_task_cancelled(id) {
+            return;
+        }
+        notified.await;
     }
 
     pub fn task_update(
@@ -272,9 +320,14 @@ impl Core {
     }
 
     pub fn task_finish(&self, id: &str, error: Option<String>) {
+        self.task_notifies.lock().remove(id);
+        self.cancelled_tasks.lock().remove(id);
         let task = {
             let mut tasks = self.tasks.lock();
             let Some(task) = tasks.get_mut(id) else { return };
+            if task.status == "cancelled" {
+                return;
+            }
             task.status = if error.is_some() {
                 "failed".to_owned()
             } else {
@@ -361,6 +414,30 @@ impl Core {
             let _ = self.store.save_instance(&root, &record);
         }
     }
+}
+
+fn apply_download_mirror(settings: &Settings) {
+    let enabled = match settings.download_mirror.as_str() {
+        "bmclapi" => true,
+        "official" => false,
+        _ => is_china_region(),
+    };
+    crust_core::network::mirror::set_enabled(enabled);
+}
+
+fn is_china_region() -> bool {
+    let chinese_locale = ["LANG", "LC_ALL", "LANGUAGE"].iter().any(|key| {
+        std::env::var(key)
+            .map(|value| {
+                let value = value.to_lowercase();
+                value.contains("zh_cn") || value.contains("zh-cn")
+            })
+            .unwrap_or(false)
+    });
+    let china_tz = std::env::var("TZ")
+        .map(|value| value.contains("Shanghai") || value.contains("Chongqing"))
+        .unwrap_or(false);
+    chinese_locale || china_tz
 }
 
 pub fn elapsed_ms(started_at: i64) -> i64 {

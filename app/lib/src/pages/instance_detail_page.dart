@@ -3,7 +3,7 @@ import 'dart:io';
 import 'package:desktop_drop/desktop_drop.dart';
 import 'package:file_selector/file_selector.dart';
 import 'package:flutter/services.dart' show Clipboard, ClipboardData;
-import 'package:material_3_expressive/material_3_expressive.dart';
+import 'package:m3e_core/m3e_core.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:material_symbols_icons/symbols.dart';
 
@@ -18,11 +18,16 @@ class InstanceDetailPage extends StatefulWidget {
     required this.controller,
     required this.instanceId,
     required this.initialName,
+    this.embedded = false,
   });
 
   final AppController controller;
   final String instanceId;
   final String initialName;
+
+  /// When true the page is shown inside the main shell rather than pushed as
+  /// a route, so the back button is hidden.
+  final bool embedded;
 
   @override
   State<InstanceDetailPage> createState() => _InstanceDetailPageState();
@@ -302,7 +307,7 @@ class _InstanceDetailPageState extends State<InstanceDetailPage>
 
   @override
   Widget build(BuildContext context) {
-    final colors = M3ETheme.of(context).colorScheme;
+    final colors = Theme.of(context).colorScheme;
     final detail = _detail;
     final instance = detail?.instance;
     final page = Scaffold(
@@ -313,7 +318,9 @@ class _InstanceDetailPageState extends State<InstanceDetailPage>
                 _Hero(
                   detail: detail,
                   title: instance?.name ?? widget.initialName,
-                  onBack: () => Navigator.of(context).pop(),
+                  onBack: widget.embedded
+                      ? null
+                      : () => Navigator.of(context).pop(),
                   onLaunch: instance == null
                       ? null
                       : () => instance.running
@@ -485,6 +492,8 @@ class _InstanceDetailPageState extends State<InstanceDetailPage>
   }
 }
 
+enum _HeroAction { changeVersion, save, openFolder }
+
 class _Hero extends StatelessWidget {
   const _Hero({
     required this.detail,
@@ -499,7 +508,7 @@ class _Hero extends StatelessWidget {
 
   final InstanceDetailVm? detail;
   final String title;
-  final VoidCallback onBack;
+  final VoidCallback? onBack;
   final VoidCallback? onLaunch;
   final VoidCallback? onOpenFolder;
   final VoidCallback? onSave;
@@ -508,34 +517,34 @@ class _Hero extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final colors = M3ETheme.of(context).colorScheme;
+    final colors = Theme.of(context).colorScheme;
     final instance = detail?.instance;
     return Container(
-      padding: const EdgeInsets.fromLTRB(12, 12, 24, 18),
+      padding: EdgeInsets.fromLTRB(onBack == null ? 28 : 10, 18, 24, 18),
       decoration: BoxDecoration(
         gradient: LinearGradient(
           begin: Alignment.topLeft,
           end: Alignment.bottomRight,
           colors: [
-            colors.primaryContainer.withValues(alpha: 0.6),
+            colors.primaryContainer.withValues(alpha: 0.5),
             colors.surface,
           ],
         ),
       ),
       child: Row(
         children: [
-          IconButton(
-            tooltip: '返回',
-            onPressed: onBack,
-            icon: const Icon(Symbols.arrow_back),
-          ),
-          const SizedBox(width: 4),
+          if (onBack != null)
+            IconButton(
+              tooltip: '返回',
+              onPressed: onBack,
+              icon: const Icon(Symbols.arrow_back),
+            ),
           Container(
-            width: 58,
-            height: 58,
+            width: 70,
+            height: 70,
             decoration: BoxDecoration(
               color: colors.primary,
-              borderRadius: BorderRadius.circular(18),
+              borderRadius: BorderRadius.circular(22),
             ),
             clipBehavior: Clip.antiAlias,
             child: instance?.icon != null
@@ -545,11 +554,12 @@ class _Hero extends StatelessWidget {
                     errorBuilder: (_, __, ___) => Icon(
                       Symbols.terrain,
                       color: colors.onPrimary,
+                      size: 34,
                     ),
                   )
-                : Icon(Symbols.terrain, color: colors.onPrimary, size: 30),
+                : Icon(Symbols.terrain, color: colors.onPrimary, size: 36),
           ),
-          const SizedBox(width: 16),
+          const SizedBox(width: 18),
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -562,7 +572,10 @@ class _Hero extends StatelessWidget {
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: Theme.of(context).textTheme.headlineSmall
-                            ?.copyWith(fontWeight: FontWeight.w800),
+                            ?.copyWith(
+                              fontWeight: FontWeight.w800,
+                              letterSpacing: -0.4,
+                            ),
                       ),
                     ),
                     if (instance?.running == true) ...[
@@ -588,14 +601,17 @@ class _Hero extends StatelessWidget {
                     ],
                   ],
                 ),
-                const SizedBox(height: 4),
+                const SizedBox(height: 6),
                 Wrap(
-                  spacing: 12,
+                  spacing: 14,
                   crossAxisAlignment: WrapCrossAlignment.center,
                   children: [
                     Text(
                       'Minecraft ${instance?.version ?? ''}',
-                      style: TextStyle(color: colors.onSurfaceVariant),
+                      style: TextStyle(
+                        color: colors.onSurfaceVariant,
+                        fontWeight: FontWeight.w500,
+                      ),
                     ),
                     if (instance != null)
                       LoaderBadge(
@@ -607,39 +623,66 @@ class _Hero extends StatelessWidget {
               ],
             ),
           ),
-          IconButton.outlined(
-            tooltip: '打开实例目录',
-            onPressed: onOpenFolder,
-            icon: const Icon(Symbols.folder_open),
+          PopupMenuButton<_HeroAction>(
+            tooltip: '更多操作',
+            icon: const Icon(Symbols.more_horiz),
+            onSelected: (action) {
+              switch (action) {
+                case _HeroAction.changeVersion:
+                  onChangeVersion();
+                  break;
+                case _HeroAction.save:
+                  onSave?.call();
+                  break;
+                case _HeroAction.openFolder:
+                  onOpenFolder?.call();
+                  break;
+              }
+            },
+            itemBuilder: (context) => [
+              const PopupMenuItem(
+                value: _HeroAction.changeVersion,
+                child: Row(
+                  children: [
+                    Icon(Symbols.upgrade),
+                    SizedBox(width: 12),
+                    Text('更改游戏版本'),
+                  ],
+                ),
+              ),
+              const PopupMenuItem(
+                value: _HeroAction.save,
+                child: Row(
+                  children: [
+                    Icon(Symbols.save),
+                    SizedBox(width: 12),
+                    Text('保存实例设置'),
+                  ],
+                ),
+              ),
+              const PopupMenuItem(
+                value: _HeroAction.openFolder,
+                child: Row(
+                  children: [
+                    Icon(Symbols.folder_open),
+                    SizedBox(width: 12),
+                    Text('打开游戏目录'),
+                  ],
+                ),
+              ),
+            ],
           ),
-          const SizedBox(width: 8),
-          FilledButton.icon(
+          const SizedBox(width: 10),
+          M3EButton.icon(
             onPressed: onLaunch,
+            enabled: onLaunch != null,
+            size: M3EButtonSize.md,
             icon: Icon(
-              instance?.running == true ? Symbols.stop_circle : Symbols.play_arrow,
+              instance?.running == true
+                  ? Symbols.stop_circle
+                  : Symbols.play_arrow,
             ),
-            label: Text(instance?.running == true ? '停止' : '启动'),
-            style: FilledButton.styleFrom(minimumSize: const Size(0, 46)),
-          ),
-          const SizedBox(width: 8),
-          OutlinedButton.icon(
-            onPressed: onChangeVersion,
-            icon: const Icon(Symbols.upgrade),
-            label: const Text('更改版本'),
-            style: OutlinedButton.styleFrom(minimumSize: const Size(0, 46)),
-          ),
-          const SizedBox(width: 8),
-          OutlinedButton.icon(
-            onPressed: onSave,
-            icon: saving
-                ? const SizedBox(
-                    width: 16,
-                    height: 16,
-                    child: CircularProgressIndicator(strokeWidth: 2),
-                  )
-                : const Icon(Symbols.save),
-            label: const Text('保存'),
-            style: OutlinedButton.styleFrom(minimumSize: const Size(0, 46)),
+            label: Text(instance?.running == true ? '停止游戏' : '启动游戏'),
           ),
         ],
       ),
@@ -692,7 +735,7 @@ class _OverviewTab extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final colors = M3ETheme.of(context).colorScheme;
+    final colors = Theme.of(context).colorScheme;
     return ListView(
       padding: kPagePadding,
       children: [
@@ -932,7 +975,7 @@ class _OverviewTab extends StatelessWidget {
   }
 
   Widget _pathRow(BuildContext context, String label, String value) {
-    final colors = M3ETheme.of(context).colorScheme;
+    final colors = Theme.of(context).colorScheme;
     return Padding(
       padding: const EdgeInsets.only(top: 4),
       child: Row(
@@ -1002,7 +1045,7 @@ class _ServerPingCardState extends State<_ServerPingCard> {
 
   @override
   Widget build(BuildContext context) {
-    final colors = M3ETheme.of(context).colorScheme;
+    final colors = Theme.of(context).colorScheme;
     final status = _status;
     return Container(
       padding: const EdgeInsets.all(20),
@@ -1254,7 +1297,7 @@ class _UpdatesDialogState extends State<_UpdatesDialog> {
 
   @override
   Widget build(BuildContext context) {
-    final colors = M3ETheme.of(context).colorScheme;
+    final colors = Theme.of(context).colorScheme;
     return Dialog(
       clipBehavior: Clip.antiAlias,
       child: ConstrainedBox(
@@ -1371,7 +1414,7 @@ class _ModTile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final colors = M3ETheme.of(context).colorScheme;
+    final colors = Theme.of(context).colorScheme;
     return Card(
       margin: const EdgeInsets.only(bottom: 10),
       elevation: 0,
@@ -1507,7 +1550,7 @@ class _PacksTab extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final colors = M3ETheme.of(context).colorScheme;
+    final colors = Theme.of(context).colorScheme;
     return Column(
       children: [
         _TabToolbar(
@@ -1650,7 +1693,7 @@ class _WorldsTab extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final colors = M3ETheme.of(context).colorScheme;
+    final colors = Theme.of(context).colorScheme;
     return Column(
       children: [
         _TabToolbar(
@@ -1848,7 +1891,7 @@ class _ScreenshotsTab extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final colors = M3ETheme.of(context).colorScheme;
+    final colors = Theme.of(context).colorScheme;
     return Column(
       children: [
         _TabToolbar(
@@ -2056,7 +2099,7 @@ class _LogsTabState extends State<_LogsTab> {
 
   @override
   Widget build(BuildContext context) {
-    final colors = M3ETheme.of(context).colorScheme;
+    final colors = Theme.of(context).colorScheme;
     return AnimatedBuilder(
       animation: widget.controller,
       builder: (context, _) {
@@ -2154,7 +2197,7 @@ class _TabToolbar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final colors = M3ETheme.of(context).colorScheme;
+    final colors = Theme.of(context).colorScheme;
     return Padding(
       padding: const EdgeInsets.fromLTRB(24, 16, 24, 12),
       child: Row(
@@ -2311,7 +2354,7 @@ class _VersionDialogState extends State<_VersionDialog> {
 
   @override
   Widget build(BuildContext context) {
-    final colors = M3ETheme.of(context).colorScheme;
+    final colors = Theme.of(context).colorScheme;
     return Dialog(
       clipBehavior: Clip.antiAlias,
       child: ConstrainedBox(

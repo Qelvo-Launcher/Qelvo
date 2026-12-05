@@ -13,10 +13,11 @@ Qelvo is a cross-platform Minecraft: Java Edition launcher for **Windows 10+, ma
 - **Resource packs, shaders, worlds** — import, inspect, delete; world backup and world zip import.
 - **Screenshots** — browse, open, and delete captures from each instance.
 - **Java** — detect installed runtimes, validate them, install Azul JRE/JDKs, and choose per-instance or global Java.
-- **Tasks & logs** — live download/install progress, per-instance log capture, ANSI stripping, log level highlighting, and one-click log upload to mclo.gs.
+- **Tasks & logs** — live download/install progress with cancellation, per-instance log capture, ANSI stripping, log level highlighting, and one-click log upload to mclo.gs.
 - **Server tools** — server status ping with MOTD, player count, version, and latency.
-- **Theming** — light/dark/system modes, seed color selection, dynamic color support, and responsive layouts.
-- **Settings** — game root, default memory, global JVM arguments, download concurrency, Java runtime, CurseForge API key, and launcher behavior.
+- **HMCL-style layout** — game list and launch action live in the sidebar; no dashboard counters, so the focus stays on playing.
+- **Theming** — light/dark/system modes, seed color selection, and responsive layouts built on `m3e_core`.
+- **Settings** — game root, default memory, global JVM arguments, download concurrency, download source (Mojang / BMCLAPI mirror), Java runtime, CurseForge API key, and launcher behavior.
 - **Drag & drop** — drop jars, packs, worlds, and `.mrpack` files onto the matching instance tab to import them.
 - **Launcher behavior** — optionally minimize Qelvo once the game process starts.
 
@@ -72,14 +73,13 @@ Qelvo stores settings, accounts, and instances in the platform configuration dir
 
 ## Known limitations
 
-- Mojang file downloads use `crust_core`'s built-in endpoints; custom download mirrors and an HTTP proxy setting are not implemented yet.
+- A custom HTTP proxy setting is not implemented yet.
 - Mod update checks use Modrinth hashes. CurseForge update checks would require its fingerprint API and a configured API key.
-- Download/install tasks cannot be cancelled once started.
 - The interface is currently Chinese-only; the language field is reserved for a future localization pass.
 
 ## Third-party components
 
-- [`crust_core`](https://crates.io/crates/crust_core) — Minecraft launcher engine (MIT)
+- [`crust_core`](https://crates.io/crates/crust_core) — Minecraft launcher engine (MIT), vendored under `app/rust/vendor/crust_core` with BMCLAPI mirror support
 - [`ferinth`](https://crates.io/crates/ferinth) — Modrinth API client
-- [`material_3_expressive`](https://pub.dev/packages/material_3_expressive) — Material 3 Expressive widgets
+- [`m3e_core`](https://pub.dev/packages/m3e_core) — Material 3 Expressive components
 - `flutter_rust_bridge` — Dart ↔ Rust bindings

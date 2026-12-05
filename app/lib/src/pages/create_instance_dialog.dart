@@ -1,4 +1,3 @@
-import 'package:material_3_expressive/material_3_expressive.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:material_symbols_icons/symbols.dart';
 
@@ -148,7 +147,7 @@ class _CreateInstanceDialogState extends State<CreateInstanceDialog> {
 
   @override
   Widget build(BuildContext context) {
-    final colors = M3ETheme.of(context).colorScheme;
+    final colors = Theme.of(context).colorScheme;
     return Dialog(
       clipBehavior: Clip.antiAlias,
       child: ConstrainedBox(

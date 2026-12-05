@@ -270,6 +270,9 @@ Future<ServerStatusInfo> pingServer({
 
 Future<List<TaskInfo>> listTasks() => RustLib.instance.api.crateApiListTasks();
 
+Future<bool> cancelTask({required String id}) =>
+    RustLib.instance.api.crateApiCancelTask(id: id);
+
 Future<List<String>> getLogs({required String id, required BigInt limit}) =>
     RustLib.instance.api.crateApiGetLogs(id: id, limit: limit);
 

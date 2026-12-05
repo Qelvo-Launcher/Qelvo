@@ -1,5 +1,4 @@
 import 'package:flutter/services.dart';
-import 'package:material_3_expressive/material_3_expressive.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:material_symbols_icons/symbols.dart';
 import 'package:url_launcher/url_launcher.dart';
@@ -144,7 +143,7 @@ class AccountsPage extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final colors = M3ETheme.of(context).colorScheme;
+    final colors = Theme.of(context).colorScheme;
     final accounts = controller.accounts;
     return CustomScrollView(
       slivers: [
@@ -263,7 +262,7 @@ class _AccountCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final colors = M3ETheme.of(context).colorScheme;
+    final colors = Theme.of(context).colorScheme;
     final uuid = account.uuid.replaceAll('-', '');
     final skin = account.skinUrl ??
         (uuid.length == 32
@@ -436,7 +435,7 @@ class _MicrosoftDialogState extends State<_MicrosoftDialog> {
 
   @override
   Widget build(BuildContext context) {
-    final colors = M3ETheme.of(context).colorScheme;
+    final colors = Theme.of(context).colorScheme;
     return AlertDialog(
       icon: const Icon(Symbols.window),
       title: const Text('使用 Microsoft 登录'),

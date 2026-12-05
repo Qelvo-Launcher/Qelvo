@@ -113,6 +113,7 @@ class SettingsVm {
     required this.closeOnLaunch,
     required this.showSnapshots,
     required this.showOldVersions,
+    required this.downloadMirror,
     required this.maxConcurrentTasks,
     this.seedColor,
     this.defaultJava,
@@ -131,6 +132,7 @@ class SettingsVm {
   final String? curseforgeApiKey;
   final bool showSnapshots;
   final bool showOldVersions;
+  final String downloadMirror;
   final int maxConcurrentTasks;
 }
 

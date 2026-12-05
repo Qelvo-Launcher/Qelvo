@@ -76,10 +76,17 @@ fn prepare_and_spawn(core: Arc<Core>, instance_id: &str, task_id: &str) -> Resul
         .map_err(|error| anyhow::anyhow!("无法初始化启动器：{error}"))?
         .with_events(events);
     core.task_update(task_id, 0, 0, "校验并补全游戏文件");
-    let prepared = core
-        .runtime
-        .block_on(launch.prepare())
-        .map_err(|error| anyhow::anyhow!("准备游戏文件失败：{error}"))?;
+    let prepared = core.runtime.block_on(async {
+        tokio::select! {
+            result = launch.prepare() => result.map_err(|error| {
+                anyhow::anyhow!("准备游戏文件失败：{error}")
+            }),
+            _ = core.wait_task_cancelled(task_id) => bail!("任务已取消"),
+        }
+    })?;
+    if core.is_task_cancelled(task_id) {
+        bail!("任务已取消");
+    }
     let plan = launch
         .plan(&prepared)
         .map_err(|error| anyhow::anyhow!("生成启动命令失败：{error}"))?;

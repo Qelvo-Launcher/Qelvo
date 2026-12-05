@@ -93,6 +93,9 @@ pub fn import(core: Arc<Core>, archive_path: &str, name_override: Option<String>
             let required: Vec<&RemoteFile> = plan.files.iter().filter(|file| file.required).collect();
             let total = required.len() as i64;
             for (index, remote) in required.into_iter().enumerate() {
+                if core_ref.is_task_cancelled(&task_for_task) {
+                    bail!("任务已取消");
+                }
                 let relative = safe_relative(&remote.path)?;
                 let destination = target.join(relative);
                 core_ref.task_update(

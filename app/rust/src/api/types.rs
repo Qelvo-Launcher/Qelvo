@@ -20,7 +20,13 @@ pub struct Settings {
     pub modrinth_token: Option<String>,
     pub show_snapshots: bool,
     pub show_old_versions: bool,
+    #[serde(default = "default_download_mirror")]
+    pub download_mirror: String,
     pub max_concurrent_tasks: u32,
+}
+
+fn default_download_mirror() -> String {
+    "auto".to_owned()
 }
 
 impl Default for Settings {
@@ -39,6 +45,7 @@ impl Default for Settings {
             modrinth_token: None,
             show_snapshots: true,
             show_old_versions: true,
+            download_mirror: default_download_mirror(),
             max_concurrent_tasks: 4,
         }
     }

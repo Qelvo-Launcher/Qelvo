@@ -60,6 +60,9 @@ impl Store {
         if settings.default_memory_mb < 512 {
             settings.default_memory_mb = 4096;
         }
+        if settings.download_mirror.trim().is_empty() {
+            settings.download_mirror = "auto".to_owned();
+        }
         Ok(settings)
     }
 

@@ -7,6 +7,7 @@ import '../frb_generated.dart';
 
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
+// These functions are ignored because they are not marked as `pub`: `default_download_mirror`
 // These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`
 
 class AccountSummary {
@@ -917,6 +918,7 @@ class Settings {
   final String? modrinthToken;
   final bool showSnapshots;
   final bool showOldVersions;
+  final String downloadMirror;
   final int maxConcurrentTasks;
 
   const Settings({
@@ -933,6 +935,7 @@ class Settings {
     this.modrinthToken,
     required this.showSnapshots,
     required this.showOldVersions,
+    required this.downloadMirror,
     required this.maxConcurrentTasks,
   });
 
@@ -954,6 +957,7 @@ class Settings {
       modrinthToken.hashCode ^
       showSnapshots.hashCode ^
       showOldVersions.hashCode ^
+      downloadMirror.hashCode ^
       maxConcurrentTasks.hashCode;
 
   @override
@@ -974,6 +978,7 @@ class Settings {
           modrinthToken == other.modrinthToken &&
           showSnapshots == other.showSnapshots &&
           showOldVersions == other.showOldVersions &&
+          downloadMirror == other.downloadMirror &&
           maxConcurrentTasks == other.maxConcurrentTasks;
 }
 

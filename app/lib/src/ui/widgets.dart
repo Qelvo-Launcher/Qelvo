@@ -1,10 +1,6 @@
-import 'dart:io';
-
-import 'package:material_3_expressive/material_3_expressive.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:material_symbols_icons/symbols.dart';
 
-import '../model.dart';
 
 const kContentMaxWidth = 1280.0;
 const kPagePadding = EdgeInsets.fromLTRB(32, 24, 32, 32);
@@ -23,7 +19,7 @@ class PageHeader extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final colors = M3ETheme.of(context).colorScheme;
+    final colors = Theme.of(context).colorScheme;
     final text = Theme.of(context).textTheme;
     return Padding(
       padding: const EdgeInsets.only(bottom: 24),
@@ -101,7 +97,7 @@ class LoaderBadge extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final colors = M3ETheme.of(context).colorScheme;
+    final colors = Theme.of(context).colorScheme;
     final (label, icon, tint) = switch (kind) {
       'fabric' => ('Fabric', Symbols.extension, colors.tertiary),
       'legacyfabric' => ('Legacy Fabric', Symbols.extension, colors.tertiary),
@@ -150,7 +146,7 @@ class MetricPill extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final colors = M3ETheme.of(context).colorScheme;
+    final colors = Theme.of(context).colorScheme;
     final tint = color ?? colors.onSurfaceVariant;
     return Row(
       mainAxisSize: MainAxisSize.min,
@@ -166,273 +162,6 @@ class MetricPill extends StatelessWidget {
   }
 }
 
-class InstanceCard extends StatefulWidget {
-  const InstanceCard({
-    super.key,
-    required this.instance,
-    required this.onOpen,
-    required this.onPlay,
-    required this.onStop,
-    required this.onMenu,
-  });
-
-  final InstanceVm instance;
-  final VoidCallback onOpen;
-  final VoidCallback onPlay;
-  final VoidCallback onStop;
-  final ValueChanged<InstanceMenuAction> onMenu;
-
-  @override
-  State<InstanceCard> createState() => _InstanceCardState();
-}
-
-enum InstanceMenuAction { edit, duplicate, export, repair, openFolder, delete }
-
-class _InstanceCardState extends State<InstanceCard> {
-  bool _hover = false;
-
-  @override
-  Widget build(BuildContext context) {
-    final colors = M3ETheme.of(context).colorScheme;
-    final text = Theme.of(context).textTheme;
-    final instance = widget.instance;
-    return MouseRegion(
-      onEnter: (_) => setState(() => _hover = true),
-      onExit: (_) => setState(() => _hover = false),
-      child: AnimatedScale(
-        scale: _hover ? 1.012 : 1,
-        duration: const Duration(milliseconds: 180),
-        curve: Curves.easeOutCubic,
-        child: M3ECard(
-          variant: M3ECardVariant.filled,
-          color: Color.alphaBlend(
-            colors.primary.withValues(alpha: _hover ? 0.09 : 0.05),
-            colors.surfaceContainerLow,
-          ),
-          onPressed: widget.onOpen,
-          child: Padding(
-            padding: const EdgeInsets.all(18),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    _InstanceAvatar(
-                      iconPath: instance.icon,
-                      running: instance.running,
-                    ),
-                    const SizedBox(width: 14),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            instance.name,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: text.titleLarge?.copyWith(
-                              fontWeight: FontWeight.w700,
-                              letterSpacing: -0.2,
-                            ),
-                          ),
-                          const SizedBox(height: 4),
-                          Text(
-                            'Minecraft ${instance.version}',
-                            style: text.bodyMedium?.copyWith(
-                              color: colors.onSurfaceVariant,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                    PopupMenuButton<InstanceMenuAction>(
-                      tooltip: '更多操作',
-                      icon: const Icon(Symbols.more_vert),
-                      onSelected: widget.onMenu,
-                      itemBuilder: (context) => const [
-                        PopupMenuItem(
-                          value: InstanceMenuAction.edit,
-                          child: ListTile(
-                            leading: Icon(Symbols.edit),
-                            title: Text('编辑'),
-                            contentPadding: EdgeInsets.zero,
-                          ),
-                        ),
-                        PopupMenuItem(
-                          value: InstanceMenuAction.duplicate,
-                          child: ListTile(
-                            leading: Icon(Symbols.copy_all),
-                            title: Text('复制'),
-                            contentPadding: EdgeInsets.zero,
-                          ),
-                        ),
-                        PopupMenuItem(
-                          value: InstanceMenuAction.export,
-                          child: ListTile(
-                            leading: Icon(Symbols.ios_share),
-                            title: Text('导出整合包'),
-                            contentPadding: EdgeInsets.zero,
-                          ),
-                        ),
-                        PopupMenuItem(
-                          value: InstanceMenuAction.repair,
-                          child: ListTile(
-                            leading: Icon(Symbols.build),
-                            title: Text('校验文件'),
-                            contentPadding: EdgeInsets.zero,
-                          ),
-                        ),
-                        PopupMenuItem(
-                          value: InstanceMenuAction.openFolder,
-                          child: ListTile(
-                            leading: Icon(Symbols.folder_open),
-                            title: Text('打开文件夹'),
-                            contentPadding: EdgeInsets.zero,
-                          ),
-                        ),
-                        PopupMenuDivider(),
-                        PopupMenuItem(
-                          value: InstanceMenuAction.delete,
-                          child: ListTile(
-                            leading: Icon(Symbols.delete),
-                            title: Text('删除'),
-                            contentPadding: EdgeInsets.zero,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 16),
-                Wrap(
-                  spacing: 14,
-                  runSpacing: 8,
-                  children: [
-                    LoaderBadge(
-                      kind: instance.loaderKind,
-                      buildNumber: instance.loaderBuild,
-                    ),
-                    MetricPill(
-                      icon: Symbols.inventory_2,
-                      label: '${instance.modCount} 个 Mod',
-                    ),
-                    MetricPill(
-                      icon: Symbols.memory,
-                      label: _memoryLabel(instance.memoryMaxMb),
-                    ),
-                    MetricPill(
-                      icon: Symbols.schedule,
-                      label: formatRelativeTime(instance.lastPlayedAt ?? 0),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 18),
-                Row(
-                  children: [
-                    Expanded(
-                      child: FilledButton.icon(
-                        onPressed: instance.running ? widget.onStop : widget.onPlay,
-                        icon: Icon(
-                          instance.running ? Symbols.stop_circle : Symbols.play_arrow,
-                        ),
-                        label: Text(instance.running ? '停止' : '启动游戏'),
-                        style: FilledButton.styleFrom(
-                          minimumSize: const Size(0, 44),
-                        ),
-                      ),
-                    ),
-                    const SizedBox(width: 10),
-                    OutlinedButton.icon(
-                      onPressed: widget.onOpen,
-                      icon: const Icon(Symbols.tune),
-                      label: const Text('管理'),
-                      style: OutlinedButton.styleFrom(
-                        minimumSize: const Size(0, 44),
-                      ),
-                    ),
-                  ],
-                ),
-              ],
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-
-  String _memoryLabel(int mb) {
-    if (mb >= 1024) {
-      final gb = mb / 1024;
-      return '${gb == gb.roundToDouble() ? gb.round() : gb.toStringAsFixed(1)} GB';
-    }
-    return '$mb MB';
-  }
-}
-
-class _InstanceAvatar extends StatelessWidget {
-  const _InstanceAvatar({this.iconPath, required this.running});
-
-  final String? iconPath;
-  final bool running;
-
-  @override
-  Widget build(BuildContext context) {
-    final colors = M3ETheme.of(context).colorScheme;
-    return SizedBox(
-      width: 54,
-      height: 54,
-      child: Stack(
-        clipBehavior: Clip.none,
-        children: [
-          Container(
-            width: 54,
-            height: 54,
-            decoration: BoxDecoration(
-              color: colors.primaryContainer,
-              borderRadius: BorderRadius.circular(16),
-            ),
-            clipBehavior: Clip.antiAlias,
-            child: iconPath == null
-                ? Icon(
-                    Symbols.terrain,
-                    color: colors.onPrimaryContainer,
-                    size: 28,
-                  )
-                : Image.file(
-                    File(iconPath!),
-                    fit: BoxFit.cover,
-                    errorBuilder: (context, error, stack) => Icon(
-                      Symbols.terrain,
-                      color: colors.onPrimaryContainer,
-                      size: 28,
-                    ),
-                  ),
-          ),
-          if (running)
-            Positioned(
-              right: -3,
-              bottom: -3,
-              child: Container(
-                width: 16,
-                height: 16,
-                decoration: BoxDecoration(
-                  color: colors.primary,
-                  shape: BoxShape.circle,
-                  border: Border.all(
-                    color: colors.surfaceContainerLow,
-                    width: 2.5,
-                  ),
-                ),
-              ),
-            ),
-        ],
-      ),
-    );
-  }
-}
-
-/// Small indirection kept for the eventual web target.
 class EmptyState extends StatelessWidget {
   const EmptyState({
     super.key,
@@ -449,7 +178,7 @@ class EmptyState extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final colors = M3ETheme.of(context).colorScheme;
+    final colors = Theme.of(context).colorScheme;
     final text = Theme.of(context).textTheme;
     return Center(
       child: ConstrainedBox(
@@ -507,7 +236,7 @@ class ErrorBanner extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final colors = M3ETheme.of(context).colorScheme;
+    final colors = Theme.of(context).colorScheme;
     return Container(
       margin: const EdgeInsets.only(bottom: 20),
       padding: const EdgeInsets.all(16),
@@ -555,7 +284,7 @@ Future<bool> confirmDialog(
   String confirmLabel = '确认',
   bool destructive = false,
 }) async {
-  final colors = M3ETheme.of(context).colorScheme;
+  final colors = Theme.of(context).colorScheme;
   final result = await showDialog<bool>(
     context: context,
     builder: (context) => AlertDialog(
@@ -584,7 +313,7 @@ Future<bool> confirmDialog(
 }
 
 void showToast(BuildContext context, String message, {bool error = false}) {
-  final colors = M3ETheme.of(context).colorScheme;
+  final colors = Theme.of(context).colorScheme;
   ScaffoldMessenger.of(context)
     ..clearSnackBars()
     ..showSnackBar(

@@ -1,5 +1,4 @@
 import 'package:cached_network_image/cached_network_image.dart';
-import 'package:material_3_expressive/material_3_expressive.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:material_symbols_icons/symbols.dart';
 
@@ -129,8 +128,8 @@ class _BrowsePageState extends State<BrowsePage> {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     const PageHeader(
-                      title: '发现内容',
-                      subtitle: '从 Modrinth 与 CurseForge 搜索并安装 Mod、整合包、资源包和光影',
+                      title: '下载',
+                      subtitle: '安装游戏内容：Mod、整合包、资源包与光影',
                     ),
                     Row(
                       children: [
@@ -405,7 +404,7 @@ class _HintCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final colors = M3ETheme.of(context).colorScheme;
+    final colors = Theme.of(context).colorScheme;
     return Container(
       margin: const EdgeInsets.only(bottom: 20),
       padding: const EdgeInsets.all(18),
@@ -462,7 +461,7 @@ class _HitCardState extends State<_HitCard> {
 
   @override
   Widget build(BuildContext context) {
-    final colors = M3ETheme.of(context).colorScheme;
+    final colors = Theme.of(context).colorScheme;
     final hit = widget.hit;
     return MouseRegion(
       onEnter: (_) => setState(() => _hover = true),
@@ -470,13 +469,12 @@ class _HitCardState extends State<_HitCard> {
       child: AnimatedScale(
         scale: _hover ? 1.01 : 1,
         duration: const Duration(milliseconds: 180),
-        child: M3ECard(
-          variant: M3ECardVariant.filled,
+        child: _CardSurface(
           color: Color.alphaBlend(
             colors.primary.withValues(alpha: _hover ? 0.08 : 0.04),
             colors.surfaceContainerLow,
           ),
-          onPressed: widget.onTap,
+          onTap: widget.onTap,
           child: Padding(
             padding: const EdgeInsets.all(16),
             child: Column(
@@ -700,7 +698,7 @@ class _ProjectDialogState extends State<_ProjectDialog> {
 
   @override
   Widget build(BuildContext context) {
-    final colors = M3ETheme.of(context).colorScheme;
+    final colors = Theme.of(context).colorScheme;
     final hit = widget.hit;
     return Dialog(
       clipBehavior: Clip.antiAlias,
@@ -893,4 +891,27 @@ class _ProjectDialogState extends State<_ProjectDialog> {
 
 extension<T> on List<T> {
   T? get firstOrNull => isEmpty ? null : first;
+}
+
+
+class _CardSurface extends StatelessWidget {
+  const _CardSurface({
+    required this.color,
+    required this.onTap,
+    required this.child,
+  });
+
+  final Color color;
+  final VoidCallback? onTap;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    return Material(
+      color: color,
+      borderRadius: BorderRadius.circular(22),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(onTap: onTap, child: child),
+    );
+  }
 }

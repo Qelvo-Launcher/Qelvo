@@ -401,6 +401,10 @@ pub fn list_tasks() -> Result<Vec<TaskInfo>, String> {
     Ok(core()?.list_tasks())
 }
 
+pub fn cancel_task(id: String) -> Result<bool, String> {
+    Ok(core()?.cancel_task(&id))
+}
+
 pub fn get_logs(id: String, limit: usize) -> Result<Vec<String>, String> {
     Ok(core()?.get_logs(&id, limit))
 }

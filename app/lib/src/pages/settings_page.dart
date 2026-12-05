@@ -1,5 +1,4 @@
 import 'package:file_selector/file_selector.dart';
-import 'package:material_3_expressive/material_3_expressive.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:material_symbols_icons/symbols.dart';
 
@@ -26,6 +25,7 @@ class _SettingsPageState extends State<SettingsPage> {
   int _concurrency = 16;
   bool _showSnapshots = true;
   bool _showOldVersions = false;
+  String _downloadMirror = 'auto';
   bool _closeOnLaunch = false;
   int _maxConcurrentTasks = 4;
   String? _javaPath;
@@ -61,6 +61,7 @@ class _SettingsPageState extends State<SettingsPage> {
     _concurrency = settings.downloadConcurrency;
     _showSnapshots = settings.showSnapshots;
     _showOldVersions = settings.showOldVersions;
+    _downloadMirror = settings.downloadMirror;
     _closeOnLaunch = settings.closeOnLaunch;
     _maxConcurrentTasks = settings.maxConcurrentTasks;
     _javaPath = settings.defaultJava;
@@ -136,6 +137,7 @@ class _SettingsPageState extends State<SettingsPage> {
         defaultJvmArgs: _splitArgs(_jvmArgs.text),
         showSnapshots: _showSnapshots,
         showOldVersions: _showOldVersions,
+        downloadMirror: _downloadMirror,
         closeOnLaunch: _closeOnLaunch,
         maxConcurrentTasks: _maxConcurrentTasks,
         curseforgeApiKey:
@@ -151,7 +153,7 @@ class _SettingsPageState extends State<SettingsPage> {
 
   @override
   Widget build(BuildContext context) {
-    final colors = M3ETheme.of(context).colorScheme;
+    final colors = Theme.of(context).colorScheme;
     return CustomScrollView(
       slivers: [
         SliverPadding(
@@ -286,6 +288,35 @@ class _SettingsPageState extends State<SettingsPage> {
                                 '追加到所有实例的 JVM 参数，例如 -XX:+UseG1GC；留空使用默认值',
                             border: OutlineInputBorder(),
                             prefixIcon: Icon(Symbols.terminal),
+                          ),
+                        ),
+                        const SizedBox(height: 6),
+                        DropdownButtonFormField<String>(
+                          initialValue: _downloadMirror,
+                          isExpanded: true,
+                          decoration: const InputDecoration(
+                            labelText: '下载源',
+                            helperText:
+                                '中国大陆用户建议选择 BMCLAPI 镜像；自动模式会根据系统语言判断',
+                            border: OutlineInputBorder(),
+                            prefixIcon: Icon(Symbols.cloud_download),
+                          ),
+                          items: const [
+                            DropdownMenuItem(
+                              value: 'auto',
+                              child: Text('自动'),
+                            ),
+                            DropdownMenuItem(
+                              value: 'official',
+                              child: Text('Mojang 官方源'),
+                            ),
+                            DropdownMenuItem(
+                              value: 'bmclapi',
+                              child: Text('BMCLAPI 镜像（中国大陆推荐）'),
+                            ),
+                          ],
+                          onChanged: (value) => setState(
+                            () => _downloadMirror = value ?? 'auto',
                           ),
                         ),
                         SwitchListTile(
@@ -488,42 +519,49 @@ class _Section extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final colors = M3ETheme.of(context).colorScheme;
-    return Container(
-      margin: const EdgeInsets.only(bottom: 20),
-      padding: const EdgeInsets.all(22),
-      decoration: BoxDecoration(
+    final colors = Theme.of(context).colorScheme;
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 20),
+      child: Material(
         color: colors.surfaceContainerLow,
         borderRadius: BorderRadius.circular(22),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
+        clipBehavior: Clip.antiAlias,
+        child: Padding(
+          padding: const EdgeInsets.all(22),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Container(
-                width: 38,
-                height: 38,
-                decoration: BoxDecoration(
-                  color: colors.primaryContainer,
-                  borderRadius: BorderRadius.circular(12),
-                ),
-                child: Icon(icon, size: 20, color: colors.onPrimaryContainer),
+              Row(
+                children: [
+                  Container(
+                    width: 38,
+                    height: 38,
+                    decoration: BoxDecoration(
+                      color: colors.primaryContainer,
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                    child: Icon(
+                      icon,
+                      size: 20,
+                      color: colors.onPrimaryContainer,
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  Text(
+                    title,
+                    style: Theme.of(context).textTheme.titleLarge?.copyWith(
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                  const Spacer(),
+                  if (trailing != null) trailing!,
+                ],
               ),
-              const SizedBox(width: 12),
-              Text(
-                title,
-                style: Theme.of(context).textTheme.titleLarge?.copyWith(
-                  fontWeight: FontWeight.w700,
-                ),
-              ),
-              const Spacer(),
-              if (trailing != null) trailing!,
+              const SizedBox(height: 18),
+              ...children,
             ],
           ),
-          const SizedBox(height: 18),
-          ...children,
-        ],
+        ),
       ),
     );
   }

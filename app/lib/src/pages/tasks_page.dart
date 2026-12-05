@@ -1,4 +1,4 @@
-import 'package:material_3_expressive/material_3_expressive.dart';
+import 'package:m3e_core/m3e_core.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:material_symbols_icons/symbols.dart';
 
@@ -32,6 +32,19 @@ class TasksPage extends StatelessWidget {
                           title: '任务',
                           subtitle: '下载、安装、校验与启动任务的实时进度',
                           trailing: [
+                            if (tasks.any((task) => task.status == 'running'))
+                              TextButton.icon(
+                                onPressed: () {
+                                  for (final task in tasks.where(
+                                    (task) => task.status == 'running',
+                                  )) {
+                                    controller.cancelTask(task.id);
+                                  }
+                                },
+                                icon: const Icon(Symbols.stop_circle, size: 18),
+                                label: const Text('取消全部'),
+                              ),
+                            const SizedBox(width: 8),
                             IconButton.filledTonal(
                               tooltip: '刷新',
                               onPressed: controller.refresh,
@@ -49,7 +62,12 @@ class TasksPage extends StatelessWidget {
                             ),
                           )
                         else
-                          ...tasks.map((task) => _TaskCard(task: task)),
+                          ...tasks.map(
+                            (task) => _TaskCard(
+                              task: task,
+                              onCancel: () => controller.cancelTask(task.id),
+                            ),
+                          ),
                         const SizedBox(height: 32),
                       ],
                     ),
@@ -65,20 +83,25 @@ class TasksPage extends StatelessWidget {
 }
 
 class _TaskCard extends StatelessWidget {
-  const _TaskCard({required this.task});
+  const _TaskCard({required this.task, required this.onCancel});
 
   final TaskVm task;
+  final VoidCallback onCancel;
 
   @override
   Widget build(BuildContext context) {
-    final colors = M3ETheme.of(context).colorScheme;
+    final colors = Theme.of(context).colorScheme;
     final failed = task.status == 'failed';
     final done = task.status == 'done';
+    final cancelled = task.status == 'cancelled';
+    final running = task.status == 'running';
     final tint = failed
         ? colors.error
+        : cancelled
+        ? colors.outline
         : done
-            ? colors.tertiary
-            : colors.primary;
+        ? colors.tertiary
+        : colors.primary;
     final icon = switch (task.kind) {
       'install' => Symbols.download_for_offline,
       'modpack' => Symbols.inventory_2,
@@ -124,9 +147,11 @@ class _TaskCard extends StatelessWidget {
                     Text(
                       failed
                           ? (task.error ?? '任务失败')
+                          : cancelled
+                          ? '已取消'
                           : done
-                              ? '已完成'
-                              : (task.message.isEmpty ? '正在进行…' : task.message),
+                          ? '已完成'
+                          : (task.message.isEmpty ? '正在进行…' : task.message),
                       maxLines: 2,
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(
@@ -138,31 +163,38 @@ class _TaskCard extends StatelessWidget {
                 ),
               ),
               const SizedBox(width: 12),
-              if (task.status == 'running')
+              if (running)
                 SizedBox(
-                  width: 22,
-                  height: 22,
-                  child: CircularProgressIndicator(
-                    strokeWidth: 2.5,
+                  width: 24,
+                  height: 24,
+                  child: M3ECircularWavyProgressIndicator(
                     value: task.progress,
+                    strokeWidth: 2.6,
                   ),
+                ),
+              if (running)
+                IconButton(
+                  tooltip: '取消任务',
+                  visualDensity: VisualDensity.compact,
+                  onPressed: onCancel,
+                  icon: Icon(Symbols.stop_circle, color: colors.error),
                 )
               else
                 Icon(
-                  done ? Symbols.check_circle : Symbols.error,
+                  cancelled
+                      ? Symbols.cancel
+                      : done
+                      ? Symbols.check_circle
+                      : Symbols.error,
                   color: tint,
                 ),
             ],
           ),
-          if (task.status == 'running' && task.total > 0) ...[
+          if (running && task.total > 0) ...[
             const SizedBox(height: 14),
-            ClipRRect(
-              borderRadius: BorderRadius.circular(8),
-              child: LinearProgressIndicator(
-                value: task.progress,
-                minHeight: 6,
-                backgroundColor: colors.surfaceContainerHighest,
-              ),
+            M3ELinearWavyProgressIndicator(
+              value: task.progress,
+              height: 8,
             ),
             const SizedBox(height: 8),
             Row(

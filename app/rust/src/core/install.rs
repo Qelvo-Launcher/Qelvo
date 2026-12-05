@@ -274,7 +274,7 @@ pub fn account_for_launch(core: &Core) -> Result<crust_core::authenticator::Acco
 
 pub fn prepare(
     core: &Core,
-    _task_id: &str,
+    task_id: &str,
     record: &InstanceRecord,
     events: crust_core::foundation::events::EventHandler,
     verify: bool,
@@ -285,9 +285,14 @@ pub fn prepare(
     let launch = Launch::new(options, account)
         .map_err(|error| anyhow::anyhow!("无法初始化启动器：{error}"))?
         .with_events(events);
-    core.runtime
-        .block_on(launch.prepare())
-        .map_err(|error| anyhow::anyhow!("安装或校验游戏文件失败：{error}"))
+    core.runtime.block_on(async {
+        tokio::select! {
+            result = launch.prepare() => result.map_err(|error| {
+                anyhow::anyhow!("安装或校验游戏文件失败：{error}")
+            }),
+            _ = core.wait_task_cancelled(task_id) => bail!("任务已取消"),
+        }
+    })
 }
 
 pub fn install_instance(
@@ -422,9 +427,14 @@ pub fn install_java(core: &Arc<Core>, major: u32, package_type: &str) -> Result<
             );
         }
     });
-    let result = core.runtime.block_on(crust_core::launcher::java::install_azul(
-        &install, &request, &events,
-    ));
+    let result: Result<std::path::PathBuf> = core.runtime.block_on(async {
+        tokio::select! {
+            result = crust_core::launcher::java::install_azul(
+                &install, &request, &events,
+            ) => result.map_err(|error| anyhow::anyhow!("{error}")),
+            _ = core.wait_task_cancelled(&task_id) => bail!("任务已取消"),
+        }
+    });
     match result {
         Ok(path) => {
             core.task_finish(&task_id, None);

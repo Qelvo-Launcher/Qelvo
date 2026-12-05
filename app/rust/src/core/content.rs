@@ -368,6 +368,9 @@ pub async fn download_to_file(
 ) -> Result<()> {
     use futures_util::StreamExt;
     use tokio::io::AsyncWriteExt;
+    if core.is_task_cancelled(task_id) {
+        bail!("任务已取消");
+    }
     let response = core
         .http
         .get(url)
@@ -389,6 +392,11 @@ pub async fn download_to_file(
     let mut downloaded = 0u64;
     let mut stream = response.bytes_stream();
     while let Some(chunk) = stream.next().await {
+        if core.is_task_cancelled(task_id) {
+            drop(file);
+            let _ = tokio::fs::remove_file(&temp).await;
+            bail!("任务已取消");
+        }
         let chunk = chunk.context("download stream failed")?;
         downloaded = downloaded.saturating_add(chunk.len() as u64);
         hasher.update(&chunk);
@@ -834,6 +842,9 @@ fn export_modpack_impl(
 
     let client = ferinth();
     for (index, path) in mods.iter().enumerate() {
+        if core.is_task_cancelled(task_id) {
+            bail!("任务已取消");
+        }
         let file_name = path
             .file_name()
             .map(|value| value.to_string_lossy().to_string())
@@ -930,6 +941,9 @@ fn export_modpack_impl(
 
     let total = overrides.len() as i64;
     for (index, (relative, source)) in overrides.into_iter().enumerate() {
+        if core.is_task_cancelled(task_id) {
+            bail!("任务已取消");
+        }
         core.task_update(
             task_id,
             index as i64,
