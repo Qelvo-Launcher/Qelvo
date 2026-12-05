@@ -117,6 +117,7 @@ impl StoredAccount {
             uuid: self.account.uuid.clone(),
             kind: self.kind.clone(),
             skin_url,
+            api_root: self.api_root.clone(),
             active: self.active,
         }
     }

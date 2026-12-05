@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:fluent_ui/fluent_ui.dart';
 import 'package:material_symbols_icons/symbols.dart';
 
@@ -46,7 +48,18 @@ class _BrowsePageState extends State<BrowsePage> {
   @override
   void initState() {
     super.initState();
+    final devType = Platform.environment['QELVO_DL_TYPE'];
+    if (devType != null && devType.isNotEmpty) {
+      _type = devType;
+    }
+    final devQuery = Platform.environment['QELVO_DL_QUERY'];
+    if (devQuery != null && devQuery.isNotEmpty) {
+      _search.text = devQuery;
+    }
     _loadGames();
+    if (_type != 'game' && _search.text.isNotEmpty) {
+      WidgetsBinding.instance.addPostFrameCallback((_) => _searchContent());
+    }
   }
 
   @override
@@ -376,10 +389,10 @@ class _VersionBadge extends StatelessWidget {
         ? theme.resources.textFillColorTertiary
         : Colors.green.normal;
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
+      padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 3),
       decoration: BoxDecoration(
-        color: tint.withValues(alpha: 0.12),
-        borderRadius: BorderRadius.circular(3),
+        color: tint.withValues(alpha: 0.14),
+        borderRadius: BorderRadius.circular(4),
       ),
       child: Text(
         snapshot
@@ -387,7 +400,11 @@ class _VersionBadge extends StatelessWidget {
             : old
             ? 'Old'
             : 'Release',
-        style: TextStyle(fontSize: 9.5, color: tint),
+        style: TextStyle(
+          fontSize: 11.5,
+          fontWeight: FontWeight.w500,
+          color: tint,
+        ),
       ),
     );
   }

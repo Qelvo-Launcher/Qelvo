@@ -3,7 +3,6 @@ use std::sync::Arc;
 
 use anyhow::{Context, Result, bail};
 use ferinth::structures::search::{Facet, Sort};
-use ferinth::structures::project::ProjectType;
 use ferinth::Ferinth;
 use serde_json::Value;
 use sha1::{Digest, Sha1};
@@ -30,13 +29,20 @@ pub fn search_modrinth(
     offset: i64,
     limit: i64,
 ) -> Result<Vec<ContentHit>> {
+    // ferinth's ProjectType facet serializes the Rust enum name (for example
+    // `project_type:Mod`), which Modrinth rejects. Build the facet ourselves
+    // with the lowercase API value instead.
     let project_type = match project_type {
-        "modpack" => ProjectType::Modpack,
-        "resourcepack" => ProjectType::Resourcepack,
-        "shader" => ProjectType::Shader,
-        _ => ProjectType::Mod,
+        "modpack" => "modpack",
+        "resourcepack" => "resourcepack",
+        "shader" => "shader",
+        _ => "mod",
     };
-    let mut facets = vec![vec![Facet::ProjectType(project_type)]];
+    let mut facets = vec![vec![Facet::Custom {
+        _type: "project_type".to_owned(),
+        operation: ":".to_owned(),
+        value: project_type.to_owned(),
+    }]];
     if let Some(version) = game_version.filter(|value| !value.is_empty()) {
         facets.push(vec![Facet::Versions(version.to_owned())]);
     }

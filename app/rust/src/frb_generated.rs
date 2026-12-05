@@ -2976,6 +2976,7 @@ impl SseDecode for crate::api::types::AccountSummary {
         let mut var_uuid = <String>::sse_decode(deserializer);
         let mut var_kind = <String>::sse_decode(deserializer);
         let mut var_skinUrl = <Option<String>>::sse_decode(deserializer);
+        let mut var_apiRoot = <Option<String>>::sse_decode(deserializer);
         let mut var_active = <bool>::sse_decode(deserializer);
         return crate::api::types::AccountSummary {
             id: var_id,
@@ -2983,6 +2984,7 @@ impl SseDecode for crate::api::types::AccountSummary {
             uuid: var_uuid,
             kind: var_kind,
             skin_url: var_skinUrl,
+            api_root: var_apiRoot,
             active: var_active,
         };
     }
@@ -4026,6 +4028,7 @@ impl flutter_rust_bridge::IntoDart for crate::api::types::AccountSummary {
             self.uuid.into_into_dart().into_dart(),
             self.kind.into_into_dart().into_dart(),
             self.skin_url.into_into_dart().into_dart(),
+            self.api_root.into_into_dart().into_dart(),
             self.active.into_into_dart().into_dart(),
         ]
         .into_dart()
@@ -4667,6 +4670,7 @@ impl SseEncode for crate::api::types::AccountSummary {
         <String>::sse_encode(self.uuid, serializer);
         <String>::sse_encode(self.kind, serializer);
         <Option<String>>::sse_encode(self.skin_url, serializer);
+        <Option<String>>::sse_encode(self.api_root, serializer);
         <bool>::sse_encode(self.active, serializer);
     }
 }

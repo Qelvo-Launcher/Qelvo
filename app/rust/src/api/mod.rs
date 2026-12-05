@@ -31,7 +31,7 @@ fn core() -> Result<&'static Arc<Core>, String> {
 }
 
 fn failure(error: impl std::fmt::Display) -> String {
-    error.to_string()
+    format!("{error:#}")
 }
 
 pub fn bootstrap() -> Result<AppSnapshot, String> {

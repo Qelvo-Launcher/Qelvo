@@ -135,6 +135,7 @@ class AppController extends ChangeNotifier {
     kind: value.kind,
     active: value.active,
     skinUrl: value.skinUrl,
+    apiRoot: value.apiRoot,
   );
 
   SettingsVm _settings(rt.Settings value) => SettingsVm(
@@ -511,15 +512,21 @@ class AppController extends ChangeNotifier {
     String apiRoot,
     String username,
     String password,
-  ) => _guard(
-    () async {
+  ) async {
+    busy = true;
+    notifyListeners();
+    try {
       await rust.addYggdrasilAccount(
         apiRoot: apiRoot,
         username: username,
         password: password,
       );
-    },
-  );
+      await refresh();
+    } finally {
+      busy = false;
+      notifyListeners();
+    }
+  }
 
   Future<void> setActiveAccount(String id) => _guard(
     () async {

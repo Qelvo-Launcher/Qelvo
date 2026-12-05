@@ -25,6 +25,7 @@ class QelvoLocalizations {
   String get settings => _zh ? '设置' : 'Settings';
   String get accounts => _zh ? '账户' : 'Accounts';
   String get instanceSettings => _zh ? '实例设置' : 'Instance settings';
+  String get about => _zh ? '关于' : 'About';
   String get installGame => _zh ? '安装游戏' : 'Install game';
   String get cancel => _zh ? '取消' : 'Cancel';
   String get close => _zh ? '关闭' : 'Close';

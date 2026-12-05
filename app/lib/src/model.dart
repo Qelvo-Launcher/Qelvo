@@ -84,6 +84,7 @@ class AccountVm {
     required this.kind,
     required this.active,
     this.skinUrl,
+    this.apiRoot,
   });
 
   final String id;
@@ -92,6 +93,7 @@ class AccountVm {
   final String kind;
   final bool active;
   final String? skinUrl;
+  final String? apiRoot;
 
   String get kindLabel => switch (kind) {
     'microsoft' => 'Microsoft',

@@ -307,7 +307,7 @@ class _YggdrasilDialogState extends State<_YggdrasilDialog> {
               TextBox(
                 controller: _endpoint,
                 autofocus: true,
-                placeholder: 'https://authserver.example.com',
+                placeholder: 'https://littleskin.cn/api/yggdrasil',
                 onSubmitted: (_) => _probe(),
               ),
               const SizedBox(height: 8),
@@ -339,7 +339,7 @@ class _YggdrasilDialogState extends State<_YggdrasilDialog> {
                             ),
                           ),
                           Text(
-                            _apiRoot ?? _normalize(_endpoint.text),
+                            'ALI  ${_apiRoot ?? _normalize(_endpoint.text)}',
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                             style: theme.typography.caption?.copyWith(
@@ -504,12 +504,52 @@ class _AccountCard extends StatelessWidget {
                   ],
                 ),
                 const SizedBox(height: 2),
-                Text(
-                  account.kindLabel,
-                  style: theme.typography.caption?.copyWith(
-                    fontSize: 11,
-                    color: theme.resources.textFillColorSecondary,
-                  ),
+                Row(
+                  children: [
+                    Text(
+                      account.kindLabel,
+                      style: theme.typography.caption?.copyWith(
+                        fontSize: 11,
+                        color: theme.resources.textFillColorSecondary,
+                      ),
+                    ),
+                    if (account.apiRoot != null) ...[
+                      const SizedBox(width: 8),
+                      Tooltip(
+                        message: account.apiRoot!,
+                        child: HoverButton(
+                          onPressed: () async {
+                            await Clipboard.setData(
+                              ClipboardData(text: account.apiRoot!),
+                            );
+                            if (context.mounted) {
+                              showToast(context, 'API address copied');
+                            }
+                          },
+                          builder: (context, states) => Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 5,
+                              vertical: 1,
+                            ),
+                            decoration: BoxDecoration(
+                              color: theme.accentColor.normal.withValues(
+                                alpha: 0.12,
+                              ),
+                              borderRadius: BorderRadius.circular(3),
+                            ),
+                            child: Text(
+                              'ALI  ${Uri.tryParse(account.apiRoot!)?.host ?? account.apiRoot!}',
+                              style: TextStyle(
+                                fontSize: 9.5,
+                                color: theme.accentColor.normal,
+                                fontWeight: FontWeight.w500,
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ],
                 ),
               ],
             ),

@@ -10,6 +10,7 @@ import 'controller.dart';
 import 'l10n.dart';
 import 'model.dart';
 import 'pages/accounts_page.dart';
+import 'pages/about_page.dart';
 import 'pages/browse_page.dart';
 import 'pages/create_instance_page.dart';
 import 'pages/instance_detail_page.dart';
@@ -197,7 +198,7 @@ class _BootScreen extends StatelessWidget {
   }
 }
 
-enum AppPage { home, instances, manage, download, settings, accounts, tasks, install }
+enum AppPage { home, instances, manage, download, settings, accounts, tasks, install, about }
 
 class _Route {
   const _Route(this.page, {this.instanceId, this.installVersion});
@@ -338,6 +339,7 @@ class _QelvoShellState extends State<QelvoShell> {
       AppPage.accounts => l.accounts,
       AppPage.tasks => l.tasks,
       AppPage.install => l.installGame,
+      AppPage.about => l.about,
     };
   }
 
@@ -395,6 +397,8 @@ class _QelvoShellState extends State<QelvoShell> {
         return AccountsPage(controller: controller);
       case AppPage.tasks:
         return TasksPage(controller: controller);
+      case AppPage.about:
+        return AboutPage(controller: controller);
       case AppPage.install:
         return CreateInstancePage(
           controller: controller,
@@ -471,6 +475,9 @@ class _QelvoShellState extends State<QelvoShell> {
                         break;
                       case AppPage.settings:
                         _push(const _Route(AppPage.settings));
+                        break;
+                      case AppPage.about:
+                        _push(const _Route(AppPage.about));
                         break;
                       default:
                         break;
@@ -567,6 +574,12 @@ class _Sidebar extends StatelessWidget {
                     label: l.settings,
                     selected: page == AppPage.settings,
                     onTap: () => onNavigate(AppPage.settings),
+                  ),
+                  _NavTile(
+                    icon: Symbols.info,
+                    label: l.about,
+                    selected: page == AppPage.about,
+                    onTap: () => onNavigate(AppPage.about),
                   ),
                 ],
               ),

@@ -542,38 +542,6 @@ class _SettingsPageState extends State<SettingsPage> {
                     ),
                   ],
                 ),
-                _Section(
-                  title: 'About',
-                  children: [
-                    _InfoRow('Qelvo', widget.controller.version),
-                    _InfoRow(
-                      'System',
-                      '${widget.controller.os} · ${widget.controller.arch}',
-                    ),
-                    _InfoRow('Data directory', widget.controller.dataDir),
-                    _InfoRow('Game directory', widget.controller.gameRoot),
-                    Padding(
-                      padding: const EdgeInsets.fromLTRB(14, 6, 14, 12),
-                      child: Wrap(
-                        spacing: 6,
-                        children: [
-                          Button(
-                            onPressed: () => widget.controller.openPath(
-                              widget.controller.dataDir,
-                            ),
-                            child: const Text('Open data directory'),
-                          ),
-                          Button(
-                            onPressed: () => widget.controller.openPath(
-                              widget.controller.gameRoot,
-                            ),
-                            child: const Text('Open game directory'),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ],
-                ),
                 const SizedBox(height: 30),
               ],
             ),
@@ -693,37 +661,3 @@ class _Row extends StatelessWidget {
   }
 }
 
-class _InfoRow extends StatelessWidget {
-  const _InfoRow(this.label, this.value);
-
-  final String label;
-  final String value;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = FluentTheme.of(context);
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          SizedBox(
-            width: 100,
-            child: Text(
-              label,
-              style: theme.typography.caption?.copyWith(
-                color: theme.resources.textFillColorSecondary,
-              ),
-            ),
-          ),
-          Expanded(
-            child: SelectableText(
-              value,
-              style: theme.typography.caption,
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}

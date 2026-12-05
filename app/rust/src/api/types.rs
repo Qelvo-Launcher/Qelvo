@@ -137,6 +137,7 @@ pub struct AccountSummary {
     pub uuid: String,
     pub kind: String,
     pub skin_url: Option<String>,
+    pub api_root: Option<String>,
     pub active: bool,
 }
 

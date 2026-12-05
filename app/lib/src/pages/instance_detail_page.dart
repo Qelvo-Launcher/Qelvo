@@ -35,6 +35,7 @@ class _InstanceDetailPageState extends State<InstanceDetailPage> {
   bool _loading = true;
   bool _saving = false;
   bool _saved = false;
+  bool _pendingSave = false;
   Timer? _saveTimer;
   String? _error;
   _Section _section = _Section.settings;
@@ -128,7 +129,10 @@ class _InstanceDetailPageState extends State<InstanceDetailPage> {
 
   Future<void> _save() async {
     _saveTimer?.cancel();
-    if (_saving) return;
+    if (_saving) {
+      _pendingSave = true;
+      return;
+    }
     setState(() {
       _saving = true;
       _saved = false;
@@ -157,6 +161,10 @@ class _InstanceDetailPageState extends State<InstanceDetailPage> {
       if (mounted) showToast(context, exception.toString(), error: true);
     } finally {
       if (mounted) setState(() => _saving = false);
+      if (_pendingSave) {
+        _pendingSave = false;
+        unawaited(_save());
+      }
     }
   }
 

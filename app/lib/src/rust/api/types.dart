@@ -16,6 +16,7 @@ class AccountSummary {
   final String uuid;
   final String kind;
   final String? skinUrl;
+  final String? apiRoot;
   final bool active;
 
   const AccountSummary({
@@ -24,6 +25,7 @@ class AccountSummary {
     required this.uuid,
     required this.kind,
     this.skinUrl,
+    this.apiRoot,
     required this.active,
   });
 
@@ -37,6 +39,7 @@ class AccountSummary {
       uuid.hashCode ^
       kind.hashCode ^
       skinUrl.hashCode ^
+      apiRoot.hashCode ^
       active.hashCode;
 
   @override
@@ -49,6 +52,7 @@ class AccountSummary {
           uuid == other.uuid &&
           kind == other.kind &&
           skinUrl == other.skinUrl &&
+          apiRoot == other.apiRoot &&
           active == other.active;
 }
 

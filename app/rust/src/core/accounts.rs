@@ -64,6 +64,7 @@ pub fn add_offline(core: &Core, name: &str) -> Result<AccountSummary> {
         uuid,
         kind: "offline".to_owned(),
         skin_url: None,
+        api_root: None,
         active: true,
     })
 }
@@ -166,11 +167,33 @@ pub fn refresh(core: &Core, id: &str) -> Result<AccountSummary> {
         let Some(api_root) = stored.api_root.clone() else {
             return Ok(stored.summary());
         };
-        let yggdrasil = Yggdrasil::with_api(HttpClient::new()?, api_root);
-        let account = core
-            .runtime
-            .block_on(yggdrasil.refresh(&stored.account))
-            .context("Failed to refresh external login token")?;
+        let mut account = None;
+        let mut last_error = None;
+        for base in yggdrasil_auth_bases(&api_root) {
+            let yggdrasil = Yggdrasil::with_api(HttpClient::new()?, base);
+            match core.runtime.block_on(yggdrasil.refresh(&stored.account)) {
+                Ok(value) => {
+                    account = Some(value);
+                    break;
+                }
+                Err(error) => {
+                if last_error.is_none() {
+                    last_error = Some(error);
+                }
+            }
+            }
+        }
+        let account = match account {
+            Some(account) => account,
+            None => {
+                return Err(anyhow::anyhow!(
+                    "Failed to refresh external login token: {}",
+                    last_error
+                        .map(|error| error.to_string())
+                        .unwrap_or_else(|| "unknown error".to_owned())
+                ))
+            }
+        };
         {
             let mut accounts = core.accounts.write();
             if let Some(existing) = accounts
@@ -223,20 +246,59 @@ pub fn refresh(core: &Core, id: &str) -> Result<AccountSummary> {
         .unwrap_or_default())
 }
 
+fn yggdrasil_auth_bases(api_root: &str) -> Vec<String> {
+    let root = api_root.trim().trim_end_matches('/');
+    if root.ends_with("/authserver") {
+        vec![root.to_owned()]
+    } else {
+        vec![format!("{root}/authserver"), root.to_owned()]
+    }
+}
+
+fn ali_root(api_root: &str) -> String {
+    let root = api_root.trim().trim_end_matches('/');
+    root.strip_suffix("/authserver")
+        .unwrap_or(root)
+        .to_owned()
+}
+
 pub fn add_yggdrasil(
     core: &Core,
     api_root: &str,
     username: &str,
     password: &str,
 ) -> Result<AccountSummary> {
-    let yggdrasil = Yggdrasil::with_api(
-        crust_core::network::HttpClient::new()?,
-        api_root.trim_end_matches('/'),
-    );
-    let account = core
-        .runtime
-        .block_on(yggdrasil.login(username, Some(password)))
-        .context("External login failed")?;
+    let mut account = None;
+    let mut last_error = None;
+    for base in yggdrasil_auth_bases(api_root) {
+        let yggdrasil = Yggdrasil::with_api(
+            crust_core::network::HttpClient::new()?,
+            base,
+        );
+        match core.runtime.block_on(yggdrasil.login(username, Some(password))) {
+            Ok(value) => {
+                account = Some(value);
+                break;
+            }
+            Err(error) => {
+                if last_error.is_none() {
+                    last_error = Some(error);
+                }
+            }
+        }
+    }
+    let account = match account {
+        Some(account) => account,
+        None => {
+            return Err(anyhow::anyhow!(
+                "External login failed: {}",
+                last_error
+                    .map(|error| error.to_string())
+                    .unwrap_or_else(|| "unknown error".to_owned())
+            ))
+        }
+    };
+    let stored_root = ali_root(api_root);
     let uuid = account.uuid.clone();
     {
         let mut accounts = core.accounts.write();
@@ -246,7 +308,7 @@ pub fn add_yggdrasil(
         accounts.accounts.push(StoredAccount {
             kind: "yggdrasil".to_owned(),
             active: true,
-            api_root: Some(api_root.trim_end_matches('/').to_owned()),
+            api_root: Some(stored_root.clone()),
             account,
         });
         core.save_accounts_file()?;
@@ -259,6 +321,7 @@ pub fn add_yggdrasil(
         uuid,
         kind: "yggdrasil".to_owned(),
         skin_url: None,
+        api_root: Some(stored_root.clone()),
         active: true,
     })
 }

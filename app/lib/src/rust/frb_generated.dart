@@ -2970,15 +2970,16 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   AccountSummary dco_decode_account_summary(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
-    if (arr.length != 6)
-      throw Exception('unexpected arr length: expect 6 but see ${arr.length}');
+    if (arr.length != 7)
+      throw Exception('unexpected arr length: expect 7 but see ${arr.length}');
     return AccountSummary(
       id: dco_decode_String(arr[0]),
       name: dco_decode_String(arr[1]),
       uuid: dco_decode_String(arr[2]),
       kind: dco_decode_String(arr[3]),
       skinUrl: dco_decode_opt_String(arr[4]),
-      active: dco_decode_bool(arr[5]),
+      apiRoot: dco_decode_opt_String(arr[5]),
+      active: dco_decode_bool(arr[6]),
     );
   }
 
@@ -3647,6 +3648,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     var var_uuid = sse_decode_String(deserializer);
     var var_kind = sse_decode_String(deserializer);
     var var_skinUrl = sse_decode_opt_String(deserializer);
+    var var_apiRoot = sse_decode_opt_String(deserializer);
     var var_active = sse_decode_bool(deserializer);
     return AccountSummary(
       id: var_id,
@@ -3654,6 +3656,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       uuid: var_uuid,
       kind: var_kind,
       skinUrl: var_skinUrl,
+      apiRoot: var_apiRoot,
       active: var_active,
     );
   }
@@ -4593,6 +4596,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     sse_encode_String(self.uuid, serializer);
     sse_encode_String(self.kind, serializer);
     sse_encode_opt_String(self.skinUrl, serializer);
+    sse_encode_opt_String(self.apiRoot, serializer);
     sse_encode_bool(self.active, serializer);
   }
 
