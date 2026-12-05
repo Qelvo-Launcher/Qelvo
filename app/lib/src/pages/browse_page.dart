@@ -44,6 +44,8 @@ class _BrowsePageState extends State<BrowsePage> {
   List<ContentHitVm> _hits = const [];
   bool _loading = false;
   String? _error;
+  final Map<String, List<ContentHitVm>> _cache = {};
+  final Map<String, DateTime> _cacheAt = {};
 
   @override
   void initState() {
@@ -96,8 +98,31 @@ class _BrowsePageState extends State<BrowsePage> {
         .toList(growable: false);
   }
 
-  Future<void> _searchContent() async {
+  String _cacheKey() => [
+    _source,
+    _type,
+    _search.text.trim(),
+    _gameVersion ?? '',
+    _loader ?? '',
+  ].join('|');
+
+  Future<void> _searchContent({bool force = false}) async {
     if (_loading) return;
+    final key = _cacheKey();
+    if (!force) {
+      final cached = _cache[key];
+      final at = _cacheAt[key];
+      if (cached != null &&
+          at != null &&
+          DateTime.now().difference(at) < const Duration(minutes: 5)) {
+        setState(() {
+          _hits = cached;
+          _error = null;
+          _loading = false;
+        });
+        return;
+      }
+    }
     setState(() {
       _loading = true;
       _error = null;
@@ -111,6 +136,8 @@ class _BrowsePageState extends State<BrowsePage> {
         gameVersion: _gameVersion,
         loader: _loader,
       );
+      _cache[key] = hits;
+      _cacheAt[key] = DateTime.now();
       if (!mounted) return;
       setState(() {
         _hits = hits;
@@ -177,7 +204,7 @@ class _BrowsePageState extends State<BrowsePage> {
                     if (_type == 'game') {
                       setState(() {});
                     } else {
-                      _searchContent();
+                      _searchContent(force: true);
                     }
                   },
                 ),
@@ -262,7 +289,7 @@ class _BrowsePageState extends State<BrowsePage> {
                 ),
                 const SizedBox(width: 6),
                 FilledButton(
-                  onPressed: _searchContent,
+                  onPressed: () => _searchContent(force: true),
                   child: const Text('Search'),
                 ),
               ],
@@ -743,17 +770,21 @@ class _ProjectDialogState extends State<_ProjectDialog> {
                                   ],
                                 ),
                               ),
-                              FilledButton(
-                                onPressed: installing || _installing != null
-                                    ? null
-                                    : () => _install(version),
-                                child: installing
-                                    ? const SizedBox(
-                                        width: 12,
-                                        height: 12,
-                                        child: ProgressRing(strokeWidth: 2),
-                                      )
-                                    : const Text('Install'),
+                              SizedBox(
+                                width: 82,
+                                height: 30,
+                                child: FilledButton(
+                                  onPressed: installing || _installing != null
+                                      ? null
+                                      : () => _install(version),
+                                  child: installing
+                                      ? const SizedBox(
+                                          width: 12,
+                                          height: 12,
+                                          child: ProgressRing(strokeWidth: 2),
+                                        )
+                                      : const Text('Install'),
+                                ),
                               ),
                             ],
                           ),

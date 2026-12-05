@@ -269,20 +269,31 @@ pub fn add_yggdrasil(
     password: &str,
 ) -> Result<AccountSummary> {
     let mut account = None;
-    let mut last_error = None;
+    let mut last_error: Option<String> = None;
     for base in yggdrasil_auth_bases(api_root) {
         let yggdrasil = Yggdrasil::with_api(
             crust_core::network::HttpClient::new()?,
             base,
         );
-        match core.runtime.block_on(yggdrasil.login(username, Some(password))) {
-            Ok(value) => {
+        match core.runtime.block_on(async {
+            tokio::time::timeout(
+                Duration::from_secs(15),
+                yggdrasil.login(username, Some(password)),
+            )
+            .await
+        }) {
+            Ok(Ok(value)) => {
                 account = Some(value);
                 break;
             }
-            Err(error) => {
+            Ok(Err(error)) => {
                 if last_error.is_none() {
-                    last_error = Some(error);
+                    last_error = Some(error.to_string());
+                }
+            }
+            Err(_) => {
+                if last_error.is_none() {
+                    last_error = Some("request timed out after 15 seconds".to_owned());
                 }
             }
         }
@@ -292,9 +303,7 @@ pub fn add_yggdrasil(
         None => {
             return Err(anyhow::anyhow!(
                 "External login failed: {}",
-                last_error
-                    .map(|error| error.to_string())
-                    .unwrap_or_else(|| "unknown error".to_owned())
+                last_error.unwrap_or_else(|| "unknown error".to_owned())
             ))
         }
     };

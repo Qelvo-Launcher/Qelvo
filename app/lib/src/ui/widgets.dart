@@ -300,6 +300,11 @@ Future<bool> confirmDialog(
         ),
         FilledButton(
           onPressed: () => Navigator.pop(context, true),
+          style: destructive
+              ? ButtonStyle(
+                  backgroundColor: WidgetStatePropertyAll(Colors.red.normal),
+                )
+              : null,
           child: Text(confirmLabel),
         ),
       ],

@@ -1355,15 +1355,19 @@ class _ServerPingPanelState extends State<_ServerPingPanel> {
                     ),
                   ),
                   const SizedBox(width: 8),
-                  FilledButton(
-                    onPressed: _loading ? null : _ping,
-                    child: _loading
-                        ? const SizedBox(
-                            width: 12,
-                            height: 12,
-                            child: ProgressRing(strokeWidth: 2),
-                          )
-                        : const Text('Test connection'),
+                  SizedBox(
+                    width: 150,
+                    height: 32,
+                    child: FilledButton(
+                      onPressed: _loading ? null : _ping,
+                      child: _loading
+                          ? const SizedBox(
+                              width: 12,
+                              height: 12,
+                              child: ProgressRing(strokeWidth: 2),
+                            )
+                          : const Text('Test connection'),
+                    ),
                   ),
                 ],
               ),
@@ -1497,17 +1501,21 @@ class _UpdatesDialogState extends State<_UpdatesDialog> {
                             ],
                           ),
                         ),
-                        FilledButton(
-                          onPressed: applying
-                              ? null
-                              : () => _apply(update),
-                          child: applying
-                              ? const SizedBox(
-                                  width: 12,
-                                  height: 12,
-                                  child: ProgressRing(strokeWidth: 2),
-                                )
-                              : const Text('Update'),
+                        SizedBox(
+                          width: 76,
+                          height: 30,
+                          child: FilledButton(
+                            onPressed: applying
+                                ? null
+                                : () => _apply(update),
+                            child: applying
+                                ? const SizedBox(
+                                    width: 12,
+                                    height: 12,
+                                    child: ProgressRing(strokeWidth: 2),
+                                  )
+                                : const Text('Update'),
+                          ),
                         ),
                       ],
                     ),

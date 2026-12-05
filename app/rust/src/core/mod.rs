@@ -12,7 +12,7 @@ pub mod store;
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::path::PathBuf;
 use std::sync::Arc;
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use anyhow::{Context, Result};
 use parking_lot::{Mutex, RwLock};
@@ -48,6 +48,7 @@ pub struct Core {
     pub running: Mutex<HashMap<String, RunningHandle>>,
     pub events: tokio::sync::broadcast::Sender<CoreEvent>,
     pub logs: Mutex<HashMap<String, VecDeque<String>>>,
+    pub china_network: RwLock<Option<bool>>,
     pub http: reqwest::Client,
 }
 
@@ -55,7 +56,6 @@ impl Core {
     pub fn new() -> Result<Arc<Self>> {
         let store = Store::new()?;
         let settings = store.load_settings()?;
-        apply_download_mirror(&settings);
         let accounts = store.load_accounts().unwrap_or_default();
         let runtime = tokio::runtime::Builder::new_multi_thread()
             .enable_all()
@@ -79,9 +79,11 @@ impl Core {
             running: Mutex::new(HashMap::new()),
             events,
             logs: Mutex::new(HashMap::new()),
+            china_network: RwLock::new(None),
             http,
         });
         core.ensure_base_dirs()?;
+        core.apply_download_mirror();
         Ok(core)
     }
 
@@ -106,10 +108,42 @@ impl Core {
 
     pub fn save_settings(&self, settings: Settings) -> Result<()> {
         self.store.save_settings(&settings)?;
-        apply_download_mirror(&settings);
         *self.settings.write() = settings;
+        self.apply_download_mirror();
         self.ensure_base_dirs()?;
         Ok(())
+    }
+
+    fn apply_download_mirror(&self) {
+        let mode = self.settings.read().download_mirror.clone();
+        let enabled = match mode.as_str() {
+            "bmclapi" => true,
+            "official" => false,
+            _ => self.detect_china_network(),
+        };
+        crust_core::network::mirror::set_enabled(enabled);
+    }
+
+    fn detect_china_network(&self) -> bool {
+        if let Some(value) = *self.china_network.read() {
+            return value;
+        }
+        let detected = self.runtime.block_on(async {
+            let request = self
+                .http
+                .get("https://myip.ipip.net")
+                .timeout(Duration::from_secs(3))
+                .send();
+            match tokio::time::timeout(Duration::from_secs(4), request).await {
+                Ok(Ok(response)) => response.text().await.ok().map(|text| {
+                    text.contains("中国") || text.to_lowercase().contains("china")
+                }),
+                _ => None,
+            }
+        });
+        let value = detected.unwrap_or_else(is_china_region);
+        *self.china_network.write() = Some(value);
+        value
     }
 
     pub fn emit(&self, event: CoreEvent) {
@@ -414,15 +448,6 @@ impl Core {
             let _ = self.store.save_instance(&root, &record);
         }
     }
-}
-
-fn apply_download_mirror(settings: &Settings) {
-    let enabled = match settings.download_mirror.as_str() {
-        "bmclapi" => true,
-        "official" => false,
-        _ => is_china_region(),
-    };
-    crust_core::network::mirror::set_enabled(enabled);
 }
 
 fn is_china_region() -> bool {

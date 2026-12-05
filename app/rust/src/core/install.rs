@@ -281,7 +281,10 @@ pub fn prepare(
 ) -> Result<Prepared> {
     let mut options = launch_options(core, record)?;
     options.verify = verify;
-    let account = account_for_launch(core)?;
+    // Installing or repairing files must not require an account. Use a
+    // placeholder offline identity; an account is still required to launch.
+    let account = account_for_launch(core)
+        .unwrap_or_else(|_| crust_core::authenticator::Yggdrasil::offline("Player"));
     let launch = Launch::new(options, account)
         .map_err(|error| anyhow::anyhow!("Could not initialize launcher: {error}"))?
         .with_events(events);
@@ -350,39 +353,37 @@ pub fn install_new_instance(
     core: Arc<Core>,
     request: crate::api::types::CreateInstanceRequest,
 ) -> Result<InstanceSummary> {
-    let summary = instances::create(&core, request)?;
+    let summary = crate::core::instances::create_with_notify(&core, request, false)?;
     let root = core.game_root();
     let record = core.store.load_instance(&root, &summary.id)?;
     let task_id = core.task_start("install", format!("Installing {}", record.name));
-    let task_for_task = task_id.clone();
-    let core_for_task = Arc::clone(&core);
-    let record_for_task = record.clone();
-    core.runtime.spawn_blocking(move || {
-        let result = install_instance(
-            Arc::clone(&core_for_task),
-            &record_for_task,
-            &task_for_task,
-            false,
-        );
-        match result {
-            Ok(()) => {
-                core_for_task.task_finish(&task_for_task, None);
-                core_for_task.toast(
-                    "success",
-                    format!("{} is ready", record_for_task.name),
-                );
-                core_for_task.notify_instances();
-            }
-            Err(error) => {
-                core_for_task.task_finish(&task_for_task, Some(error.to_string()));
-                core_for_task.toast(
-                    "error",
-                    format!("Failed to install {}: {error}", record_for_task.name),
-                );
-            }
+    let result = install_instance(
+        Arc::clone(&core),
+        &record,
+        &task_id,
+        false,
+    );
+    match result {
+        Ok(()) => {
+            core.task_finish(&task_id, None);
+            core.toast("success", format!("{} is ready", record.name));
+            core.notify_instances();
+            Ok(summary)
         }
-    });
-    Ok(summary)
+        Err(error) => {
+            core.task_finish(&task_id, Some(error.to_string()));
+            let dir = core.store.instance_dir(&root, &record.id);
+            if let Ok(dir) = dir {
+                let _ = std::fs::remove_dir_all(dir);
+            }
+            core.notify_instances();
+            core.toast(
+                "error",
+                format!("Failed to install {}: {error}", record.name),
+            );
+            Err(error)
+        }
+    }
 }
 
 pub fn install_java(core: &Arc<Core>, major: u32, package_type: &str) -> Result<String> {

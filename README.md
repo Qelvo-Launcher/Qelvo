@@ -6,7 +6,7 @@ Qelvo is a cross-platform Minecraft: Java Edition launcher for **Windows 10+, ma
 
 - **Instances** — create, edit, duplicate, delete, repair, per-instance game directories, icons, notes, memory, JVM/game arguments, server auto-join, window size, and fullscreen.
 - **Game & loader installation** — vanilla, Fabric, Legacy Fabric, Quilt, Forge, and NeoForge; missing files and Java runtimes are downloaded automatically.
-- **Accounts** — Microsoft device-code login, Yggdrasil / external login with automatic authlib-injector setup, offline accounts, token refresh, active-account switching.
+- **Accounts** — Microsoft device-code login, two-step Yggdrasil / external login with server probing and automatic authlib-injector setup, API address (ALI) indicators, offline accounts, token refresh, active-account switching.
 - **Mods** — import, enable/disable, delete, metadata and icon extraction, dependency installation, Modrinth update checks with one-click updates.
 - **Content browser** — search and install Mods, modpacks, resource packs, and shaders from Modrinth and CurseForge.
 - **Modpacks** — import `.mrpack` and CurseForge `.zip` packs, including overrides and required files; export any instance as a `.mrpack` with Modrinth hashes and local overrides.
@@ -17,7 +17,8 @@ Qelvo is a cross-platform Minecraft: Java Edition launcher for **Windows 10+, ma
 - **Server tools** — server status ping with MOTD, player count, version, and latency.
 - **Launcher-focused desktop UI** — Fluent Design (Windows 11) controls, a custom-drawn window frame, compact sidebar, acrylic home launch panel over a flowing gradient background, and page-based instance management; no dashboard counters, so the focus stays on playing.
 - **Theming** — light/dark/system modes and accent color presets applied through Fluent Design theming.
-- **Settings** — auto-saved single-page settings for game root, default memory, global JVM arguments, download concurrency, download source (Mojang / BMCLAPI mirror), Java runtime, CurseForge API key, and launcher behavior.
+- **Settings** — auto-saved single-page settings for game root, default memory, global JVM arguments, download concurrency, download source (Mojang / BMCLAPI mirror with mainland-service detection), Java runtime, CurseForge API key, and launcher behavior.
+- **About** — a dedicated page with version, environment, data locations and component brand marks.
 - **Drag & drop** — drop jars, packs, worlds, and `.mrpack` files onto the matching instance tab to import them.
 - **Launcher behavior** — optionally minimize Qelvo once the game process starts.
 

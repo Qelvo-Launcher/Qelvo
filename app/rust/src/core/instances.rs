@@ -18,6 +18,14 @@ pub fn normalize_loader_kind(kind: &str) -> Option<String> {
 }
 
 pub fn create(core: &Core, request: CreateInstanceRequest) -> Result<InstanceSummary> {
+    create_with_notify(core, request, true)
+}
+
+pub fn create_with_notify(
+    core: &Core,
+    request: CreateInstanceRequest,
+    notify: bool,
+) -> Result<InstanceSummary> {
     let name = request.name.trim();
     if name.is_empty() {
         bail!("instance name cannot be empty");
@@ -62,8 +70,10 @@ pub fn create(core: &Core, request: CreateInstanceRequest) -> Result<InstanceSum
     };
     core.store.create_instance_dirs(&root, &id)?;
     core.store.save_instance(&root, &record)?;
-    core.notify_instances();
-    core.toast("success", format!("Created instance {}", record.name));
+    if notify {
+        core.notify_instances();
+        core.toast("success", format!("Created instance {}", record.name));
+    }
     Ok(record.summary(false, 0))
 }
 

@@ -889,10 +889,40 @@ class _HomePage extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final theme = FluentTheme.of(context);
     return Stack(
       fit: StackFit.expand,
       children: [
         const _FlowingBackground(),
+        Positioned(
+          left: 26,
+          top: 20,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                'Minecraft: Java Edition',
+                style: theme.typography.title?.copyWith(
+                  color: theme.resources.textFillColorPrimary.withValues(
+                    alpha: 0.78,
+                  ),
+                  fontWeight: FontWeight.w600,
+                  fontSize: 24,
+                ),
+              ),
+              const SizedBox(height: 2),
+              Text(
+                controller.instances.isEmpty
+                    ? 'Install a version to begin'
+                    : 'Ready when you are',
+                style: theme.typography.caption?.copyWith(
+                  color: theme.resources.textFillColorSecondary,
+                  fontSize: 12,
+                ),
+              ),
+            ],
+          ),
+        ),
         Padding(
           padding: const EdgeInsets.fromLTRB(20, 16, 20, 18),
           child: Row(
@@ -947,7 +977,7 @@ class _CurrentInstancePanel extends StatelessWidget {
     final theme = FluentTheme.of(context);
     final item = instance;
     return Align(
-      alignment: Alignment.centerLeft,
+      alignment: Alignment.bottomLeft,
       child: Container(
         constraints: const BoxConstraints(maxWidth: 500),
         padding: const EdgeInsets.all(24),

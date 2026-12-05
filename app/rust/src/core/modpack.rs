@@ -132,6 +132,11 @@ pub fn import(core: Arc<Core>, archive_path: &str, name_override: Option<String>
             Err(error) => {
                 core_ref.task_finish(&task_for_task, Some(error.to_string()));
                 core_ref.toast("error", format!("Import failed: {error}"));
+                let root = core_ref.game_root();
+                if let Ok(dir) = core_ref.store.instance_dir(&root, &id_for_task) {
+                    let _ = std::fs::remove_dir_all(dir);
+                }
+                core_ref.notify_instances();
             }
         }
     });

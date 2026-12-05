@@ -203,6 +203,15 @@ class _YggdrasilDialogState extends State<_YggdrasilDialog> {
     return root;
   }
 
+  List<String> _probeCandidates(String root) {
+    final uri = Uri.tryParse(root);
+    final path = (uri?.path ?? '').trim();
+    if (path.isEmpty || path == '/') {
+      return ['$root/api/yggdrasil', root];
+    }
+    return [root];
+  }
+
   Future<void> _probe({bool skip = false}) async {
     final root = _normalize(_endpoint.text);
     if (root.isEmpty) {
@@ -210,8 +219,12 @@ class _YggdrasilDialogState extends State<_YggdrasilDialog> {
       return;
     }
     if (skip) {
+      final uri = Uri.tryParse(root);
+      final path = (uri?.path ?? '').trim();
       setState(() {
-        _apiRoot = root;
+        _apiRoot = (path.isEmpty || path == '/')
+            ? '$root/api/yggdrasil'
+            : root;
         _serverName = null;
         _step = 2;
         _error = null;
@@ -222,37 +235,47 @@ class _YggdrasilDialogState extends State<_YggdrasilDialog> {
       _probing = true;
       _error = null;
     });
-    final client = HttpClient()..connectionTimeout = const Duration(seconds: 10);
+    final client = HttpClient()..connectionTimeout = const Duration(seconds: 8);
+    String? lastError;
     try {
-      final request = await client.getUrl(Uri.parse(root));
-      request.headers.set('Accept', 'application/json');
-      final response = await request.close();
-      if (response.statusCode < 200 || response.statusCode >= 300) {
-        throw HttpException('HTTP ${response.statusCode}');
-      }
-      final body = await response.transform(utf8.decoder).join();
-      final json = jsonDecode(body);
-      String? name;
-      if (json is Map) {
-        final meta = json['meta'];
-        if (meta is Map) {
-          name = (meta['serverName'] ?? meta['implementationName'])?.toString();
+      for (final candidate in _probeCandidates(root)) {
+        try {
+          final request = await client.getUrl(Uri.parse(candidate));
+          request.headers.set('Accept', 'application/json');
+          final response = await request.close().timeout(
+            const Duration(seconds: 8),
+          );
+          if (response.statusCode < 200 || response.statusCode >= 300) {
+            lastError = 'HTTP ${response.statusCode} from $candidate';
+            continue;
+          }
+          final body = await response.transform(utf8.decoder).join();
+          final json = jsonDecode(body);
+          String? name;
+          if (json is Map) {
+            final meta = json['meta'];
+            if (meta is Map) {
+              name =
+                  (meta['serverName'] ?? meta['implementationName'])?.toString();
+            }
+            name ??= json['serverName']?.toString();
+          }
+          if (!mounted) return;
+          setState(() {
+            _apiRoot = candidate;
+            _serverName = name;
+            _step = 2;
+            _probing = false;
+          });
+          return;
+        } catch (exception) {
+          lastError = exception.toString();
         }
-        name ??= json['serverName']?.toString();
       }
       if (!mounted) return;
       setState(() {
-        _apiRoot = root;
-        _serverName = name;
-        _step = 2;
         _probing = false;
-      });
-    } catch (exception) {
-      if (!mounted) return;
-      setState(() {
-        _probing = false;
-        _error =
-            'Could not read server metadata. Check the address or continue manually.';
+        _error = 'Could not read server metadata: ${lastError ?? 'unknown error'}';
       });
     } finally {
       client.close(force: true);
@@ -390,26 +413,34 @@ class _YggdrasilDialogState extends State<_YggdrasilDialog> {
             onPressed: _probing ? null : () => _probe(skip: true),
             child: const Text('Skip probe'),
           ),
-          FilledButton(
-            onPressed: _probing ? null : _probe,
-            child: _probing
-                ? const SizedBox(
-                    width: 12,
-                    height: 12,
-                    child: ProgressRing(strokeWidth: 2),
-                  )
-                : const Text('Probe'),
+          SizedBox(
+            width: 92,
+            height: 32,
+            child: FilledButton(
+              onPressed: _probing ? null : _probe,
+              child: _probing
+                  ? const SizedBox(
+                      width: 12,
+                      height: 12,
+                      child: ProgressRing(strokeWidth: 2),
+                    )
+                  : const Text('Probe'),
+            ),
           ),
         ] else
-          FilledButton(
-            onPressed: _signingIn ? null : _signIn,
-            child: _signingIn
-                ? const SizedBox(
-                    width: 12,
-                    height: 12,
-                    child: ProgressRing(strokeWidth: 2),
-                  )
-                : const Text('Sign in'),
+          SizedBox(
+            width: 92,
+            height: 32,
+            child: FilledButton(
+              onPressed: _signingIn ? null : _signIn,
+              child: _signingIn
+                  ? const SizedBox(
+                      width: 12,
+                      height: 12,
+                      child: ProgressRing(strokeWidth: 2),
+                    )
+                  : const Text('Sign in'),
+            ),
           ),
       ],
     );

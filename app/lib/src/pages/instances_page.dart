@@ -154,7 +154,7 @@ class _InstancesPageState extends State<InstancesPage> {
   }
 }
 
-class _InstanceRow extends StatelessWidget {
+class _InstanceRow extends StatefulWidget {
   const _InstanceRow({
     required this.instance,
     required this.selected,
@@ -170,17 +170,35 @@ class _InstanceRow extends StatelessWidget {
   final ValueChanged<_InstanceAction> onAction;
 
   @override
+  State<_InstanceRow> createState() => _InstanceRowState();
+}
+
+class _InstanceRowState extends State<_InstanceRow> {
+  final _flyout = FlyoutController();
+
+  @override
+  void dispose() {
+    _flyout.dispose();
+    super.dispose();
+  }
+
+  void _act(_InstanceAction action) {
+    _flyout.close();
+    widget.onAction(action);
+  }
+
+  @override
   Widget build(BuildContext context) {
     final theme = FluentTheme.of(context);
+    final instance = widget.instance;
     final icon = instance.icon;
     return Card(
-      padding: EdgeInsets.zero,
-      borderColor: selected ? theme.accentColor.normal : null,
+      padding: const EdgeInsets.fromLTRB(12, 9, 8, 9),
+      borderColor: widget.selected ? theme.accentColor.normal : null,
       child: GestureDetector(
-        onDoubleTap: onOpen,
+        onDoubleTap: widget.onOpen,
         child: Row(
           children: [
-            const SizedBox(width: 12),
             ClipRRect(
               borderRadius: BorderRadius.circular(5),
               child: SizedBox(
@@ -240,21 +258,20 @@ class _InstanceRow extends StatelessWidget {
                       if (instance.modCount > 0)
                         _MiniTag('${instance.modCount} Mods'),
                       if (instance.lastPlayedAt != null)
-                        _MiniTag(
-                          formatRelativeTime(instance.lastPlayedAt!),
-                        ),
+                        _MiniTag(formatRelativeTime(instance.lastPlayedAt!)),
                     ],
                   ),
                 ],
               ),
             ),
+            const SizedBox(width: 10),
             Button(
-              onPressed: onOpen,
+              onPressed: widget.onOpen,
               child: const Text('Settings'),
             ),
             const SizedBox(width: 6),
             FilledButton(
-              onPressed: onLaunch,
+              onPressed: widget.onLaunch,
               child: Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
@@ -268,34 +285,41 @@ class _InstanceRow extends StatelessWidget {
               ),
             ),
             const SizedBox(width: 4),
-            DropDownButton(
-              buttonBuilder: (context, open) => IconButton(
-                onPressed: open,
+            FlyoutTarget(
+              controller: _flyout,
+              child: IconButton(
+                onPressed: () => _flyout.showFlyout(
+                  builder: (context) => MenuFlyout(
+                    items: [
+                      MenuFlyoutItem(
+                        text: const Text('Duplicate'),
+                        onPressed: () => _act(_InstanceAction.duplicate),
+                      ),
+                      MenuFlyoutItem(
+                        text: const Text('Export modpack'),
+                        onPressed: () => _act(_InstanceAction.export),
+                      ),
+                      MenuFlyoutItem(
+                        text: const Text('Verify files'),
+                        onPressed: () => _act(_InstanceAction.repair),
+                      ),
+                      MenuFlyoutItem(
+                        text: const Text('Open game directory'),
+                        onPressed: () => _act(_InstanceAction.openFolder),
+                      ),
+                      const MenuFlyoutSeparator(),
+                      MenuFlyoutItem(
+                        text: Text(
+                          'Delete instance',
+                          style: TextStyle(color: Colors.red.normal),
+                        ),
+                        onPressed: () => _act(_InstanceAction.delete),
+                      ),
+                    ],
+                  ),
+                ),
                 icon: const Icon(Symbols.more_vert, size: 16),
               ),
-              items: [
-                MenuFlyoutItem(
-                  text: const Text('Duplicate'),
-                  onPressed: () => onAction(_InstanceAction.duplicate),
-                ),
-                MenuFlyoutItem(
-                  text: const Text('Export modpack'),
-                  onPressed: () => onAction(_InstanceAction.export),
-                ),
-                MenuFlyoutItem(
-                  text: const Text('Verify files'),
-                  onPressed: () => onAction(_InstanceAction.repair),
-                ),
-                MenuFlyoutItem(
-                  text: const Text('Open game directory'),
-                  onPressed: () => onAction(_InstanceAction.openFolder),
-                ),
-                const MenuFlyoutSeparator(),
-                MenuFlyoutItem(
-                  text: const Text('Delete instance'),
-                  onPressed: () => onAction(_InstanceAction.delete),
-                ),
-              ],
             ),
             const SizedBox(width: 4),
           ],
