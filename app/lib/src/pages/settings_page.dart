@@ -1,6 +1,9 @@
+import 'dart:async';
+
 import 'package:file_selector/file_selector.dart';
-import 'package:material_ui/material_ui.dart';
+import 'package:m3e_core/m3e_core.dart';
 import 'package:material_symbols_icons/symbols.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../controller.dart';
 import '../model.dart';
@@ -20,6 +23,8 @@ class _SettingsPageState extends State<SettingsPage> {
   late final TextEditingController _curseforgeKey;
   late final TextEditingController _memory;
   late final TextEditingController _jvmArgs;
+  final _gameRootFocus = FocusNode();
+
   String _themeMode = 'system';
   int? _seedColor;
   int _concurrency = 16;
@@ -31,7 +36,11 @@ class _SettingsPageState extends State<SettingsPage> {
   String? _javaPath;
   List<JavaVm> _javas = const [];
   bool _loadingJava = false;
+
+  Timer? _debounce;
   bool _saving = false;
+  bool _saved = false;
+  bool _pendingSave = false;
 
   static const _seeds = <int>[
     0xFF6750A4,
@@ -53,9 +62,7 @@ class _SettingsPageState extends State<SettingsPage> {
       text: settings.curseforgeApiKey ?? '',
     );
     _memory = TextEditingController(text: settings.defaultMemoryMb.toString());
-    _jvmArgs = TextEditingController(
-      text: settings.defaultJvmArgs.join(' '),
-    );
+    _jvmArgs = TextEditingController(text: settings.defaultJvmArgs.join(' '));
     _themeMode = settings.themeMode;
     _seedColor = settings.seedColor;
     _concurrency = settings.downloadConcurrency;
@@ -65,16 +72,86 @@ class _SettingsPageState extends State<SettingsPage> {
     _closeOnLaunch = settings.closeOnLaunch;
     _maxConcurrentTasks = settings.maxConcurrentTasks;
     _javaPath = settings.defaultJava;
+    _gameRootFocus.addListener(() {
+      if (!_gameRootFocus.hasFocus) _persist();
+    });
     _loadJava();
   }
 
   @override
   void dispose() {
+    _debounce?.cancel();
     _gameRoot.dispose();
     _curseforgeKey.dispose();
     _memory.dispose();
     _jvmArgs.dispose();
+    _gameRootFocus.dispose();
     super.dispose();
+  }
+
+  void _scheduleSave() {
+    _saved = false;
+    _debounce?.cancel();
+    _debounce = Timer(const Duration(milliseconds: 500), _persist);
+  }
+
+  Future<void> _persist() async {
+    _debounce?.cancel();
+    if (_saving) {
+      _pendingSave = true;
+      return;
+    }
+    setState(() {
+      _saving = true;
+      _saved = false;
+    });
+    try {
+      final current = widget.controller.settings;
+      final memory =
+          int.tryParse(_memory.text.trim()) ?? current.defaultMemoryMb;
+      final root = _gameRoot.text.trim();
+      await widget.controller.saveSettings(
+        gameRoot: root.isEmpty ? current.gameRoot : root,
+        themeMode: _themeMode,
+        seedColor: _seedColor,
+        downloadConcurrency: _concurrency.clamp(1, 30),
+        defaultMemoryMb: memory.clamp(512, 65536),
+        defaultJava: _javaPath,
+        defaultJvmArgs: _splitArgs(_jvmArgs.text),
+        showSnapshots: _showSnapshots,
+        showOldVersions: _showOldVersions,
+        downloadMirror: _downloadMirror,
+        closeOnLaunch: _closeOnLaunch,
+        maxConcurrentTasks: _maxConcurrentTasks,
+        curseforgeApiKey: _curseforgeKey.text.trim().isEmpty
+            ? null
+            : _curseforgeKey.text.trim(),
+      );
+      if (mounted) {
+        setState(() {
+          _saving = false;
+          _saved = true;
+        });
+      }
+    } catch (exception) {
+      if (mounted) {
+        setState(() => _saving = false);
+        showToast(context, exception.toString(), error: true);
+      }
+    } finally {
+      if (_pendingSave) {
+        _pendingSave = false;
+        unawaited(_persist());
+      }
+    }
+  }
+
+  List<String> _splitArgs(String input) {
+    return input
+        .split(RegExp(r'\s+'))
+        .map((value) => value.trim())
+        .where((value) => value.isNotEmpty)
+        .toList(growable: false);
   }
 
   Future<void> _loadJava() async {
@@ -95,6 +172,7 @@ class _SettingsPageState extends State<SettingsPage> {
     final path = await getDirectoryPath();
     if (path != null && mounted) {
       setState(() => _gameRoot.text = path);
+      await _persist();
     }
   }
 
@@ -108,52 +186,25 @@ class _SettingsPageState extends State<SettingsPage> {
         _javas = [..._javas, java];
         _javaPath = java.path;
       });
-    } catch (exception) {
-      if (mounted) {
-        showToast(context, exception.toString(), error: true);
-      }
-    }
-  }
-
-  List<String> _splitArgs(String input) {
-    return input
-        .split(RegExp(r'\s+'))
-        .map((value) => value.trim())
-        .where((value) => value.isNotEmpty)
-        .toList(growable: false);
-  }
-
-  Future<void> _save() async {    if (_saving) return;
-    setState(() => _saving = true);
-    try {
-      final memory = int.tryParse(_memory.text) ?? 4096;
-      await widget.controller.saveSettings(
-        gameRoot: _gameRoot.text.trim(),
-        themeMode: _themeMode,
-        seedColor: _seedColor,
-        downloadConcurrency: _concurrency.clamp(1, 30),
-        defaultMemoryMb: memory.clamp(512, 65536),
-        defaultJava: _javaPath,
-        defaultJvmArgs: _splitArgs(_jvmArgs.text),
-        showSnapshots: _showSnapshots,
-        showOldVersions: _showOldVersions,
-        downloadMirror: _downloadMirror,
-        closeOnLaunch: _closeOnLaunch,
-        maxConcurrentTasks: _maxConcurrentTasks,
-        curseforgeApiKey:
-            _curseforgeKey.text.trim().isEmpty ? null : _curseforgeKey.text.trim(),
-      );
-      if (mounted) showToast(context, '设置已保存');
+      await _persist();
     } catch (exception) {
       if (mounted) showToast(context, exception.toString(), error: true);
-    } finally {
-      if (mounted) setState(() => _saving = false);
     }
   }
 
   @override
   Widget build(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
+    final themeIndex = switch (_themeMode) {
+      'light' => 1,
+      'dark' => 2,
+      _ => 0,
+    };
+    final mirrorIndex = switch (_downloadMirror) {
+      'official' => 1,
+      'bmclapi' => 2,
+      _ => 0,
+    };
     return CustomScrollView(
       slivers: [
         SliverPadding(
@@ -161,193 +212,267 @@ class _SettingsPageState extends State<SettingsPage> {
           sliver: SliverToBoxAdapter(
             child: Center(
               child: ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 980),
+                constraints: const BoxConstraints(maxWidth: 940),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     PageHeader(
                       title: '设置',
-                      subtitle: '外观、游戏目录、Java 与下载源',
+                      subtitle: '所有修改都会自动保存',
                       trailing: [
-                        FilledButton.icon(
-                          onPressed: _saving ? null : _save,
-                          icon: _saving
-                              ? const SizedBox(
+                        AnimatedSwitcher(
+                          duration: const Duration(milliseconds: 200),
+                          child: Row(
+                            key: ValueKey('${_saving}_$_saved'),
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              if (_saving)
+                                const SizedBox(
                                   width: 16,
                                   height: 16,
-                                  child: CircularProgressIndicator(
-                                    strokeWidth: 2,
+                                  child: M3ECircularWavyProgressIndicator(
+                                    strokeWidth: 2.2,
                                   ),
                                 )
-                              : const Icon(Symbols.save),
-                          label: const Text('保存设置'),
-                        ),
-                      ],
-                    ),
-                    _Section(
-                      title: '外观',
-                      icon: Symbols.palette,
-                      children: [
-                        const _FieldLabel('主题模式'),
-                        const SizedBox(height: 8),
-                        Wrap(
-                          spacing: 8,
-                          children: [
-                            for (final entry in const [
-                              ('system', '跟随系统', Symbols.brightness_auto),
-                              ('light', '浅色', Symbols.light_mode),
-                              ('dark', '深色', Symbols.dark_mode),
-                            ])
-                              ChoiceChip(
-                                selected: _themeMode == entry.$1,
-                                avatar: Icon(entry.$3, size: 18),
-                                label: Text(entry.$2),
-                                onSelected: (_) =>
-                                    setState(() => _themeMode = entry.$1),
+                              else
+                                Icon(
+                                  _saved
+                                      ? Symbols.check_circle
+                                      : Symbols.cloud_done,
+                                  size: 18,
+                                  color: _saved
+                                      ? colors.tertiary
+                                      : colors.onSurfaceVariant,
+                                ),
+                              const SizedBox(width: 7),
+                              Text(
+                                _saving ? '保存中…' : (_saved ? '已保存' : '自动保存'),
+                                style: TextStyle(
+                                  color: colors.onSurfaceVariant,
+                                  fontSize: 12,
+                                ),
                               ),
-                          ],
-                        ),
-                        const SizedBox(height: 20),
-                        const _FieldLabel('主题色'),
-                        const SizedBox(height: 10),
-                        Wrap(
-                          spacing: 10,
-                          runSpacing: 10,
-                          children: [
-                            for (final seed in _seeds)
-                              _ColorBubble(
-                                color: Color(seed),
-                                selected: _seedColor == seed,
-                                onTap: () => setState(() => _seedColor = seed),
-                              ),
-                          ],
-                        ),
-                      ],
-                    ),
-                    _Section(
-                      title: '游戏与性能',
-                      icon: Symbols.tune,
-                      children: [
-                        TextField(
-                          controller: _gameRoot,
-                          decoration: InputDecoration(
-                            labelText: '游戏根目录',
-                            helperText: '版本、资源、实例与 Java 运行时会存放在此目录',
-                            border: const OutlineInputBorder(),
-                            suffixIcon: IconButton(
-                              tooltip: '选择目录',
-                              onPressed: _pickRoot,
-                              icon: const Icon(Symbols.folder_open),
-                            ),
+                            ],
                           ),
                         ),
-                        const SizedBox(height: 18),
-                        Row(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Expanded(
-                              child: TextField(
-                                controller: _memory,
-                                keyboardType: TextInputType.number,
-                                decoration: const InputDecoration(
-                                  labelText: '默认最大内存（MB）',
-                                  helperText: '新建实例时使用，可单独覆盖',
-                                  border: OutlineInputBorder(),
+                      ],
+                    ),
+                    _SettingsSection(
+                      icon: Symbols.palette,
+                      title: '外观',
+                      children: [
+                        _SettingsRow(
+                          title: '主题模式',
+                          subtitle: '跟随系统或固定为浅色 / 深色',
+                          control: M3ESegmentedRow(
+                            equalWidth: false,
+                            selectionMode: M3ESelectionMode.single,
+                            selectedIndices: {themeIndex},
+                            onSelectionChanged: (indices) {
+                              final index = indices.firstOrNull;
+                              if (index == null) return;
+                              setState(() {
+                                _themeMode = switch (index) {
+                                  1 => 'light',
+                                  2 => 'dark',
+                                  _ => 'system',
+                                };
+                              });
+                              _persist();
+                            },
+                            children: const [
+                              Text('跟随系统'),
+                              Text('浅色'),
+                              Text('深色'),
+                            ],
+                          ),
+                        ),
+                        _SettingsRow(
+                          title: '主题色',
+                          subtitle: '用于生成界面配色与按钮颜色',
+                          control: Wrap(
+                            spacing: 10,
+                            runSpacing: 10,
+                            children: [
+                              for (final seed in _seeds)
+                                _ColorBubble(
+                                  color: Color(seed),
+                                  selected: _seedColor == seed,
+                                  onTap: () {
+                                    setState(() => _seedColor = seed);
+                                    _persist();
+                                  },
+                                ),
+                            ],
+                          ),
+                        ),
+                      ],
+                    ),
+                    _SettingsSection(
+                      icon: Symbols.tune,
+                      title: '游戏与性能',
+                      children: [
+                        _SettingsRow(
+                          title: '游戏根目录',
+                          subtitle: '版本、资源、实例与 Java 运行时会存放在此',
+                          control: SizedBox(
+                            width: 430,
+                            child: TextField(
+                              controller: _gameRoot,
+                              focusNode: _gameRootFocus,
+                              onSubmitted: (_) => _persist(),
+                              decoration: InputDecoration(
+                                isDense: true,
+                                hintText: '选择或输入目录',
+                                suffixIcon: IconButton(
+                                  tooltip: '选择目录',
+                                  onPressed: _pickRoot,
+                                  icon: const Icon(Symbols.folder_open),
                                 ),
                               ),
                             ),
-                            const SizedBox(width: 16),
-                            Expanded(
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  const _FieldLabel('下载并发数'),
-                                  Slider(
-                                    value: _concurrency.toDouble(),
-                                    min: 1,
-                                    max: 30,
-                                    divisions: 29,
-                                    label: '$_concurrency',
-                                    onChanged: (value) => setState(
-                                      () => _concurrency = value.round(),
-                                    ),
+                          ),
+                        ),
+                        _SettingsRow(
+                          title: '默认最大内存',
+                          subtitle: '新建实例时使用，之后可以单独修改',
+                          control: SizedBox(
+                            width: 420,
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.end,
+                              children: [
+                                Text(
+                                  _formatMemory(_memoryValue),
+                                  style: TextStyle(
+                                    color: colors.primary,
+                                    fontWeight: FontWeight.w700,
                                   ),
-                                ],
+                                ),
+                                M3ESlider(
+                                  value: _memoryValue.toDouble(),
+                                  min: 1024,
+                                  max: 32768,
+                                  divisions: 62,
+                                  onChanged: (value) => setState(
+                                    () => _memory.text =
+                                        ((value / 512).round() * 512).toString(),
+                                  ),
+                                  onChangeEnd: (_) => _persist(),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                        _SettingsRow(
+                          title: '下载并发数',
+                          subtitle: '同时下载的文件数量，网络较差时建议降低',
+                          control: SizedBox(
+                            width: 420,
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.end,
+                              children: [
+                                Text(
+                                  '$_concurrency',
+                                  style: TextStyle(
+                                    color: colors.primary,
+                                    fontWeight: FontWeight.w700,
+                                  ),
+                                ),
+                                M3ESlider(
+                                  value: _concurrency.toDouble(),
+                                  min: 1,
+                                  max: 30,
+                                  divisions: 29,
+                                  onChanged: (value) => setState(
+                                    () => _concurrency = value.round(),
+                                  ),
+                                  onChangeEnd: (_) => _persist(),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                        _SettingsRow(
+                          title: '下载源',
+                          subtitle: '中国大陆用户建议使用 BMCLAPI 镜像',
+                          control: M3ESegmentedRow(
+                            equalWidth: false,
+                            selectionMode: M3ESelectionMode.single,
+                            selectedIndices: {mirrorIndex},
+                            onSelectionChanged: (indices) {
+                              final index = indices.firstOrNull;
+                              if (index == null) return;
+                              setState(() {
+                                _downloadMirror = switch (index) {
+                                  1 => 'official',
+                                  2 => 'bmclapi',
+                                  _ => 'auto',
+                                };
+                              });
+                              _persist();
+                            },
+                            children: const [
+                              Text('自动'),
+                              Text('官方'),
+                              Text('BMCLAPI'),
+                            ],
+                          ),
+                        ),
+                        _SettingsRow(
+                          title: '显示快照版本',
+                          subtitle: '安装游戏时列出 Minecraft 快照',
+                          control: Switch.adaptive(
+                            value: _showSnapshots,
+                            onChanged: (value) {
+                              setState(() => _showSnapshots = value);
+                              _persist();
+                            },
+                          ),
+                        ),
+                        _SettingsRow(
+                          title: '显示远古版本',
+                          subtitle: '同时显示 Alpha、Beta 等历史版本',
+                          control: Switch.adaptive(
+                            value: _showOldVersions,
+                            onChanged: (value) {
+                              setState(() => _showOldVersions = value);
+                              _persist();
+                            },
+                          ),
+                        ),
+                        _SettingsRow(
+                          title: '启动游戏后最小化',
+                          subtitle: '游戏进程开始运行后自动收起 Qelvo',
+                          control: Switch.adaptive(
+                            value: _closeOnLaunch,
+                            onChanged: (value) {
+                              setState(() => _closeOnLaunch = value);
+                              _persist();
+                            },
+                          ),
+                        ),
+                        _SettingsRow(
+                          title: '全局 JVM 参数',
+                          subtitle: '追加到所有实例，例如 -XX:+UseG1GC',
+                          control: SizedBox(
+                            width: 430,
+                            child: TextField(
+                              controller: _jvmArgs,
+                              minLines: 1,
+                              maxLines: 3,
+                              onChanged: (_) => _scheduleSave(),
+                              decoration: const InputDecoration(
+                                isDense: true,
+                                hintText: '-XX:+UseG1GC',
                               ),
                             ),
-                          ],
-                        ),
-                        const SizedBox(height: 18),
-                        TextField(
-                          controller: _jvmArgs,
-                          minLines: 1,
-                          maxLines: 3,
-                          decoration: const InputDecoration(
-                            labelText: '全局 JVM 参数',
-                            helperText:
-                                '追加到所有实例的 JVM 参数，例如 -XX:+UseG1GC；留空使用默认值',
-                            border: OutlineInputBorder(),
-                            prefixIcon: Icon(Symbols.terminal),
                           ),
-                        ),
-                        const SizedBox(height: 6),
-                        DropdownButtonFormField<String>(
-                          initialValue: _downloadMirror,
-                          isExpanded: true,
-                          decoration: const InputDecoration(
-                            labelText: '下载源',
-                            helperText:
-                                '中国大陆用户建议选择 BMCLAPI 镜像；自动模式会根据系统语言判断',
-                            border: OutlineInputBorder(),
-                            prefixIcon: Icon(Symbols.cloud_download),
-                          ),
-                          items: const [
-                            DropdownMenuItem(
-                              value: 'auto',
-                              child: Text('自动'),
-                            ),
-                            DropdownMenuItem(
-                              value: 'official',
-                              child: Text('Mojang 官方源'),
-                            ),
-                            DropdownMenuItem(
-                              value: 'bmclapi',
-                              child: Text('BMCLAPI 镜像（中国大陆推荐）'),
-                            ),
-                          ],
-                          onChanged: (value) => setState(
-                            () => _downloadMirror = value ?? 'auto',
-                          ),
-                        ),
-                        SwitchListTile(
-                          contentPadding: EdgeInsets.zero,
-                          title: const Text('显示快照版本'),
-                          subtitle: const Text('创建实例时列出 Minecraft 快照'),
-                          value: _showSnapshots,
-                          onChanged: (value) =>
-                              setState(() => _showSnapshots = value),
-                        ),
-                        SwitchListTile(
-                          contentPadding: EdgeInsets.zero,
-                          title: const Text('显示远古版本'),
-                          subtitle: const Text('同时显示 Alpha、Beta 等历史版本'),
-                          value: _showOldVersions,
-                          onChanged: (value) =>
-                              setState(() => _showOldVersions = value),
-                        ),
-                        SwitchListTile(
-                          contentPadding: EdgeInsets.zero,
-                          title: const Text('启动游戏后最小化启动器'),
-                          subtitle: const Text('游戏进程开始运行后自动收起 Qelvo 窗口'),
-                          value: _closeOnLaunch,
-                          onChanged: (value) =>
-                              setState(() => _closeOnLaunch = value),
                         ),
                       ],
                     ),
-                    _Section(
-                      title: 'Java 运行时',
+                    _SettingsSection(
                       icon: Symbols.coffee,
+                      title: 'Java 运行时',
                       trailing: IconButton(
                         tooltip: '重新检测',
                         onPressed: _loadingJava ? null : _loadJava,
@@ -355,123 +480,144 @@ class _SettingsPageState extends State<SettingsPage> {
                             ? const SizedBox(
                                 width: 18,
                                 height: 18,
-                                child: CircularProgressIndicator(
+                                child: M3ECircularWavyProgressIndicator(
                                   strokeWidth: 2,
                                 ),
                               )
                             : const Icon(Symbols.refresh),
                       ),
                       children: [
-                        DropdownButtonFormField<String?>(
-                          initialValue: _javaPath,
-                          isExpanded: true,
-                          decoration: const InputDecoration(
-                            labelText: '默认 Java',
-                            helperText: '留空则自动选择匹配的运行时',
-                            border: OutlineInputBorder(),
-                          ),
-                          items: [
-                            const DropdownMenuItem<String?>(
-                              value: null,
-                              child: Text('自动选择'),
-                            ),
-                            for (final java in _javas)
-                              DropdownMenuItem<String?>(
-                                value: java.path,
-                                child: Text(
-                                  'Java ${java.major} · ${java.vendor} · ${java.path}',
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
+                        _SettingsRow(
+                          title: '默认 Java',
+                          subtitle: '留空时根据游戏版本自动选择匹配的运行时',
+                          control: SizedBox(
+                            width: 430,
+                            child: DropdownButtonFormField<String?>(
+                              initialValue: _javaPath,
+                              isExpanded: true,
+                              decoration: const InputDecoration(isDense: true),
+                              items: [
+                                const DropdownMenuItem<String?>(
+                                  value: null,
+                                  child: Text('自动选择'),
                                 ),
-                              ),
-                          ],
-                          onChanged: (value) =>
-                              setState(() => _javaPath = value),
-                        ),
-                        const SizedBox(height: 14),
-                        Row(
-                          children: [
-                            OutlinedButton.icon(
-                              onPressed: _pickJava,
-                              icon: const Icon(Symbols.add),
-                              label: const Text('手动添加 Java'),
+                                for (final java in _javas)
+                                  DropdownMenuItem<String?>(
+                                    value: java.path,
+                                    child: Text(
+                                      'Java ${java.major} · ${java.vendor} · ${java.path}',
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                    ),
+                                  ),
+                              ],
+                              onChanged: (value) {
+                                setState(() => _javaPath = value);
+                                _persist();
+                              },
                             ),
-                            const Spacer(),
-                            for (final major in [8, 17, 21])
-                              Padding(
-                                padding: const EdgeInsets.only(left: 8),
-                                child: OutlinedButton(
+                          ),
+                        ),
+                        _SettingsRow(
+                          title: '管理运行时',
+                          subtitle: '可以手动添加，或让 Qelvo 下载 Azul 运行时',
+                          control: Wrap(
+                            spacing: 8,
+                            runSpacing: 8,
+                            alignment: WrapAlignment.end,
+                            children: [
+                              OutlinedButton.icon(
+                                onPressed: _pickJava,
+                                icon: const Icon(Symbols.add, size: 18),
+                                label: const Text('手动添加'),
+                              ),
+                              for (final major in [8, 17, 21])
+                                M3EButton(
                                   onPressed: () async {
                                     await widget.controller.installJava(major);
                                     await _loadJava();
                                   },
-                                  child: Text('安装 Java $major'),
+                                  style: M3EButtonStyle.tonal,
+                                  size: M3EButtonSize.xs,
+                                  child: Text('Java $major'),
                                 ),
-                              ),
-                          ],
-                        ),
-                        if (_javas.isEmpty && !_loadingJava) ...[
-                          const SizedBox(height: 12),
-                          Text(
-                            '未检测到 Java。可以由 Qelvo 自动下载，或在系统中安装后重新检测。',
-                            style: TextStyle(color: colors.onSurfaceVariant),
+                            ],
                           ),
-                        ],
+                        ),
+                        if (_javas.isEmpty && !_loadingJava)
+                          Padding(
+                            padding: const EdgeInsets.only(top: 4),
+                            child: Text(
+                              '未检测到 Java。可以由 Qelvo 自动下载，或在系统中安装后重新检测。',
+                              style: TextStyle(color: colors.onSurfaceVariant),
+                            ),
+                          ),
                       ],
                     ),
-                    _Section(
-                      title: '内容源',
+                    _SettingsSection(
                       icon: Symbols.cloud_download,
+                      title: '内容源',
                       children: [
-                        TextField(
-                          controller: _curseforgeKey,
-                          obscureText: true,
-                          decoration: const InputDecoration(
-                            labelText: 'CurseForge API Key',
-                            helperText:
-                                '可选。用于 CurseForge 搜索与整合包文件下载；Modrinth 无需配置。',
-                            border: OutlineInputBorder(),
-                            prefixIcon: Icon(Symbols.key),
+                        _SettingsRow(
+                          title: 'CurseForge API Key',
+                          subtitle: '可选；Modrinth 不需要配置',
+                          control: SizedBox(
+                            width: 430,
+                            child: TextField(
+                              controller: _curseforgeKey,
+                              obscureText: true,
+                              onChanged: (_) => _scheduleSave(),
+                              decoration: const InputDecoration(
+                                isDense: true,
+                                hintText: '粘贴 API Key',
+                              ),
+                            ),
                           ),
                         ),
                       ],
                     ),
-                    _Section(
-                      title: '关于',
+                    _SettingsSection(
                       icon: Symbols.info,
+                      title: '关于',
                       children: [
-                        _aboutRow('Qelvo', widget.controller.version),
-                        _aboutRow(
+                        _InfoRow('Qelvo', widget.controller.version),
+                        _InfoRow(
                           '系统',
                           '${widget.controller.os} · ${widget.controller.arch}',
                         ),
-                        _aboutRow('数据目录', widget.controller.dataDir),
-                        _aboutRow('游戏目录', widget.controller.gameRoot),
-                        const SizedBox(height: 8),
-                        Wrap(
-                          spacing: 8,
-                          runSpacing: 8,
-                          children: [
-                            OutlinedButton.icon(
-                              onPressed: () =>
-                                  widget.controller.openPath(widget.controller.dataDir),
-                              icon: const Icon(Symbols.folder_open),
-                              label: const Text('打开数据目录'),
-                            ),
-                            OutlinedButton.icon(
-                              onPressed: () =>
-                                  widget.controller.openPath(widget.controller.gameRoot),
-                              icon: const Icon(Symbols.sports_esports),
-                              label: const Text('打开游戏目录'),
-                            ),
-                          ],
+                        _InfoRow('数据目录', widget.controller.dataDir),
+                        _InfoRow('游戏目录', widget.controller.gameRoot),
+                        Padding(
+                          padding: const EdgeInsets.only(top: 10),
+                          child: Wrap(
+                            spacing: 8,
+                            runSpacing: 8,
+                            children: [
+                              OutlinedButton.icon(
+                                onPressed: () => widget.controller.openPath(
+                                  widget.controller.dataDir,
+                                ),
+                                icon: const Icon(Symbols.folder_open),
+                                label: const Text('打开数据目录'),
+                              ),
+                              OutlinedButton.icon(
+                                onPressed: () => widget.controller.openPath(
+                                  widget.controller.gameRoot,
+                                ),
+                                icon: const Icon(Symbols.sports_esports),
+                                label: const Text('打开游戏目录'),
+                              ),
+                            ],
+                          ),
                         ),
-                        const SizedBox(height: 8),
-                        Text(
-                          'Qelvo 使用 Flutter + Rust 构建。Minecraft 相关下载来自 Mojang、Fabric、Forge、NeoForge、Quilt 与 Azul 官方服务。',
-                          style: TextStyle(
-                            color: colors.onSurfaceVariant,
-                            height: 1.5,
+                        Padding(
+                          padding: const EdgeInsets.only(top: 10),
+                          child: Text(
+                            'Qelvo 使用 Flutter + Rust 构建。Minecraft 相关下载来自 Mojang、Fabric、Forge、NeoForge、Quilt 与 Azul 官方服务。',
+                            style: TextStyle(
+                              color: colors.onSurfaceVariant,
+                              height: 1.5,
+                            ),
                           ),
                         ),
                       ],
@@ -487,33 +633,33 @@ class _SettingsPageState extends State<SettingsPage> {
     );
   }
 
-  Widget _aboutRow(String label, String value) {
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 4),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          SizedBox(
-            width: 100,
-            child: Text(label, style: TextStyle(color: Colors.grey.shade600)),
-          ),
-          Expanded(child: SelectableText(value)),
-        ],
-      ),
-    );
+  int get _memoryValue {
+    final value = int.tryParse(_memory.text.trim());
+    if (value == null) return widget.controller.settings.defaultMemoryMb;
+    return value.clamp(1024, 32768);
+  }
+
+  String _formatMemory(int mb) {
+    if (mb >= 1024) {
+      final gb = mb / 1024;
+      return gb == gb.roundToDouble()
+          ? '${gb.round()} GB'
+          : '${gb.toStringAsFixed(1)} GB';
+    }
+    return '$mb MB';
   }
 }
 
-class _Section extends StatelessWidget {
-  const _Section({
-    required this.title,
+class _SettingsSection extends StatelessWidget {
+  const _SettingsSection({
     required this.icon,
+    required this.title,
     required this.children,
     this.trailing,
   });
 
-  final String title;
   final IconData icon;
+  final String title;
   final List<Widget> children;
   final Widget? trailing;
 
@@ -521,63 +667,121 @@ class _Section extends StatelessWidget {
   Widget build(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
     return Padding(
-      padding: const EdgeInsets.only(bottom: 20),
-      child: Material(
-        color: colors.surfaceContainerLow,
-        borderRadius: BorderRadius.circular(22),
-        clipBehavior: Clip.antiAlias,
-        child: Padding(
-          padding: const EdgeInsets.all(22),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(
-                children: [
-                  Container(
-                    width: 38,
-                    height: 38,
-                    decoration: BoxDecoration(
-                      color: colors.primaryContainer,
-                      borderRadius: BorderRadius.circular(12),
-                    ),
-                    child: Icon(
-                      icon,
-                      size: 20,
-                      color: colors.onPrimaryContainer,
-                    ),
+      padding: const EdgeInsets.only(bottom: 26),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(4, 0, 4, 10),
+            child: Row(
+              children: [
+                Icon(icon, size: 20, color: colors.primary),
+                const SizedBox(width: 9),
+                Text(
+                  title,
+                  style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                    fontWeight: FontWeight.w700,
                   ),
-                  const SizedBox(width: 12),
-                  Text(
-                    title,
-                    style: Theme.of(context).textTheme.titleLarge?.copyWith(
-                      fontWeight: FontWeight.w700,
-                    ),
-                  ),
-                  const Spacer(),
-                  if (trailing != null) trailing!,
-                ],
-              ),
-              const SizedBox(height: 18),
-              ...children,
-            ],
+                ),
+                const Spacer(),
+                if (trailing != null) trailing!,
+              ],
+            ),
           ),
-        ),
+          Material(
+            color: colors.surfaceContainerLow,
+            borderRadius: BorderRadius.circular(22),
+            clipBehavior: Clip.antiAlias,
+            child: Column(
+              children: [
+                for (var index = 0; index < children.length; index++) ...[
+                  if (index > 0)
+                    Divider(
+                      height: 1,
+                      indent: 20,
+                      endIndent: 20,
+                      color: colors.outlineVariant.withValues(alpha: 0.35),
+                    ),
+                  children[index],
+                ],
+              ],
+            ),
+          ),
+        ],
       ),
     );
   }
 }
 
-class _FieldLabel extends StatelessWidget {
-  const _FieldLabel(this.label);
+class _SettingsRow extends StatelessWidget {
+  const _SettingsRow({
+    required this.title,
+    required this.subtitle,
+    required this.control,
+  });
 
-  final String label;
+  final String title;
+  final String subtitle;
+  final Widget control;
 
   @override
   Widget build(BuildContext context) {
-    return Text(
-      label,
-      style: Theme.of(context).textTheme.labelLarge?.copyWith(
-        fontWeight: FontWeight.w600,
+    final colors = Theme.of(context).colorScheme;
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 15),
+      child: Row(
+        children: [
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  title,
+                  style: const TextStyle(fontWeight: FontWeight.w600),
+                ),
+                const SizedBox(height: 2),
+                Text(
+                  subtitle,
+                  style: TextStyle(
+                    fontSize: 12,
+                    color: colors.onSurfaceVariant,
+                    height: 1.35,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(width: 24),
+          control,
+        ],
+      ),
+    );
+  }
+}
+
+class _InfoRow extends StatelessWidget {
+  const _InfoRow(this.label, this.value);
+
+  final String label;
+  final String value;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 7),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          SizedBox(
+            width: 110,
+            child: Text(
+              label,
+              style: TextStyle(color: colors.onSurfaceVariant),
+            ),
+          ),
+          Expanded(child: SelectableText(value)),
+        ],
       ),
     );
   }
@@ -596,24 +800,23 @@ class _ColorBubble extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
     return InkWell(
       borderRadius: BorderRadius.circular(999),
       onTap: onTap,
       child: Container(
-        width: 40,
-        height: 40,
+        width: 38,
+        height: 38,
         decoration: BoxDecoration(
           color: color,
           shape: BoxShape.circle,
-          border: selected
-              ? Border.all(
-                  color: Theme.of(context).colorScheme.onSurface,
-                  width: 3,
-                )
-              : null,
+          border: Border.all(
+            color: selected ? colors.onSurface : Colors.transparent,
+            width: 2.5,
+          ),
         ),
         child: selected
-            ? const Icon(Icons.check, color: Colors.white, size: 20)
+            ? const Icon(Symbols.check, size: 20, color: Colors.white)
             : null,
       ),
     );

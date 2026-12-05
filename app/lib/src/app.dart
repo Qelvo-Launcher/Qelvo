@@ -11,7 +11,7 @@ import 'controller.dart';
 import 'model.dart';
 import 'pages/accounts_page.dart';
 import 'pages/browse_page.dart';
-import 'pages/create_instance_dialog.dart';
+import 'pages/create_instance_page.dart';
 import 'pages/instance_detail_page.dart';
 import 'pages/settings_page.dart';
 import 'pages/tasks_page.dart';
@@ -256,7 +256,7 @@ class _BootScreen extends StatelessWidget {
   }
 }
 
-enum ShellSection { games, browse, tasks, settings, accounts }
+enum ShellSection { games, create, browse, tasks, settings, accounts }
 
 class QelvoShell extends StatefulWidget {
   const QelvoShell({super.key, required this.controller});
@@ -274,6 +274,17 @@ class _QelvoShellState extends State<QelvoShell> {
   @override
   void initState() {
     super.initState();
+    // Development aid: QELVO_START=settings|create|browse|tasks|accounts
+    // opens a section directly for screenshots and manual checks.
+    final initial = Platform.environment['QELVO_START'];
+    _section = switch (initial) {
+      'settings' => ShellSection.settings,
+      'create' => ShellSection.create,
+      'browse' => ShellSection.browse,
+      'tasks' => ShellSection.tasks,
+      'accounts' => ShellSection.accounts,
+      _ => ShellSection.games,
+    };
     widget.controller.requestNavigation = (index) {
       // 1 = content browser in the old navigation order.
       if (mounted && index == 1) {
@@ -293,20 +304,8 @@ class _QelvoShellState extends State<QelvoShell> {
     return instances.first;
   }
 
-  Future<void> _addInstance() async {
-    final instance = await showDialog<InstanceVm>(
-      context: context,
-      barrierDismissible: false,
-      builder: (context) =>
-          CreateInstanceDialog(controller: widget.controller),
-    );
-    if (instance != null && mounted) {
-      setState(() {
-        _selectedId = instance.id;
-        _section = ShellSection.games;
-      });
-      showToast(context, '已开始安装「${instance.name}」');
-    }
+  void _addInstance() {
+    setState(() => _section = ShellSection.create);
   }
 
   Future<void> _importPack() async {
@@ -355,6 +354,18 @@ class _QelvoShellState extends State<QelvoShell> {
           instanceId: instance.id,
           initialName: instance.name,
           embedded: true,
+        );
+      case ShellSection.create:
+        return CreateInstancePage(
+          controller: widget.controller,
+          onCancel: () => setState(() => _section = ShellSection.games),
+          onCreated: (instance) {
+            setState(() {
+              _selectedId = instance.id;
+              _section = ShellSection.games;
+            });
+            showToast(context, '已开始安装「${instance.name}」');
+          },
         );
       case ShellSection.browse:
         return BrowsePage(controller: widget.controller);
@@ -502,7 +513,7 @@ class _Sidebar extends StatelessWidget {
                       ),
                     ),
                   )
-                : M3ESegmentedList(
+                : M3ESegmentedList.builder(
                     itemCount: instances.length,
                     margin: const EdgeInsets.symmetric(horizontal: 10),
                     padding: const EdgeInsets.symmetric(
