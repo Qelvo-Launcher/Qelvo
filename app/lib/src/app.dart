@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'package:flutter_localizations/flutter_localizations.dart' as l10n;
 import 'package:material_3_expressive/material_3_expressive.dart';
 import 'package:material_symbols_icons/symbols.dart';
 import 'package:material_ui/material_ui.dart';
@@ -101,11 +100,7 @@ class _QelvoAppState extends State<QelvoApp> {
           autoTheming: false,
           locale: const Locale('zh', 'CN'),
           supportedLocales: const [Locale('zh', 'CN'), Locale('en', 'US')],
-          localizationsDelegates: const [
-            l10n.GlobalMaterialLocalizations.delegate,
-            l10n.GlobalWidgetsLocalizations.delegate,
-            l10n.GlobalCupertinoLocalizations.delegate,
-          ],
+          localizationsDelegates: GlobalMaterialLocalizations.delegates,
           home: _controller.initialized
               ? QelvoShell(controller: _controller)
               : _BootScreen(

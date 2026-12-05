@@ -1,5 +1,6 @@
 import 'dart:io';
 
+import 'package:desktop_drop/desktop_drop.dart';
 import 'package:file_selector/file_selector.dart';
 import 'package:flutter/services.dart' show Clipboard, ClipboardData;
 import 'package:material_3_expressive/material_3_expressive.dart';
@@ -34,6 +35,7 @@ class _InstanceDetailPageState extends State<InstanceDetailPage>
   InstanceFilesVm? _files;
   bool _loading = true;
   bool _saving = false;
+  bool _dragging = false;
   String? _error;
   int _logRevision = -1;
 
@@ -228,12 +230,82 @@ class _InstanceDetailPageState extends State<InstanceDetailPage>
         .toList(growable: false);
   }
 
+  Future<void> _handleDrop(DropDoneDetails details) async {
+    final paths = details.files
+        .map((item) => item.path)
+        .where((path) => path.isNotEmpty)
+        .toList(growable: false);
+    if (paths.isEmpty) return;
+    try {
+      final tab = _tabs.index;
+      String message;
+      if (tab == 1) {
+        final count = await widget.controller.importMods(
+          widget.instanceId,
+          paths,
+        );
+        message = '已导入 $count 个 Mod';
+      } else if (tab == 2) {
+        final count = await widget.controller.importPacks(
+          widget.instanceId,
+          'resourcepack',
+          paths,
+        );
+        message = '已导入 $count 个资源包';
+      } else if (tab == 3) {
+        final count = await widget.controller.importPacks(
+          widget.instanceId,
+          'shader',
+          paths,
+        );
+        message = '已导入 $count 个光影';
+      } else if (tab == 4) {
+        final count = await widget.controller.importWorlds(
+          widget.instanceId,
+          paths,
+        );
+        message = '已导入 $count 个世界';
+      } else {
+        final packs = paths
+            .where((path) => path.toLowerCase().endsWith('.mrpack'))
+            .toList(growable: false);
+        final jars = paths
+            .where((path) => path.toLowerCase().endsWith('.jar'))
+            .toList(growable: false);
+        if (packs.isNotEmpty) {
+          for (final pack in packs) {
+            await widget.controller.importModpack(pack);
+          }
+          message = '已开始导入 ${packs.length} 个整合包';
+        } else if (jars.isNotEmpty) {
+          final count = await widget.controller.importMods(
+            widget.instanceId,
+            jars,
+          );
+          message = '已导入 $count 个 Mod';
+        } else {
+          if (mounted) {
+            showToast(context, '请切换到对应标签页后再拖入此类文件');
+          }
+          return;
+        }
+      }
+      if (!mounted) return;
+      showToast(context, message);
+      await _reloadFiles();
+    } catch (exception) {
+      if (mounted) {
+        showToast(context, exception.toString(), error: true);
+      }
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final colors = M3ETheme.of(context).colorScheme;
     final detail = _detail;
     final instance = detail?.instance;
-    return Scaffold(
+    final page = Scaffold(
       body: _loading
           ? const Center(child: CircularProgressIndicator())
           : Column(
@@ -362,6 +434,53 @@ class _InstanceDetailPageState extends State<InstanceDetailPage>
                 ),
               ],
             ),
+    );
+    return DropTarget(
+      enable: !_loading,
+      onDragEntered: (_) => setState(() => _dragging = true),
+      onDragExited: (_) => setState(() => _dragging = false),
+      onDragDone: (details) {
+        setState(() => _dragging = false);
+        _handleDrop(details);
+      },
+      child: Stack(
+        children: [
+          page,
+          if (_dragging)
+            Positioned.fill(
+              child: IgnorePointer(
+                child: Container(
+                  color: colors.scrim.withValues(alpha: 0.35),
+                  alignment: Alignment.center,
+                  child: Container(
+                    padding: const EdgeInsets.all(28),
+                    decoration: BoxDecoration(
+                      color: colors.surface,
+                      borderRadius: BorderRadius.circular(28),
+                      border: Border.all(color: colors.primary, width: 2),
+                    ),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(
+                          Symbols.download,
+                          size: 44,
+                          color: colors.primary,
+                        ),
+                        const SizedBox(height: 12),
+                        Text(
+                          '释放以导入到当前标签页',
+                          style: Theme.of(context).textTheme.titleLarge
+                              ?.copyWith(fontWeight: FontWeight.w700),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ),
+        ],
+      ),
     );
   }
 }
