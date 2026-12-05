@@ -1,0 +1,53 @@
+[package]
+name = "rust_lib_qelvo"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.85"
+
+[lib]
+crate-type = ["cdylib", "staticlib"]
+
+[dependencies]
+flutter_rust_bridge = "=2.13.0"
+crust_core = "1.0.3"
+
+tokio = { version = "1.53", features = [
+    "rt-multi-thread",
+    "macros",
+    "fs",
+    "io-util",
+    "process",
+    "sync",
+    "time",
+    "net",
+] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+anyhow = "1"
+thiserror = "2"
+parking_lot = "0.12"
+directories = "6"
+uuid = { version = "1", features = ["v3", "v4", "serde"] }
+sha1 = "0.11"
+sha2 = "0.11"
+hex = "0.4"
+zip = { version = "7.2", default-features = false, features = ["deflate"] }
+toml = "1.2"
+chrono = { version = "0.4", features = ["serde"] }
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+tracing-appender = "0.2"
+ferinth = "2.13"
+furse = "1.6"
+reqwest = { version = "0.13", default-features = false, features = ["json", "rustls", "stream"] }
+futures-util = "0.3"
+open = "5"
+flate2 = "1.1"
+
+[profile.release]
+lto = "thin"
+strip = "symbols"
+codegen-units = 1
+
+[lints.rust]
+unexpected_cfgs = { level = "warn", check-cfg = ['cfg(frb_expand)'] }

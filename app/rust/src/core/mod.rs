@@ -1,0 +1,368 @@
+pub mod accounts;
+pub mod content;
+pub mod install;
+pub mod instances;
+pub mod java;
+pub mod launch;
+pub mod model;
+pub mod modpack;
+pub mod mods;
+pub mod store;
+
+use std::collections::{HashMap, VecDeque};
+use std::path::PathBuf;
+use std::sync::Arc;
+use std::time::{SystemTime, UNIX_EPOCH};
+
+use anyhow::{Context, Result};
+use parking_lot::{Mutex, RwLock};
+use tokio::runtime::Runtime;
+
+use crate::api::types::{
+    AccountSummary, AppSnapshot, CoreEvent, InstanceDetail, InstanceSummary, Settings, TaskInfo,
+};
+use crate::core::model::{AccountsFile, InstanceRecord, StoredAccount};
+use crate::core::store::Store;
+
+pub fn now_millis() -> i64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_millis() as i64)
+        .unwrap_or(0)
+}
+
+pub struct RunningHandle {
+    pub child: Arc<Mutex<std::process::Child>>,
+    pub started_at: i64,
+    pub task_id: String,
+}
+
+pub struct Core {
+    pub runtime: Runtime,
+    pub store: Store,
+    pub settings: RwLock<Settings>,
+    pub accounts: RwLock<AccountsFile>,
+    pub tasks: Mutex<HashMap<String, TaskInfo>>,
+    pub running: Mutex<HashMap<String, RunningHandle>>,
+    pub events: tokio::sync::broadcast::Sender<CoreEvent>,
+    pub logs: Mutex<HashMap<String, VecDeque<String>>>,
+    pub http: reqwest::Client,
+}
+
+impl Core {
+    pub fn new() -> Result<Arc<Self>> {
+        let store = Store::new()?;
+        let settings = store.load_settings()?;
+        let accounts = store.load_accounts().unwrap_or_default();
+        let runtime = tokio::runtime::Builder::new_multi_thread()
+            .enable_all()
+            .thread_name("qelvo-core")
+            .build()
+            .context("failed to start the Qelvo core runtime")?;
+        let (events, _) = tokio::sync::broadcast::channel(4096);
+        let http = reqwest::Client::builder()
+            .user_agent(format!("Qelvo/{}", env!("CARGO_PKG_VERSION")))
+            .connect_timeout(std::time::Duration::from_secs(20))
+            .build()
+            .context("failed to build the HTTP client")?;
+        let core = Arc::new(Self {
+            runtime,
+            store,
+            settings: RwLock::new(settings),
+            accounts: RwLock::new(accounts),
+            tasks: Mutex::new(HashMap::new()),
+            running: Mutex::new(HashMap::new()),
+            events,
+            logs: Mutex::new(HashMap::new()),
+            http,
+        });
+        core.ensure_base_dirs()?;
+        Ok(core)
+    }
+
+    fn ensure_base_dirs(&self) -> Result<()> {
+        let root = self.game_root();
+        std::fs::create_dir_all(root.join("instances"))?;
+        std::fs::create_dir_all(root.join("libraries"))?;
+        std::fs::create_dir_all(root.join("assets"))?;
+        std::fs::create_dir_all(root.join("versions"))?;
+        std::fs::create_dir_all(self.store.cache_dir())?;
+        Ok(())
+    }
+
+    pub fn game_root(&self) -> PathBuf {
+        let settings = self.settings.read();
+        PathBuf::from(&settings.game_root)
+    }
+
+    pub fn settings_snapshot(&self) -> Settings {
+        self.settings.read().clone()
+    }
+
+    pub fn save_settings(&self, settings: Settings) -> Result<()> {
+        self.store.save_settings(&settings)?;
+        *self.settings.write() = settings;
+        self.ensure_base_dirs()?;
+        Ok(())
+    }
+
+    pub fn emit(&self, event: CoreEvent) {
+        let _ = self.events.send(event);
+    }
+
+    pub fn toast(&self, level: &str, message: impl Into<String>) {
+        self.emit(CoreEvent {
+            kind: "toast".to_owned(),
+            level: level.to_owned(),
+            message: message.into(),
+            ..Default::default()
+        });
+    }
+
+    pub fn notify_instances(&self) {
+        self.emit(CoreEvent {
+            kind: "instances".to_owned(),
+            ..Default::default()
+        });
+    }
+
+    pub fn notify_accounts(&self) {
+        self.emit(CoreEvent {
+            kind: "accounts".to_owned(),
+            ..Default::default()
+        });
+    }
+
+    pub fn snapshot(&self) -> AppSnapshot {
+        AppSnapshot {
+            data_dir: self.store.data_dir.to_string_lossy().to_string(),
+            game_root: self.game_root().to_string_lossy().to_string(),
+            instances: self.instance_summaries(),
+            accounts: self.account_summaries(),
+            settings: self.settings_snapshot(),
+            running_instances: self.running_ids(),
+            version: env!("CARGO_PKG_VERSION").to_owned(),
+            os: std::env::consts::OS.to_owned(),
+            arch: std::env::consts::ARCH.to_owned(),
+        }
+    }
+
+    pub fn account_summaries(&self) -> Vec<AccountSummary> {
+        self.accounts
+            .read()
+            .accounts
+            .iter()
+            .map(StoredAccount::summary)
+            .collect()
+    }
+
+    pub fn active_account(&self) -> Option<StoredAccount> {
+        let accounts = self.accounts.read();
+        accounts
+            .accounts
+            .iter()
+            .find(|account| account.active)
+            .or_else(|| accounts.accounts.first())
+            .cloned()
+    }
+
+    pub fn set_active_account(&self, id: &str) -> Result<()> {
+        {
+            let mut accounts = self.accounts.write();
+            let mut found = false;
+            for account in &mut accounts.accounts {
+                account.active = account.account.uuid == id;
+                found |= account.active;
+            }
+            if !found {
+                anyhow::bail!("account not found");
+            }
+            self.store.save_accounts(&accounts)?;
+        }
+        self.notify_accounts();
+        Ok(())
+    }
+
+    pub fn save_accounts_file(&self) -> Result<()> {
+        let accounts = self.accounts.read().clone();
+        self.store.save_accounts(&accounts)?;
+        Ok(())
+    }
+
+    pub fn instance_summaries(&self) -> Vec<InstanceSummary> {
+        let root = self.game_root();
+        let running = self.running.lock();
+        self.store
+            .list_instances(&root)
+            .unwrap_or_default()
+            .into_iter()
+            .map(|record| {
+                let mod_count = mods::count_mods(&root, &record.id);
+                record.summary(running.contains_key(&record.id), mod_count)
+            })
+            .collect()
+    }
+
+    pub fn instance_detail(&self, id: &str) -> Result<InstanceDetail> {
+        let root = self.game_root();
+        let record = self.store.load_instance(&root, id)?;
+        let running = self.running.lock().contains_key(id);
+        let mod_count = mods::count_mods(&root, id);
+        let dir = self.store.instance_dir(&root, id)?;
+        Ok(InstanceDetail {
+            summary: record.summary(running, mod_count),
+            game_dir: dir.to_string_lossy().to_string(),
+            java_path: record.java_path.clone(),
+            memory_min_mb: record.memory_min_mb,
+            memory_max_mb: record.memory_max_mb,
+            jvm_args: record.jvm_args.clone(),
+            game_args: record.game_args.clone(),
+            notes: record.notes.clone(),
+            server: record.server.clone(),
+            width: record.width,
+            height: record.height,
+            fullscreen: record.fullscreen,
+            log_path: dir
+                .join("logs")
+                .join("latest.log")
+                .to_string_lossy()
+                .to_string(),
+        })
+    }
+
+    pub fn save_instance_record(&self, record: &InstanceRecord) -> Result<()> {
+        self.store.save_instance(&self.game_root(), record)
+    }
+
+    pub fn task_start(&self, kind: &str, title: impl Into<String>) -> String {
+        let id = uuid::Uuid::new_v4().simple().to_string();
+        let task = TaskInfo {
+            id: id.clone(),
+            kind: kind.to_owned(),
+            title: title.into(),
+            status: "running".to_owned(),
+            current: 0,
+            total: 0,
+            message: String::new(),
+            error: None,
+            started_at: now_millis(),
+            finished_at: None,
+        };
+        self.tasks.lock().insert(id.clone(), task.clone());
+        self.emit_task(&task, false);
+        id
+    }
+
+    pub fn task_update(
+        &self,
+        id: &str,
+        current: i64,
+        total: i64,
+        message: impl Into<String>,
+    ) {
+        let task = {
+            let mut tasks = self.tasks.lock();
+            let Some(task) = tasks.get_mut(id) else { return };
+            task.current = current;
+            task.total = total;
+            task.message = message.into();
+            task.clone()
+        };
+        self.emit_task(&task, false);
+    }
+
+    pub fn task_finish(&self, id: &str, error: Option<String>) {
+        let task = {
+            let mut tasks = self.tasks.lock();
+            let Some(task) = tasks.get_mut(id) else { return };
+            task.status = if error.is_some() {
+                "failed".to_owned()
+            } else {
+                "done".to_owned()
+            };
+            task.error = error;
+            task.finished_at = Some(now_millis());
+            if task.total > 0 {
+                task.current = task.total;
+            }
+            task.clone()
+        };
+        self.emit_task(&task, true);
+    }
+
+    fn emit_task(&self, task: &TaskInfo, done: bool) {
+        self.emit(CoreEvent {
+            kind: "task".to_owned(),
+            task_id: Some(task.id.clone()),
+            current: task.current,
+            total: task.total,
+            message: task.error.clone().unwrap_or_else(|| task.message.clone()),
+            level: if task.error.is_some() {
+                "error".to_owned()
+            } else {
+                "info".to_owned()
+            },
+            done,
+            ..Default::default()
+        });
+    }
+
+    pub fn list_tasks(&self) -> Vec<TaskInfo> {
+        let mut tasks: Vec<TaskInfo> = self.tasks.lock().values().cloned().collect();
+        tasks.sort_by_key(|task| task.started_at);
+        tasks
+    }
+
+    pub fn running_ids(&self) -> Vec<String> {
+        self.running.lock().keys().cloned().collect()
+    }
+
+    pub fn is_running(&self, id: &str) -> bool {
+        self.running.lock().contains_key(id)
+    }
+
+    pub fn log(&self, instance_id: &str, level: &str, line: impl Into<String>) {
+        let line = line.into();
+        {
+            let mut logs = self.logs.lock();
+            let buffer = logs.entry(instance_id.to_owned()).or_default();
+            buffer.push_back(line.clone());
+            while buffer.len() > 3000 {
+                buffer.pop_front();
+            }
+        }
+        self.emit(CoreEvent {
+            kind: "log".to_owned(),
+            instance_id: Some(instance_id.to_owned()),
+            message: line,
+            level: level.to_owned(),
+            ..Default::default()
+        });
+    }
+
+    pub fn get_logs(&self, instance_id: &str, limit: usize) -> Vec<String> {
+        let logs = self.logs.lock();
+        logs.get(instance_id)
+            .map(|buffer| {
+                let start = buffer.len().saturating_sub(limit);
+                buffer.iter().skip(start).cloned().collect()
+            })
+            .unwrap_or_default()
+    }
+
+    pub fn clear_logs(&self, instance_id: &str) {
+        self.logs.lock().remove(instance_id);
+    }
+
+    pub fn set_last_played(&self, id: &str) {
+        let root = self.game_root();
+        if let Ok(mut record) = self.store.load_instance(&root, id) {
+            record.last_played_at = Some(now_millis());
+            let _ = self.store.save_instance(&root, &record);
+        }
+    }
+}
+
+pub fn elapsed_ms(started_at: i64) -> i64 {
+    (now_millis() - started_at).max(0)
+}
