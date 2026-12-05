@@ -14,7 +14,7 @@ use crust_core::providers::neoforge::NeoForgeMeta;
 
 use crate::api::types::{InstanceSummary, LoaderBuildInfo, VersionInfo};
 use crate::core::model::InstanceRecord;
-use crate::core::{Core, instances, now_millis};
+use crate::core::{Core, now_millis};
 
 pub fn list_versions(core: &Core, include_snapshots: bool, include_old: bool) -> Result<Vec<VersionInfo>> {
     let meta = LauncherMeta::new(HttpClient::new()?);
@@ -307,12 +307,15 @@ pub fn install_instance(
     let id = record.id.clone();
     let task = task_id.to_owned();
     let core_ref = Arc::clone(&core);
+    let last_file = Arc::new(parking_lot::Mutex::new(String::new()));
+    let last_file_for_event = Arc::clone(&last_file);
     let events = Arc::new(move |event: Event| match event {
         Event::Progress {
             downloaded,
             total,
             element,
         } => {
+            *last_file_for_event.lock() = element.clone();
             core_ref.log(&id, "info", format!("Downloading {element}"));
             core_ref.task_update(
                 &task,
@@ -333,11 +336,10 @@ pub fn install_instance(
             core_ref.log(&id, "info", format!("Applying patch {element}"));
         }
         Event::Speed(speed) => {
-            core_ref.task_update(
+            let file = last_file_for_event.lock().clone();
+            core_ref.task_message(
                 &task,
-                0,
-                0,
-                format!("{:.1} MB/s", speed / 1_048_576.0),
+                format!("{file} · {:.1} MB/s", speed / 1_048_576.0),
             );
         }
         Event::Error(error) => {

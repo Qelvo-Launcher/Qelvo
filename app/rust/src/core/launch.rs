@@ -40,6 +40,8 @@ fn prepare_and_spawn(core: Arc<Core>, instance_id: &str, task_id: &str) -> Resul
     let log_id = instance_id.to_owned();
     let task_id_owned = task_id.to_owned();
     let core_ref = Arc::clone(&core);
+    let last_file = Arc::new(parking_lot::Mutex::new(String::new()));
+    let last_file_for_event = Arc::clone(&last_file);
     let events: crust_core::foundation::events::EventHandler = Arc::new(move |event: Event| {
         match event {
             Event::Progress {
@@ -47,6 +49,7 @@ fn prepare_and_spawn(core: Arc<Core>, instance_id: &str, task_id: &str) -> Resul
                 total,
                 element,
             } => {
+                *last_file_for_event.lock() = element.clone();
                 core_ref.log(&log_id, "info", format!("Preparing {element}"));
                 core_ref.task_update(
                     &task_id_owned,
@@ -69,7 +72,14 @@ fn prepare_and_spawn(core: Arc<Core>, instance_id: &str, task_id: &str) -> Resul
             Event::Error(error) => {
                 core_ref.log(&log_id, "error", error);
             }
-            Event::Speed(_) | Event::Estimated(_) => {}
+            Event::Speed(speed) => {
+                let file = last_file_for_event.lock().clone();
+                core_ref.task_message(
+                    &task_id_owned,
+                    format!("{file} · {:.1} MB/s", speed / 1_048_576.0),
+                );
+            }
+            Event::Estimated(_) => {}
         }
     });
     let launch = Launch::new(options, account)

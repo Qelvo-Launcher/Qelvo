@@ -174,9 +174,12 @@ class _TaskCard extends StatelessWidget {
           ),
           if (running) ...[
             const SizedBox(height: 10),
-            ProgressBar(
-              value: task.progress == null ? null : task.progress! * 100,
-              strokeWidth: 3,
+            SizedBox(
+              width: double.infinity,
+              child: ProgressBar(
+                value: task.progress == null ? null : task.progress! * 100,
+                strokeWidth: 3,
+              ),
             ),
             const SizedBox(height: 6),
             Row(

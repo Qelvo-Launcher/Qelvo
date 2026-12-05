@@ -353,6 +353,16 @@ impl Core {
         self.emit_task(&task, false);
     }
 
+    pub fn task_message(&self, id: &str, message: impl Into<String>) {
+        let task = {
+            let mut tasks = self.tasks.lock();
+            let Some(task) = tasks.get_mut(id) else { return };
+            task.message = message.into();
+            task.clone()
+        };
+        self.emit_task(&task, false);
+    }
+
     pub fn task_finish(&self, id: &str, error: Option<String>) {
         self.task_notifies.lock().remove(id);
         self.cancelled_tasks.lock().remove(id);

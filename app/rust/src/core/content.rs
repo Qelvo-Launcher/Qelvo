@@ -393,6 +393,11 @@ pub async fn download_to_file(
         "{}.part",
         target.extension().and_then(|ext| ext.to_str()).unwrap_or("bin")
     ));
+    let display_name = target
+        .file_name()
+        .map(|value| value.to_string_lossy().to_string())
+        .unwrap_or_else(|| "download".to_owned());
+    let started = std::time::Instant::now();
     let mut file = tokio::fs::File::create(&temp).await?;
     let mut hasher = Sha1::new();
     let mut downloaded = 0u64;
@@ -407,11 +412,14 @@ pub async fn download_to_file(
         downloaded = downloaded.saturating_add(chunk.len() as u64);
         hasher.update(&chunk);
         file.write_all(&chunk).await?;
+        let speed = downloaded as f64
+            / started.elapsed().as_secs_f64().max(0.001)
+            / 1_048_576.0;
         core.task_update(
             task_id,
             downloaded as i64,
             total.max(downloaded) as i64,
-            format!("{:.1} MB", downloaded as f64 / 1_048_576.0),
+            format!("{display_name} · {speed:.1} MB/s"),
         );
     }
     file.flush().await?;
