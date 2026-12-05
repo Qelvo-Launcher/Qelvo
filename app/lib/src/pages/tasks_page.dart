@@ -30,7 +30,6 @@ class TasksPage extends StatelessWidget {
                       children: [
                         PageHeader(
                           title: '任务',
-                          subtitle: '下载、安装、校验与启动任务的实时进度',
                           trailing: [
                             if (tasks.any((task) => task.status == 'running'))
                               TextButton.icon(
@@ -54,7 +53,7 @@ class TasksPage extends StatelessWidget {
                         ),
                         if (tasks.isEmpty)
                           const SizedBox(
-                            height: 380,
+                            height: 320,
                             child: EmptyState(
                               icon: Symbols.task_alt,
                               title: '没有任务',
@@ -139,9 +138,8 @@ class _TaskCard extends StatelessWidget {
                       task.title,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style: Theme.of(context).textTheme.titleMedium?.copyWith(
-                        fontWeight: FontWeight.w700,
-                      ),
+                      style: Theme.of(context).textTheme.titleMedium
+                          ?.copyWith(fontWeight: FontWeight.w700),
                     ),
                     const SizedBox(height: 3),
                     Text(
@@ -192,10 +190,7 @@ class _TaskCard extends StatelessWidget {
           ),
           if (running && task.total > 0) ...[
             const SizedBox(height: 14),
-            M3ELinearWavyProgressIndicator(
-              value: task.progress,
-              height: 8,
-            ),
+            M3ELinearWavyProgressIndicator(value: task.progress, height: 8),
             const SizedBox(height: 8),
             Row(
               children: [

@@ -33,9 +33,7 @@ class InstanceDetailPage extends StatefulWidget {
   State<InstanceDetailPage> createState() => _InstanceDetailPageState();
 }
 
-class _InstanceDetailPageState extends State<InstanceDetailPage>
-    with SingleTickerProviderStateMixin {
-  late final TabController _tabs;
+class _InstanceDetailPageState extends State<InstanceDetailPage> {
   InstanceDetailVm? _detail;
   InstanceFilesVm? _files;
   bool _loading = true;
@@ -53,6 +51,7 @@ class _InstanceDetailPageState extends State<InstanceDetailPage>
   final _height = TextEditingController();
   bool _fullscreen = false;
   int _memory = 4096;
+  _InstanceSection _section = _InstanceSection.overview;
   List<JavaVm> _javas = const [];
   String? _javaPath;
   bool _loadingJava = false;
@@ -60,7 +59,6 @@ class _InstanceDetailPageState extends State<InstanceDetailPage>
   @override
   void initState() {
     super.initState();
-    _tabs = TabController(length: 7, vsync: this);
     _load();
     _loadJava();
   }
@@ -133,7 +131,6 @@ class _InstanceDetailPageState extends State<InstanceDetailPage>
 
   @override
   void dispose() {
-    _tabs.dispose();
     _name.dispose();
     _server.dispose();
     _notes.dispose();
@@ -242,29 +239,28 @@ class _InstanceDetailPageState extends State<InstanceDetailPage>
         .toList(growable: false);
     if (paths.isEmpty) return;
     try {
-      final tab = _tabs.index;
       String message;
-      if (tab == 1) {
+      if (_section == _InstanceSection.mods) {
         final count = await widget.controller.importMods(
           widget.instanceId,
           paths,
         );
         message = '已导入 $count 个 Mod';
-      } else if (tab == 2) {
+      } else if (_section == _InstanceSection.resourcePacks) {
         final count = await widget.controller.importPacks(
           widget.instanceId,
           'resourcepack',
           paths,
         );
         message = '已导入 $count 个资源包';
-      } else if (tab == 3) {
+      } else if (_section == _InstanceSection.shaders) {
         final count = await widget.controller.importPacks(
           widget.instanceId,
           'shader',
           paths,
         );
         message = '已导入 $count 个光影';
-      } else if (tab == 4) {
+      } else if (_section == _InstanceSection.worlds) {
         final count = await widget.controller.importWorlds(
           widget.instanceId,
           paths,
@@ -290,7 +286,7 @@ class _InstanceDetailPageState extends State<InstanceDetailPage>
           message = '已导入 $count 个 Mod';
         } else {
           if (mounted) {
-            showToast(context, '请切换到对应标签页后再拖入此类文件');
+            showToast(context, '请切换到对应管理页面后再拖入此类文件');
           }
           return;
         }
@@ -305,145 +301,457 @@ class _InstanceDetailPageState extends State<InstanceDetailPage>
     }
   }
 
+  Future<void> _export() async {
+    final location = await getSaveLocation(
+      suggestedName: '${_detail?.instance.name ?? widget.initialName}.mrpack',
+      acceptedTypeGroups: const [
+        XTypeGroup(label: 'Modrinth 整合包', extensions: ['mrpack']),
+      ],
+    );
+    if (location == null || !mounted) return;
+    try {
+      await widget.controller.exportModpack(widget.instanceId, location.path);
+      if (mounted) showToast(context, '正在导出整合包…');
+    } catch (exception) {
+      if (mounted) showToast(context, exception.toString(), error: true);
+    }
+  }
+
+  String _sectionTitle() {
+    return switch (_section) {
+      _InstanceSection.overview => '概览',
+      _InstanceSection.settings => '游戏设置',
+      _InstanceSection.mods => 'Mods',
+      _InstanceSection.resourcePacks => '资源包',
+      _InstanceSection.shaders => '光影',
+      _InstanceSection.worlds => '世界',
+      _InstanceSection.screenshots => '截图',
+      _InstanceSection.logs => '日志',
+      _InstanceSection.network => '服务器',
+    };
+  }
+
+  Widget _buildSection(InstanceDetailVm? detail) {
+    final controller = widget.controller;
+    switch (_section) {
+      case _InstanceSection.overview:
+        return _buildHub(context, detail);
+      case _InstanceSection.settings:
+        return _OverviewTab(
+          controller: controller,
+          detail: detail,
+          memory: _memory,
+          onMemory: (value) => setState(() => _memory = value),
+          name: _name,
+          server: _server,
+          notes: _notes,
+          jvmArgs: _jvmArgs,
+          gameArgs: _gameArgs,
+          width: _width,
+          height: _height,
+          fullscreen: _fullscreen,
+          onFullscreen: (value) => setState(() => _fullscreen = value),
+          javas: _javas,
+          javaPath: _javaPath,
+          loadingJava: _loadingJava,
+          onReloadJava: _loadJava,
+          onJavaPath: (value) => setState(() => _javaPath = value),
+          onPickIcon: _pickIcon,
+          onSave: _saving ? () {} : _save,
+          saving: _saving,
+        );
+      case _InstanceSection.mods:
+        return _ModsTab(
+          controller: controller,
+          instanceId: widget.instanceId,
+          files: _files,
+          onChanged: _reloadFiles,
+        );
+      case _InstanceSection.resourcePacks:
+        return _PacksTab(
+          controller: controller,
+          instanceId: widget.instanceId,
+          kind: 'resourcepack',
+          title: '资源包',
+          emptyIcon: Symbols.photo_library,
+          files: _files?.resourcePacks ?? const [],
+          onChanged: _reloadFiles,
+        );
+      case _InstanceSection.shaders:
+        return _PacksTab(
+          controller: controller,
+          instanceId: widget.instanceId,
+          kind: 'shader',
+          title: '光影',
+          emptyIcon: Symbols.wb_sunny,
+          files: _files?.shaderPacks ?? const [],
+          onChanged: _reloadFiles,
+        );
+      case _InstanceSection.worlds:
+        return _WorldsTab(
+          controller: controller,
+          instanceId: widget.instanceId,
+          worlds: _files?.worlds ?? const [],
+          onChanged: _reloadFiles,
+        );
+      case _InstanceSection.screenshots:
+        return _ScreenshotsTab(
+          controller: controller,
+          instanceId: widget.instanceId,
+          gameDir: detail?.gameDir ?? '',
+          screenshots: _files?.screenshots ?? const <ScreenshotVm>[],
+          onChanged: _reloadFiles,
+        );
+      case _InstanceSection.logs:
+        return _LogsTab(
+          controller: controller,
+          instanceId: widget.instanceId,
+          logPath: detail?.logPath ?? '',
+          revision: _logRevision,
+        );
+      case _InstanceSection.network:
+        return ListView(
+          padding: const EdgeInsets.all(24),
+          children: [
+            Center(
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 760),
+                child: _ServerPingCard(
+                  controller: controller,
+                  host: _server,
+                ),
+              ),
+            ),
+          ],
+        );
+    }
+  }
+
+  Widget _buildHub(BuildContext context, InstanceDetailVm? detail) {
+    final colors = Theme.of(context).colorScheme;
+    final instance = detail?.instance;
+    final mods = _files?.mods.length ?? instance?.modCount ?? 0;
+    final resourcePacks = _files?.resourcePacks.length ?? 0;
+    final shaders = _files?.shaderPacks.length ?? 0;
+    final worlds = _files?.worlds.length ?? 0;
+    final screenshots = _files?.screenshots.length ?? 0;
+    return ListView(
+      padding: const EdgeInsets.fromLTRB(28, 22, 28, 30),
+      children: [
+        Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Container(
+              width: 76,
+              height: 76,
+              decoration: BoxDecoration(
+                color: colors.primary,
+                borderRadius: BorderRadius.circular(24),
+              ),
+              clipBehavior: Clip.antiAlias,
+              child: instance?.icon != null
+                  ? Image.file(
+                      File(instance!.icon!),
+                      fit: BoxFit.cover,
+                      errorBuilder: (_, __, ___) => Icon(
+                        Symbols.terrain,
+                        color: colors.onPrimary,
+                        size: 38,
+                      ),
+                    )
+                  : Icon(Symbols.terrain, color: colors.onPrimary, size: 40),
+            ),
+            const SizedBox(width: 18),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      Flexible(
+                        child: Text(
+                          instance?.name ?? widget.initialName,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: Theme.of(context).textTheme.headlineSmall
+                              ?.copyWith(
+                                fontWeight: FontWeight.w800,
+                                letterSpacing: -0.4,
+                              ),
+                        ),
+                      ),
+                      if (instance?.running == true) ...[
+                        const SizedBox(width: 10),
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 9,
+                            vertical: 3,
+                          ),
+                          decoration: BoxDecoration(
+                            color: colors.tertiary,
+                            borderRadius: BorderRadius.circular(999),
+                          ),
+                          child: Text(
+                            '运行中',
+                            style: TextStyle(
+                              color: colors.onTertiary,
+                              fontSize: 11,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ],
+                  ),
+                  const SizedBox(height: 6),
+                  Wrap(
+                    spacing: 14,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    children: [
+                      Text(
+                        'Minecraft ${instance?.version ?? ''}',
+                        style: TextStyle(
+                          color: colors.onSurfaceVariant,
+                          fontWeight: FontWeight.w500,
+                        ),
+                      ),
+                      if (instance != null)
+                        LoaderBadge(
+                          kind: instance.loaderKind,
+                          buildNumber: instance.loaderBuild,
+                        ),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+            PopupMenuButton<_HubAction>(
+              tooltip: '更多操作',
+              icon: const Icon(Symbols.more_horiz),
+              onSelected: (action) {
+                switch (action) {
+                  case _HubAction.changeVersion:
+                    _changeVersion();
+                    break;
+                  case _HubAction.openFolder:
+                    widget.controller.openInstanceDir(widget.instanceId);
+                    break;
+                  case _HubAction.export:
+                    _export();
+                    break;
+                }
+              },
+              itemBuilder: (context) => const [
+                PopupMenuItem(
+                  value: _HubAction.changeVersion,
+                  child: _MenuRow(Symbols.upgrade, '更改游戏版本'),
+                ),
+                PopupMenuItem(
+                  value: _HubAction.openFolder,
+                  child: _MenuRow(Symbols.folder_open, '打开游戏目录'),
+                ),
+                PopupMenuItem(
+                  value: _HubAction.export,
+                  child: _MenuRow(Symbols.ios_share, '导出整合包'),
+                ),
+              ],
+            ),
+            const SizedBox(width: 10),
+            M3EButton.icon(
+              onPressed: instance == null
+                  ? null
+                  : () => instance.running
+                        ? widget.controller.stop(instance.id)
+                        : widget.controller.launch(instance.id),
+              enabled: instance != null,
+              size: M3EButtonSize.md,
+              icon: Icon(
+                instance?.running == true
+                    ? Symbols.stop_circle
+                    : Symbols.play_arrow,
+              ),
+              label: Text(instance?.running == true ? '停止游戏' : '启动游戏'),
+            ),
+          ],
+        ),
+        const SizedBox(height: 26),
+        Text(
+          '游戏管理',
+          style: Theme.of(context).textTheme.titleLarge?.copyWith(
+            fontWeight: FontWeight.w700,
+          ),
+        ),
+        const SizedBox(height: 4),
+        Text(
+          '管理这个实例的内容、存档与运行参数',
+          style: TextStyle(color: colors.onSurfaceVariant),
+        ),
+        const SizedBox(height: 16),
+        LayoutBuilder(
+          builder: (context, constraints) {
+            final columns = (constraints.maxWidth / 250).floor().clamp(2, 4);
+            return GridView.count(
+              crossAxisCount: columns,
+              shrinkWrap: true,
+              physics: const NeverScrollableScrollPhysics(),
+              mainAxisSpacing: 14,
+              crossAxisSpacing: 14,
+              childAspectRatio: 2.1,
+              children: [
+                _ActionTile(
+                  icon: Symbols.settings,
+                  title: '游戏设置',
+                  subtitle: '内存、Java 与启动参数',
+                  onTap: () =>
+                      setState(() => _section = _InstanceSection.settings),
+                ),
+                _ActionTile(
+                  icon: Symbols.extension,
+                  title: 'Mods',
+                  subtitle: '$mods 个 Mod',
+                  onTap: () =>
+                      setState(() => _section = _InstanceSection.mods),
+                ),
+                _ActionTile(
+                  icon: Symbols.photo_library,
+                  title: '资源包',
+                  subtitle: '$resourcePacks 个资源包',
+                  onTap: () => setState(
+                    () => _section = _InstanceSection.resourcePacks,
+                  ),
+                ),
+                _ActionTile(
+                  icon: Symbols.wb_sunny,
+                  title: '光影',
+                  subtitle: '$shaders 个光影',
+                  onTap: () =>
+                      setState(() => _section = _InstanceSection.shaders),
+                ),
+                _ActionTile(
+                  icon: Symbols.public,
+                  title: '世界',
+                  subtitle: '$worlds 个存档',
+                  onTap: () =>
+                      setState(() => _section = _InstanceSection.worlds),
+                ),
+                _ActionTile(
+                  icon: Symbols.photo_camera,
+                  title: '截图',
+                  subtitle: '$screenshots 张截图',
+                  onTap: () =>
+                      setState(() => _section = _InstanceSection.screenshots),
+                ),
+                _ActionTile(
+                  icon: Symbols.terminal,
+                  title: '日志',
+                  subtitle: '查看游戏运行日志',
+                  onTap: () =>
+                      setState(() => _section = _InstanceSection.logs),
+                ),
+                _ActionTile(
+                  icon: Symbols.dns,
+                  title: '服务器',
+                  subtitle: '测试目标服务器状态',
+                  onTap: () =>
+                      setState(() => _section = _InstanceSection.network),
+                ),
+              ],
+            );
+          },
+        ),
+      ],
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
     final detail = _detail;
-    final instance = detail?.instance;
-    final page = Scaffold(
-      body: _loading
-          ? const Center(child: CircularProgressIndicator())
-          : Column(
+    if (_loading) {
+      return const Center(child: M3ECircularWavyProgressIndicator());
+    }
+    if (_error != null) {
+      return Center(
+        child: EmptyState(
+          icon: Symbols.error,
+          title: '加载失败',
+          message: _error!,
+          action: FilledButton(
+            onPressed: _load,
+            child: const Text('重试'),
+          ),
+        ),
+      );
+    }
+    final page = Column(
+      children: [
+        if (_section != _InstanceSection.overview) ...[
+          Container(
+            color: colors.surface,
+            padding: const EdgeInsets.fromLTRB(10, 8, 20, 8),
+            child: Row(
               children: [
-                _Hero(
-                  detail: detail,
-                  title: instance?.name ?? widget.initialName,
-                  onBack: widget.embedded
-                      ? null
-                      : () => Navigator.of(context).pop(),
-                  onLaunch: instance == null
-                      ? null
-                      : () => instance.running
-                          ? widget.controller.stop(instance.id)
-                          : widget.controller.launch(instance.id),
-                  onOpenFolder: instance == null
-                      ? null
-                      : () => widget.controller.openInstanceDir(instance.id),
-                  onSave: _saving ? null : _save,
-                  onChangeVersion: _changeVersion,
-                  saving: _saving,
+                IconButton(
+                  tooltip: '返回管理页',
+                  onPressed: () => setState(
+                    () => _section = _InstanceSection.overview,
+                  ),
+                  icon: const Icon(Symbols.arrow_back),
                 ),
-                Container(
-                  color: colors.surface,
-                  child: TabBar(
-                    controller: _tabs,
-                    isScrollable: true,
-                    tabAlignment: TabAlignment.start,
-                    padding: const EdgeInsets.symmetric(horizontal: 20),
-                    tabs: const [
-                      Tab(icon: Icon(Symbols.info), text: '概览'),
-                      Tab(icon: Icon(Symbols.extension), text: 'Mods'),
-                      Tab(icon: Icon(Symbols.photo_library), text: '资源包'),
-                      Tab(icon: Icon(Symbols.wb_sunny), text: '光影'),
-                      Tab(icon: Icon(Symbols.public), text: '世界'),
-                      Tab(icon: Icon(Symbols.photo_camera), text: '截图'),
-                      Tab(icon: Icon(Symbols.terminal), text: '日志'),
-                    ],
+                const SizedBox(width: 4),
+                Text(
+                  _sectionTitle(),
+                  style: Theme.of(context).textTheme.titleLarge?.copyWith(
+                    fontWeight: FontWeight.w700,
                   ),
                 ),
-                const Divider(height: 1),
-                Expanded(
-                  child: _error != null
-                      ? Center(
-                          child: EmptyState(
-                            icon: Symbols.error,
-                            title: '加载失败',
-                            message: _error!,
-                            action: FilledButton(
-                              onPressed: _load,
-                              child: const Text('重试'),
+                const Spacer(),
+                if (_section == _InstanceSection.settings)
+                  FilledButton.icon(
+                    onPressed: _saving ? null : _save,
+                    icon: _saving
+                        ? const SizedBox(
+                            width: 16,
+                            height: 16,
+                            child: M3ECircularWavyProgressIndicator(
+                              strokeWidth: 2,
                             ),
-                          ),
-                        )
-                      : TabBarView(
-                          controller: _tabs,
-                          children: [
-                            _OverviewTab(
-                              controller: widget.controller,
-                              detail: detail,
-                              memory: _memory,
-                              onMemory: (value) =>
-                                  setState(() => _memory = value),
-                              name: _name,
-                              server: _server,
-                              notes: _notes,
-                              jvmArgs: _jvmArgs,
-                              gameArgs: _gameArgs,
-                              width: _width,
-                              height: _height,
-                              fullscreen: _fullscreen,
-                              onFullscreen: (value) =>
-                                  setState(() => _fullscreen = value),
-                              javas: _javas,
-                              javaPath: _javaPath,
-                              loadingJava: _loadingJava,
-                              onReloadJava: _loadJava,
-                              onJavaPath: (value) =>
-                                  setState(() => _javaPath = value),
-                              onPickIcon: _pickIcon,
-                            ),
-                            _ModsTab(
-                              controller: widget.controller,
-                              instanceId: widget.instanceId,
-                              files: _files,
-                              onChanged: _reloadFiles,
-                            ),
-                            _PacksTab(
-                              controller: widget.controller,
-                              instanceId: widget.instanceId,
-                              kind: 'resourcepack',
-                              title: '资源包',
-                              emptyIcon: Symbols.photo_library,
-                              files: _files?.resourcePacks ?? const [],
-                              onChanged: _reloadFiles,
-                            ),
-                            _PacksTab(
-                              controller: widget.controller,
-                              instanceId: widget.instanceId,
-                              kind: 'shader',
-                              title: '光影',
-                              emptyIcon: Symbols.wb_sunny,
-                              files: _files?.shaderPacks ?? const [],
-                              onChanged: _reloadFiles,
-                            ),
-                            _WorldsTab(
-                              controller: widget.controller,
-                              instanceId: widget.instanceId,
-                              worlds: _files?.worlds ?? const [],
-                              onChanged: _reloadFiles,
-                            ),
-                            _ScreenshotsTab(
-                              controller: widget.controller,
-                              instanceId: widget.instanceId,
-                              gameDir: detail?.gameDir ?? '',
-                              screenshots:
-                                  _files?.screenshots ?? const <ScreenshotVm>[],
-                              onChanged: _reloadFiles,
-                            ),
-                            _LogsTab(
-                              controller: widget.controller,
-                              instanceId: widget.instanceId,
-                              logPath: detail?.logPath ?? '',
-                              revision: _logRevision,
-                            ),
-                          ],
-                        ),
-                ),
+                          )
+                        : const Icon(Symbols.save),
+                    label: const Text('保存设置'),
+                  ),
               ],
             ),
+          ),
+          const Divider(height: 1),
+        ],
+        Expanded(
+          child: AnimatedSwitcher(
+            duration: const Duration(milliseconds: 240),
+            switchInCurve: Curves.easeOutCubic,
+            switchOutCurve: Curves.easeInCubic,
+            transitionBuilder: (child, animation) {
+              return FadeTransition(
+                opacity: animation,
+                child: SlideTransition(
+                  position: Tween<Offset>(
+                    begin: const Offset(0.02, 0),
+                    end: Offset.zero,
+                  ).animate(animation),
+                  child: child,
+                ),
+              );
+            },
+            child: KeyedSubtree(
+              key: ValueKey(_section),
+              child: _buildSection(detail),
+            ),
+          ),
+        ),
+      ],
     );
     return DropTarget(
-      enable: !_loading,
+      enable: true,
       onDragEntered: (_) => setState(() => _dragging = true),
       onDragExited: (_) => setState(() => _dragging = false),
       onDragDone: (details) {
@@ -469,14 +777,10 @@ class _InstanceDetailPageState extends State<InstanceDetailPage>
                     child: Column(
                       mainAxisSize: MainAxisSize.min,
                       children: [
-                        Icon(
-                          Symbols.download,
-                          size: 44,
-                          color: colors.primary,
-                        ),
+                        Icon(Symbols.download, size: 44, color: colors.primary),
                         const SizedBox(height: 12),
                         Text(
-                          '释放以导入到当前标签页',
+                          '释放以导入到当前页面',
                           style: Theme.of(context).textTheme.titleLarge
                               ?.copyWith(fontWeight: FontWeight.w700),
                         ),
@@ -492,199 +796,110 @@ class _InstanceDetailPageState extends State<InstanceDetailPage>
   }
 }
 
-enum _HeroAction { changeVersion, save, openFolder }
+enum _InstanceSection {
+  overview,
+  settings,
+  mods,
+  resourcePacks,
+  shaders,
+  worlds,
+  screenshots,
+  logs,
+  network,
+}
 
-class _Hero extends StatelessWidget {
-  const _Hero({
-    required this.detail,
+enum _HubAction { changeVersion, openFolder, export }
+
+class _MenuRow extends StatelessWidget {
+  const _MenuRow(this.icon, this.label);
+
+  final IconData icon;
+  final String label;
+
+  @override
+  Widget build(BuildContext context) {
+    return Row(
+      children: [
+        Icon(icon, size: 20),
+        const SizedBox(width: 12),
+        Text(label),
+      ],
+    );
+  }
+}
+
+class _ActionTile extends StatelessWidget {
+  const _ActionTile({
+    required this.icon,
     required this.title,
-    required this.onBack,
-    required this.onLaunch,
-    required this.onOpenFolder,
-    required this.onSave,
-    required this.onChangeVersion,
-    required this.saving,
+    required this.subtitle,
+    required this.onTap,
   });
 
-  final InstanceDetailVm? detail;
+  final IconData icon;
   final String title;
-  final VoidCallback? onBack;
-  final VoidCallback? onLaunch;
-  final VoidCallback? onOpenFolder;
-  final VoidCallback? onSave;
-  final VoidCallback onChangeVersion;
-  final bool saving;
+  final String subtitle;
+  final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
-    final instance = detail?.instance;
-    return Container(
-      padding: EdgeInsets.fromLTRB(onBack == null ? 28 : 10, 18, 24, 18),
-      decoration: BoxDecoration(
-        gradient: LinearGradient(
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-          colors: [
-            colors.primaryContainer.withValues(alpha: 0.5),
-            colors.surface,
-          ],
-        ),
-      ),
-      child: Row(
-        children: [
-          if (onBack != null)
-            IconButton(
-              tooltip: '返回',
-              onPressed: onBack,
-              icon: const Icon(Symbols.arrow_back),
-            ),
-          Container(
-            width: 70,
-            height: 70,
-            decoration: BoxDecoration(
-              color: colors.primary,
-              borderRadius: BorderRadius.circular(22),
-            ),
-            clipBehavior: Clip.antiAlias,
-            child: instance?.icon != null
-                ? Image.file(
-                    File(instance!.icon!),
-                    fit: BoxFit.cover,
-                    errorBuilder: (_, __, ___) => Icon(
-                      Symbols.terrain,
-                      color: colors.onPrimary,
-                      size: 34,
-                    ),
-                  )
-                : Icon(Symbols.terrain, color: colors.onPrimary, size: 36),
-          ),
-          const SizedBox(width: 18),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  children: [
-                    Flexible(
-                      child: Text(
-                        instance?.name ?? title,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: Theme.of(context).textTheme.headlineSmall
-                            ?.copyWith(
-                              fontWeight: FontWeight.w800,
-                              letterSpacing: -0.4,
-                            ),
-                      ),
-                    ),
-                    if (instance?.running == true) ...[
-                      const SizedBox(width: 10),
-                      Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 9,
-                          vertical: 3,
-                        ),
-                        decoration: BoxDecoration(
-                          color: colors.tertiary,
-                          borderRadius: BorderRadius.circular(999),
-                        ),
-                        child: Text(
-                          '运行中',
-                          style: TextStyle(
-                            color: colors.onTertiary,
-                            fontSize: 11,
-                            fontWeight: FontWeight.w700,
-                          ),
-                        ),
-                      ),
-                    ],
-                  ],
+    return Material(
+      color: colors.surfaceContainerLow,
+      borderRadius: BorderRadius.circular(20),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: onTap,
+        hoverColor: colors.surfaceContainerHighest.withValues(alpha: 0.6),
+        child: Padding(
+          padding: const EdgeInsets.all(16),
+          child: Row(
+            children: [
+              Container(
+                width: 46,
+                height: 46,
+                decoration: BoxDecoration(
+                  color: colors.secondaryContainer,
+                  borderRadius: BorderRadius.circular(14),
                 ),
-                const SizedBox(height: 6),
-                Wrap(
-                  spacing: 14,
-                  crossAxisAlignment: WrapCrossAlignment.center,
+                child: Icon(icon, color: colors.onSecondaryContainer),
+              ),
+              const SizedBox(width: 14),
+              Expanded(
+                child: Column(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      'Minecraft ${instance?.version ?? ''}',
-                      style: TextStyle(
-                        color: colors.onSurfaceVariant,
-                        fontWeight: FontWeight.w500,
+                      title,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        fontWeight: FontWeight.w700,
+                        fontSize: 14,
                       ),
                     ),
-                    if (instance != null)
-                      LoaderBadge(
-                        kind: instance.loaderKind,
-                        buildNumber: instance.loaderBuild,
+                    const SizedBox(height: 2),
+                    Text(
+                      subtitle,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 11.5,
+                        color: colors.onSurfaceVariant,
                       ),
-                  ],
-                ),
-              ],
-            ),
-          ),
-          PopupMenuButton<_HeroAction>(
-            tooltip: '更多操作',
-            icon: const Icon(Symbols.more_horiz),
-            onSelected: (action) {
-              switch (action) {
-                case _HeroAction.changeVersion:
-                  onChangeVersion();
-                  break;
-                case _HeroAction.save:
-                  onSave?.call();
-                  break;
-                case _HeroAction.openFolder:
-                  onOpenFolder?.call();
-                  break;
-              }
-            },
-            itemBuilder: (context) => [
-              const PopupMenuItem(
-                value: _HeroAction.changeVersion,
-                child: Row(
-                  children: [
-                    Icon(Symbols.upgrade),
-                    SizedBox(width: 12),
-                    Text('更改游戏版本'),
+                    ),
                   ],
                 ),
               ),
-              const PopupMenuItem(
-                value: _HeroAction.save,
-                child: Row(
-                  children: [
-                    Icon(Symbols.save),
-                    SizedBox(width: 12),
-                    Text('保存实例设置'),
-                  ],
-                ),
-              ),
-              const PopupMenuItem(
-                value: _HeroAction.openFolder,
-                child: Row(
-                  children: [
-                    Icon(Symbols.folder_open),
-                    SizedBox(width: 12),
-                    Text('打开游戏目录'),
-                  ],
-                ),
+              Icon(
+                Symbols.chevron_right,
+                size: 18,
+                color: colors.onSurfaceVariant,
               ),
             ],
           ),
-          const SizedBox(width: 10),
-          M3EButton.icon(
-            onPressed: onLaunch,
-            enabled: onLaunch != null,
-            size: M3EButtonSize.md,
-            icon: Icon(
-              instance?.running == true
-                  ? Symbols.stop_circle
-                  : Symbols.play_arrow,
-            ),
-            label: Text(instance?.running == true ? '停止游戏' : '启动游戏'),
-          ),
-        ],
+        ),
       ),
     );
   }
@@ -711,6 +926,8 @@ class _OverviewTab extends StatelessWidget {
     required this.onReloadJava,
     required this.onJavaPath,
     required this.onPickIcon,
+    required this.onSave,
+    required this.saving,
   });
 
   final AppController controller;
@@ -732,6 +949,8 @@ class _OverviewTab extends StatelessWidget {
   final Future<void> Function() onReloadJava;
   final ValueChanged<String?> onJavaPath;
   final VoidCallback onPickIcon;
+  final VoidCallback onSave;
+  final bool saving;
 
   @override
   Widget build(BuildContext context) {
@@ -815,35 +1034,45 @@ class _OverviewTab extends StatelessWidget {
                       const SizedBox(height: 8),
                       Row(
                         children: [
-                          Expanded(
+                          const Icon(Symbols.aspect_ratio, size: 20),
+                          const SizedBox(width: 10),
+                          const Text('窗口大小'),
+                          const Spacer(),
+                          Switch(value: fullscreen, onChanged: onFullscreen),
+                          const Text('全屏'),
+                        ],
+                      ),
+                      const SizedBox(height: 8),
+                      Row(
+                        children: [
+                          SizedBox(
+                            width: 160,
                             child: TextField(
                               controller: width,
                               keyboardType: TextInputType.number,
                               decoration: const InputDecoration(
-                                labelText: '窗口宽度',
+                                labelText: '宽度',
                                 hintText: '自动',
                                 border: OutlineInputBorder(),
                               ),
                             ),
                           ),
-                          const SizedBox(width: 12),
-                          Expanded(
+                          const Padding(
+                            padding: EdgeInsets.symmetric(horizontal: 10),
+                            child: Text('×'),
+                          ),
+                          SizedBox(
+                            width: 160,
                             child: TextField(
                               controller: height,
                               keyboardType: TextInputType.number,
                               decoration: const InputDecoration(
-                                labelText: '窗口高度',
+                                labelText: '高度',
                                 hintText: '自动',
                                 border: OutlineInputBorder(),
                               ),
                             ),
                           ),
-                          const SizedBox(width: 16),
-                          Switch(
-                            value: fullscreen,
-                            onChanged: onFullscreen,
-                          ),
-                          const Text('全屏'),
                         ],
                       ),
                     ],
@@ -894,7 +1123,9 @@ class _OverviewTab extends StatelessWidget {
                             ? const SizedBox(
                                 width: 18,
                                 height: 18,
-                                child: CircularProgressIndicator(strokeWidth: 2),
+                                child: CircularProgressIndicator(
+                                  strokeWidth: 2,
+                                ),
                               )
                             : const Icon(Symbols.refresh),
                       ),
@@ -902,10 +1133,7 @@ class _OverviewTab extends StatelessWidget {
                   ),
                 ),
                 const SizedBox(height: 24),
-                _ServerPingCard(
-                  controller: controller,
-                  host: server,
-                ),
+                _ServerPingCard(controller: controller, host: server),
                 const SizedBox(height: 24),
                 const SectionLabel('启动参数'),
                 TextField(
@@ -943,6 +1171,36 @@ class _OverviewTab extends StatelessWidget {
                   ),
                 ),
                 const SizedBox(height: 24),
+                Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        '修改名称、内存或启动参数后需要保存。',
+                        style: TextStyle(
+                          fontSize: 12,
+                          color: colors.onSurfaceVariant,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 16),
+                    M3EButton.icon(
+                      onPressed: saving ? null : onSave,
+                      enabled: !saving,
+                      size: M3EButtonSize.md,
+                      icon: saving
+                          ? const SizedBox(
+                              width: 18,
+                              height: 18,
+                              child: M3ECircularWavyProgressIndicator(
+                                strokeWidth: 2,
+                              ),
+                            )
+                          : const Icon(Symbols.save),
+                      label: Text(saving ? '保存中…' : '保存更改'),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 24),
                 Container(
                   padding: const EdgeInsets.all(16),
                   decoration: BoxDecoration(
@@ -954,9 +1212,8 @@ class _OverviewTab extends StatelessWidget {
                     children: [
                       Text(
                         '路径信息',
-                        style: Theme.of(context).textTheme.titleSmall?.copyWith(
-                          fontWeight: FontWeight.w700,
-                        ),
+                        style: Theme.of(context).textTheme.titleSmall
+                            ?.copyWith(fontWeight: FontWeight.w700),
                       ),
                       const SizedBox(height: 8),
                       _pathRow(context, '游戏目录', detail?.gameDir ?? ''),
@@ -1023,9 +1280,7 @@ class _ServerPingCardState extends State<_ServerPingCard> {
     }
     final parts = raw.split(':');
     final host = parts.first;
-    final port = parts.length > 1
-        ? (int.tryParse(parts[1]) ?? 25565)
-        : 25565;
+    final port = parts.length > 1 ? (int.tryParse(parts[1]) ?? 25565) : 25565;
     setState(() {
       _pinging = true;
       _error = null;
@@ -1075,6 +1330,13 @@ class _ServerPingCardState extends State<_ServerPingCard> {
               ),
             ],
           ),
+          if (status == null && _error == null) ...[
+            const SizedBox(height: 8),
+            Text(
+              '填写上方服务器地址后可测试延迟与在线人数。',
+              style: TextStyle(fontSize: 12, color: colors.onSurfaceVariant),
+            ),
+          ],
           if (_error != null) ...[
             const SizedBox(height: 12),
             Text(_error!, style: TextStyle(color: colors.error)),
@@ -1090,10 +1352,18 @@ class _ServerPingCardState extends State<_ServerPingCard> {
                   status.online ? '在线' : '离线',
                   status.online ? colors.tertiary : colors.error,
                 ),
-                _chip(context, '${status.players}/${status.maxPlayers} 玩家', colors.primary),
+                _chip(
+                  context,
+                  '${status.players}/${status.maxPlayers} 玩家',
+                  colors.primary,
+                ),
                 if (status.version.isNotEmpty)
                   _chip(context, status.version, colors.secondary),
-                _chip(context, '${status.latencyMs} ms', colors.onSurfaceVariant),
+                _chip(
+                  context,
+                  '${status.latencyMs} ms',
+                  colors.onSurfaceVariant,
+                ),
               ],
             ),
             if (status.motd.isNotEmpty) ...[
@@ -1230,7 +1500,7 @@ class _ModsTabState extends State<_ModsTab> {
               ? const EmptyState(
                   icon: Symbols.extension_off,
                   title: '还没有安装 Mod',
-                  message: '导入 .jar 文件，或前往「内容」页面从 Modrinth 安装。',
+                  message: '导入 .jar 文件，或前往「下载」页面从 Modrinth 安装。',
                 )
               : ListView.builder(
                   padding: const EdgeInsets.fromLTRB(24, 8, 24, 24),
@@ -1278,7 +1548,9 @@ class _UpdatesDialogState extends State<_UpdatesDialog> {
     try {
       await widget.controller.applyModUpdate(widget.instanceId, update);
       if (!mounted) return;
-      setState(() => _updates.removeWhere((item) => item.fileName == update.fileName));
+      setState(
+        () => _updates.removeWhere((item) => item.fileName == update.fileName),
+      );
       await widget.onApplied();
       if (mounted) showToast(context, '已开始更新 ${update.name}');
     } catch (exception) {
@@ -1313,9 +1585,8 @@ class _UpdatesDialogState extends State<_UpdatesDialog> {
                   Expanded(
                     child: Text(
                       '${_updates.length} 个 Mod 可更新',
-                      style: Theme.of(context).textTheme.titleLarge?.copyWith(
-                        fontWeight: FontWeight.w700,
-                      ),
+                      style: Theme.of(context).textTheme.titleLarge
+                          ?.copyWith(fontWeight: FontWeight.w700),
                     ),
                   ),
                   IconButton(
@@ -1433,8 +1704,10 @@ class _ModTile extends StatelessWidget {
               ? Image.file(
                   File(mod.iconPath!),
                   fit: BoxFit.cover,
-                  errorBuilder: (_, __, ___) =>
-                      Icon(Symbols.extension, color: colors.onSecondaryContainer),
+                  errorBuilder: (_, __, ___) => Icon(
+                    Symbols.extension,
+                    color: colors.onSecondaryContainer,
+                  ),
                 )
               : Icon(Symbols.extension, color: colors.onSecondaryContainer),
         ),
@@ -1452,10 +1725,7 @@ class _ModTile extends StatelessWidget {
               const SizedBox(width: 8),
               Text(
                 mod.version,
-                style: TextStyle(
-                  color: colors.onSurfaceVariant,
-                  fontSize: 12,
-                ),
+                style: TextStyle(color: colors.onSurfaceVariant, fontSize: 12),
               ),
             ],
           ],
@@ -1476,11 +1746,7 @@ class _ModTile extends StatelessWidget {
             Switch(
               value: mod.enabled,
               onChanged: (value) async {
-                await controller.setModEnabled(
-                  instanceId,
-                  mod.fileName,
-                  value,
-                );
+                await controller.setModEnabled(instanceId, mod.fileName, value);
                 await onChanged();
               },
             ),
@@ -1568,7 +1834,7 @@ class _PacksTab extends StatelessWidget {
               ? EmptyState(
                   icon: emptyIcon,
                   title: '还没有$title',
-                  message: '导入 .zip 文件，或从内容页面下载安装。',
+                  message: '导入 .zip 文件，或前往「下载」页面安装。',
                 )
               : ListView.builder(
                   padding: const EdgeInsets.fromLTRB(24, 8, 24, 24),
@@ -1777,11 +2043,10 @@ class _WorldsTab extends StatelessWidget {
                                   return;
                                 }
                                 try {
-                                  final backup =
-                                      await controller.backupWorld(
-                                        instanceId,
-                                        world.folder,
-                                      );
+                                  final backup = await controller.backupWorld(
+                                    instanceId,
+                                    world.folder,
+                                  );
                                   await File(backup).copy(location.path);
                                   if (context.mounted) {
                                     showToast(
@@ -1915,13 +2180,12 @@ class _ScreenshotsTab extends StatelessWidget {
                 )
               : GridView.builder(
                   padding: const EdgeInsets.fromLTRB(24, 8, 24, 24),
-                  gridDelegate:
-                      const SliverGridDelegateWithMaxCrossAxisExtent(
-                        maxCrossAxisExtent: 320,
-                        mainAxisExtent: 210,
-                        crossAxisSpacing: 14,
-                        mainAxisSpacing: 14,
-                      ),
+                  gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
+                    maxCrossAxisExtent: 320,
+                    mainAxisExtent: 210,
+                    crossAxisSpacing: 14,
+                    mainAxisSpacing: 14,
+                  ),
                   itemCount: screenshots.length,
                   itemBuilder: (context, index) {
                     final shot = screenshots[index];
@@ -2162,12 +2426,13 @@ class _LogsTabState extends State<_LogsTab> {
                           itemBuilder: (context, index) {
                             final line = lines[index];
                             final lower = line.toLowerCase();
-                            final color = lower.contains('error') ||
+                            final color =
+                                lower.contains('error') ||
                                     lower.contains('exception')
                                 ? colors.error
                                 : lower.contains('warn')
-                                    ? Colors.orange
-                                    : colors.onSurface;
+                                ? Colors.orange
+                                : colors.onSurface;
                             return SelectableText(
                               line,
                               style: TextStyle(
@@ -2313,10 +2578,7 @@ class _VersionDialogState extends State<_VersionDialog> {
       _loaderBuild = '';
     });
     try {
-      final builds = await widget.controller.loaderBuilds(
-        _loaderKind,
-        version,
-      );
+      final builds = await widget.controller.loaderBuilds(_loaderKind, version);
       if (!mounted) return;
       final preferred = initial ?? widget.currentBuild;
       setState(() {
@@ -2390,7 +2652,7 @@ class _VersionDialogState extends State<_VersionDialog> {
                               ?.copyWith(fontWeight: FontWeight.w700),
                         ),
                         Text(
-                          '保存后会重新下载缺失的文件并安装新加载器',
+                          '缺失的文件会自动补全',
                           style: TextStyle(color: colors.onSurfaceVariant),
                         ),
                       ],
@@ -2495,7 +2757,7 @@ class _VersionDialogState extends State<_VersionDialog> {
                       const SizedBox(width: 10),
                       Expanded(
                         child: Text(
-                          '切换版本后，旧版本的世界与 Mod 会保留，但可能因版本不兼容而无法使用。',
+                          '旧版本的世界与 Mod 会保留，但可能不兼容新版本。',
                           style: TextStyle(
                             color: colors.onSurfaceVariant,
                             height: 1.4,

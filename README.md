@@ -15,9 +15,9 @@ Qelvo is a cross-platform Minecraft: Java Edition launcher for **Windows 10+, ma
 - **Java** — detect installed runtimes, validate them, install Azul JRE/JDKs, and choose per-instance or global Java.
 - **Tasks & logs** — live download/install progress with cancellation, per-instance log capture, ANSI stripping, log level highlighting, and one-click log upload to mclo.gs.
 - **Server tools** — server status ping with MOTD, player count, version, and latency.
-- **HMCL-style layout** — game list and launch action live in the sidebar; no dashboard counters, so the focus stays on playing.
-- **Theming** — light/dark/system modes, seed color selection, and responsive layouts built on `m3e_core`.
-- **Settings** — game root, default memory, global JVM arguments, download concurrency, download source (Mojang / BMCLAPI mirror), Java runtime, CurseForge API key, and launcher behavior.
+- **HMCL-style layout** — custom title bar, account/game/general sidebar groups, scroll-to-switch accounts and instances, a home launch panel, page-based instance management, and a category-based settings page; no dashboard counters, so the focus stays on playing.
+- **Theming & motion** — light/dark/system modes with animated theme changes, seed color selection, page transition animations, and hover/press feedback built on `m3e_core`.
+- **Settings** — auto-saved category pages for game root, default memory, global JVM arguments, download concurrency, download source (Mojang / BMCLAPI mirror), Java runtime, CurseForge API key, and launcher behavior.
 - **Drag & drop** — drop jars, packs, worlds, and `.mrpack` files onto the matching instance tab to import them.
 - **Launcher behavior** — optionally minimize Qelvo once the game process starts.
 

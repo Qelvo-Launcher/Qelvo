@@ -67,10 +67,8 @@ class AccountsPage extends StatelessWidget {
       await showDialog<void>(
         context: context,
         barrierDismissible: true,
-        builder: (context) => _MicrosoftDialog(
-          controller: controller,
-          info: info,
-        ),
+        builder: (context) =>
+            _MicrosoftDialog(controller: controller, info: info),
       );
     } catch (exception) {
       if (context.mounted) {
@@ -158,7 +156,6 @@ class AccountsPage extends StatelessWidget {
                   children: [
                     PageHeader(
                       title: '账户',
-                      subtitle: '管理 Microsoft、外置登录与离线账户',
                       trailing: [
                         MenuAnchor(
                           builder: (context, menu, child) => FilledButton.icon(
@@ -189,7 +186,7 @@ class AccountsPage extends StatelessWidget {
                     ),
                     if (accounts.isEmpty)
                       SizedBox(
-                        height: 420,
+                        height: 340,
                         child: EmptyState(
                           icon: Symbols.person_add,
                           title: '还没有账户',
@@ -264,7 +261,8 @@ class _AccountCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
     final uuid = account.uuid.replaceAll('-', '');
-    final skin = account.skinUrl ??
+    final skin =
+        account.skinUrl ??
         (uuid.length == 32
             ? 'https://crafatar.com/avatars/$uuid?size=96&overlay'
             : null);
@@ -348,7 +346,9 @@ class _AccountCard extends StatelessWidget {
                   ),
                   const SizedBox(height: 3),
                   Text(
-                    '${account.kindLabel} · ${account.uuid}',
+                    account.kindLabel,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
                     style: TextStyle(
                       color: colors.onSurfaceVariant,
                       fontSize: 12,
