@@ -6,6 +6,7 @@ use anyhow::{Context, Result, bail};
 use crust_core::authenticator::{
     Account, AccountMeta, AccountType, Authenticator, Yggdrasil,
 };
+use crust_core::network::HttpClient;
 use uuid::Uuid;
 
 use crate::api::types::{AccountSummary, DeviceCodeInfo};
@@ -161,6 +162,37 @@ pub fn refresh(core: &Core, id: &str) -> Result<AccountSummary> {
             .cloned()
             .context("账户不存在")?
     };
+    if stored.kind == "yggdrasil" {
+        let Some(api_root) = stored.api_root.clone() else {
+            return Ok(stored.summary());
+        };
+        let yggdrasil = Yggdrasil::with_api(HttpClient::new()?, api_root);
+        let account = core
+            .runtime
+            .block_on(yggdrasil.refresh(&stored.account))
+            .context("刷新外置登录令牌失败")?;
+        {
+            let mut accounts = core.accounts.write();
+            if let Some(existing) = accounts
+                .accounts
+                .iter_mut()
+                .find(|existing| existing.account.uuid == id)
+            {
+                existing.account = account;
+            }
+            core.save_accounts_file()?;
+        }
+        core.notify_accounts();
+        core.toast("success", "外置登录令牌已刷新");
+        return Ok(core
+            .accounts
+            .read()
+            .accounts
+            .iter()
+            .find(|account| account.account.uuid == id)
+            .map(StoredAccount::summary)
+            .unwrap_or_default());
+    }
     if stored.kind != "microsoft" {
         return Ok(stored.summary());
     }

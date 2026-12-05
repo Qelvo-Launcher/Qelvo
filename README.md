@@ -70,6 +70,13 @@ fvm flutter build macos --release
 
 Qelvo stores settings, accounts, and instances in the platform configuration directory, and Minecraft versions, libraries, assets, loaders, and instances under the configured game root (defaults are created on first launch). Instance metadata lives in `instances/<id>/instance.json`.
 
+## Known limitations
+
+- Mojang file downloads use `crust_core`'s built-in endpoints; custom download mirrors and an HTTP proxy setting are not implemented yet.
+- Mod update checks use Modrinth hashes. CurseForge update checks would require its fingerprint API and a configured API key.
+- Download/install tasks cannot be cancelled once started.
+- The interface is currently Chinese-only; the language field is reserved for a future localization pass.
+
 ## Third-party components
 
 - [`crust_core`](https://crates.io/crates/crust_core) — Minecraft launcher engine (MIT)
