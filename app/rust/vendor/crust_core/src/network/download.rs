@@ -27,6 +27,13 @@ pub struct Progress {
     pub files_done: usize,
     pub files_total: usize,
     pub label: String,
+    /// Absolute path of the file that triggered this update.
+    pub path: String,
+    /// Display name of the file that triggered this update.
+    pub file: String,
+    pub file_downloaded: u64,
+    pub file_total: u64,
+    pub file_done: bool,
 }
 
 pub type ProgressHandler = Arc<dyn Fn(&Progress) + Send + Sync>;
@@ -54,12 +61,30 @@ struct AttemptSink<'a> {
     item: &'a DownloadItem,
     on_progress: &'a ProgressHandler,
     announced: AtomicU64,
+    file_downloaded: AtomicU64,
+}
+
+impl AttemptSink<'_> {
+    fn emit(&self, done: bool) {
+        let total = self
+            .item
+            .size
+            .unwrap_or_else(|| self.announced.load(Ordering::Relaxed));
+        (self.on_progress)(&self.counters.snapshot_file(
+            &self.item.label,
+            &self.item.path,
+            self.file_downloaded.load(Ordering::Relaxed),
+            total,
+            done,
+        ));
+    }
 }
 
 impl Sink for AttemptSink<'_> {
     fn bytes(&self, count: u64) {
         self.counters.downloaded.fetch_add(count, Ordering::Relaxed);
-        (self.on_progress)(&self.counters.snapshot(&self.item.label));
+        self.file_downloaded.fetch_add(count, Ordering::Relaxed);
+        self.emit(false);
     }
 
     fn size(&self, total: u64) {
@@ -67,6 +92,7 @@ impl Sink for AttemptSink<'_> {
             self.counters.total.fetch_add(total, Ordering::Relaxed);
             self.announced.fetch_add(total, Ordering::Relaxed);
         }
+        self.emit(false);
     }
 }
 
@@ -128,8 +154,18 @@ impl Downloader {
                 let _permit = permit;
                 let result = download_with_retry(&http, &item, &counters, &on_progress).await;
                 counters.files_done.fetch_add(1, Ordering::Relaxed);
-                on_progress(&counters.snapshot(&item.label));
-                result
+                let (file_downloaded, file_total, file_done) = match &result {
+                    Ok((downloaded, total)) => (*downloaded, *total, true),
+                    Err(_) => (0, item.size.unwrap_or(0), false),
+                };
+                on_progress(&counters.snapshot_file(
+                    &item.label,
+                    &item.path,
+                    file_downloaded,
+                    file_total,
+                    file_done,
+                ));
+                result.map(|_| ())
             });
         }
 
@@ -150,15 +186,33 @@ impl Downloader {
 }
 
 impl Counters {
-    fn snapshot(&self, label: &str) -> Progress {
+    fn snapshot_file(
+        &self,
+        label: &str,
+        path: &Path,
+        file_downloaded: u64,
+        file_total: u64,
+        file_done: bool,
+    ) -> Progress {
         Progress {
             downloaded: self.downloaded.load(Ordering::Relaxed),
             total: self.total.load(Ordering::Relaxed),
             files_done: self.files_done.load(Ordering::Relaxed),
             files_total: self.files_total,
             label: label.to_owned(),
+            path: path.display().to_string(),
+            file: display_name(path),
+            file_downloaded,
+            file_total,
+            file_done,
         }
     }
+}
+
+fn display_name(path: &Path) -> String {
+    path.file_name()
+        .map(|name| name.to_string_lossy().to_string())
+        .unwrap_or_else(|| path.display().to_string())
 }
 
 async fn download_with_retry(
@@ -166,7 +220,7 @@ async fn download_with_retry(
     item: &DownloadItem,
     counters: &Arc<Counters>,
     on_progress: &ProgressHandler,
-) -> Result<(), Error> {
+) -> Result<(u64, u64), Error> {
     let mut last_error = None;
     for attempt in 1..=RETRY_ATTEMPTS {
         let before = counters.downloaded.load(Ordering::Relaxed);
@@ -175,9 +229,16 @@ async fn download_with_retry(
             item,
             on_progress,
             announced: AtomicU64::new(0),
+            file_downloaded: AtomicU64::new(0),
         };
         match download_once(http, item, Some(&sink)).await {
-            Ok(_) => return Ok(()),
+            Ok(_) => {
+                let downloaded = sink.file_downloaded.load(Ordering::Relaxed);
+                let total = item
+                    .size
+                    .unwrap_or_else(|| sink.announced.load(Ordering::Relaxed));
+                return Ok((downloaded, total));
+            }
             Err(error) => {
                 let now = counters.downloaded.load(Ordering::Relaxed);
                 counters

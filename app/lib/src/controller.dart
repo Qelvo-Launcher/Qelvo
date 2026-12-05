@@ -166,6 +166,18 @@ class AppController extends ChangeNotifier {
     error: value.error,
     startedAt: value.startedAt,
     finishedAt: value.finishedAt,
+    speed: value.speed,
+    files: value.files
+        .map(
+          (file) => TaskFileVm(
+            name: file.name,
+            path: file.path,
+            current: file.current,
+            total: file.total,
+            done: file.done,
+          ),
+        )
+        .toList(growable: false),
   );
 
   void _onEvent(rt.CoreEvent event) {

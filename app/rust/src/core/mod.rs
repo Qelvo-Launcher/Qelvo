@@ -12,14 +12,15 @@ pub mod store;
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::path::PathBuf;
 use std::sync::Arc;
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use anyhow::{Context, Result};
 use parking_lot::{Mutex, RwLock};
 use tokio::runtime::Runtime;
 
 use crate::api::types::{
-    AccountSummary, AppSnapshot, CoreEvent, InstanceDetail, InstanceSummary, Settings, TaskInfo,
+    AccountSummary, AppSnapshot, CoreEvent, InstanceDetail, InstanceSummary, Settings, TaskFileInfo,
+    TaskInfo,
 };
 use crate::core::model::{AccountsFile, InstanceRecord, StoredAccount};
 use crate::core::store::Store;
@@ -37,12 +38,61 @@ pub struct RunningHandle {
     pub task_id: String,
 }
 
+/// Estimates the current download speed from the aggregate byte counter that
+/// crust-core reports. This works for every download stage, including loader
+/// and Java runtime downloads that do not emit their own speed events.
+pub struct SpeedMeter {
+    last_at: Instant,
+    last_bytes: u64,
+    speed: f64,
+}
+
+impl SpeedMeter {
+    pub fn new() -> Self {
+        Self {
+            last_at: Instant::now(),
+            last_bytes: 0,
+            speed: 0.0,
+        }
+    }
+
+    pub fn sample(&mut self, bytes: u64) -> f64 {
+        let now = Instant::now();
+        if bytes < self.last_bytes {
+            self.last_bytes = bytes;
+            self.last_at = now;
+            self.speed = 0.0;
+            return 0.0;
+        }
+        let elapsed = now.duration_since(self.last_at).as_secs_f64();
+        if elapsed < 0.25 {
+            return self.speed;
+        }
+        let instant = bytes.saturating_sub(self.last_bytes) as f64 / elapsed;
+        self.speed = if self.speed <= 0.0 {
+            instant
+        } else {
+            self.speed * 0.45 + instant * 0.55
+        };
+        self.last_at = now;
+        self.last_bytes = bytes;
+        self.speed
+    }
+}
+
+impl Default for SpeedMeter {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 pub struct Core {
     pub runtime: Runtime,
     pub store: Store,
     pub settings: RwLock<Settings>,
     pub accounts: RwLock<AccountsFile>,
     pub tasks: Mutex<HashMap<String, TaskInfo>>,
+    pub task_emit_times: Mutex<HashMap<String, Instant>>,
     pub cancelled_tasks: Mutex<HashSet<String>>,
     pub task_notifies: Mutex<HashMap<String, Arc<tokio::sync::Notify>>>,
     pub running: Mutex<HashMap<String, RunningHandle>>,
@@ -74,6 +124,7 @@ impl Core {
             settings: RwLock::new(settings),
             accounts: RwLock::new(accounts),
             tasks: Mutex::new(HashMap::new()),
+            task_emit_times: Mutex::new(HashMap::new()),
             cancelled_tasks: Mutex::new(HashSet::new()),
             task_notifies: Mutex::new(HashMap::new()),
             running: Mutex::new(HashMap::new()),
@@ -287,6 +338,8 @@ impl Core {
             error: None,
             started_at: now_millis(),
             finished_at: None,
+            speed: 0.0,
+            files: Vec::new(),
         };
         self.tasks.lock().insert(id.clone(), task.clone());
         self.task_notifies
@@ -348,6 +401,7 @@ impl Core {
             task.current = current;
             task.total = total;
             task.message = message.into();
+            task.speed = 0.0;
             task.clone()
         };
         self.emit_task(&task, false);
@@ -358,14 +412,100 @@ impl Core {
             let mut tasks = self.tasks.lock();
             let Some(task) = tasks.get_mut(id) else { return };
             task.message = message.into();
+            task.speed = 0.0;
             task.clone()
         };
         self.emit_task(&task, false);
     }
 
+    /// Adds the complete file plan for a download stage. Existing entries are
+    /// kept so plans from several stages can be merged into one list.
+    pub fn task_plan(&self, id: &str, files: Vec<(String, String, u64)>) {
+        let task = {
+            let mut tasks = self.tasks.lock();
+            let Some(task) = tasks.get_mut(id) else { return };
+            for (path, name, size) in files {
+                let key = if path.is_empty() { name.clone() } else { path };
+                if let Some(existing) = task.files.iter_mut().find(|file| file.path == key) {
+                    existing.name = name;
+                    if existing.total <= 0 {
+                        existing.total = size as i64;
+                    }
+                } else {
+                    task.files.push(TaskFileInfo {
+                        name,
+                        path: key,
+                        current: 0,
+                        total: size as i64,
+                        done: false,
+                    });
+                }
+            }
+            task.clone()
+        };
+        self.emit_task(&task, false);
+    }
+
+    /// Updates overall download progress and the progress of the current file in
+    /// a single event. File events are throttled so large downloads do not flood
+    /// the Flutter isolate with thousands of updates per second.
+    pub fn task_download(
+        &self,
+        id: &str,
+        current: i64,
+        total: i64,
+        message: impl Into<String>,
+        speed: f64,
+        file: Option<(&str, &str, i64, i64, bool)>,
+    ) {
+        let force = file.map(|(_, _, _, _, done)| done).unwrap_or(false);
+        let task = {
+            let mut tasks = self.tasks.lock();
+            let Some(task) = tasks.get_mut(id) else { return };
+            task.current = current;
+            task.total = total;
+            task.message = message.into();
+            task.speed = speed;
+            if let Some((name, path, file_current, file_total, done)) = file {
+                let key = if path.is_empty() { name } else { path };
+                if let Some(existing) = task.files.iter_mut().find(|entry| entry.path == key) {
+                    existing.name = name.to_owned();
+                    existing.current = file_current;
+                    existing.total = file_total.max(file_current);
+                    existing.done = done;
+                } else {
+                    task.files.push(TaskFileInfo {
+                        name: name.to_owned(),
+                        path: key.to_owned(),
+                        current: file_current,
+                        total: file_total.max(file_current),
+                        done,
+                    });
+                }
+            }
+            let mut times = self.task_emit_times.lock();
+            let now = Instant::now();
+            let emit = force
+                || times
+                    .get(id)
+                    .map(|last| now.duration_since(*last) >= Duration::from_millis(120))
+                    .unwrap_or(true);
+            if emit {
+                times.insert(id.to_owned(), now);
+                Some(task.clone())
+            } else {
+                None
+            }
+        };
+        if let Some(task) = task {
+            self.emit_task(&task, false);
+        }
+    }
+
     pub fn task_finish(&self, id: &str, error: Option<String>) {
         self.task_notifies.lock().remove(id);
         self.cancelled_tasks.lock().remove(id);
+        self.task_emit_times.lock().remove(id);
         let task = {
             let mut tasks = self.tasks.lock();
             let Some(task) = tasks.get_mut(id) else { return };

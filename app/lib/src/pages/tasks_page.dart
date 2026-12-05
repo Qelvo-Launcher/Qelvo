@@ -25,39 +25,40 @@ class TasksPage extends StatelessWidget {
               Padding(
                 padding: const EdgeInsets.only(bottom: 12),
                 child: Row(
-                children: [
-                  Text(
-                    '${tasks.length} tasks',
-                    style: FluentTheme.of(context).typography.caption?.copyWith(
-                      color: FluentTheme.of(
-                        context,
-                      ).resources.textFillColorSecondary,
+                  children: [
+                    Text(
+                      '${tasks.length} tasks',
+                      style: FluentTheme.of(context).typography.caption
+                          ?.copyWith(
+                            color: FluentTheme.of(context)
+                                .resources
+                                .textFillColorSecondary,
+                          ),
                     ),
-                  ),
-                  const Spacer(),
-                  if (running > 0)
-                    Button(
-                      onPressed: () {
-                        for (final task in tasks.where(
-                          (task) => task.status == 'running',
-                        )) {
-                          controller.cancelTask(task.id);
-                        }
-                      },
-                      child: const Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Icon(Symbols.stop_circle, size: 15),
-                          SizedBox(width: 6),
-                          Text('CancelAll'),
-                        ],
+                    const Spacer(),
+                    if (running > 0)
+                      Button(
+                        onPressed: () {
+                          for (final task in tasks.where(
+                            (task) => task.status == 'running',
+                          )) {
+                            controller.cancelTask(task.id);
+                          }
+                        },
+                        child: const Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Icon(Symbols.stop_circle, size: 15),
+                            SizedBox(width: 6),
+                            Text('CancelAll'),
+                          ],
+                        ),
                       ),
+                    IconButton(
+                      onPressed: controller.refresh,
+                      icon: const Icon(Symbols.refresh, size: 16),
                     ),
-                  IconButton(
-                    onPressed: controller.refresh,
-                    icon: const Icon(Symbols.refresh, size: 16),
-                  ),
-                ],
+                  ],
                 ),
               ),
               Expanded(
@@ -75,6 +76,8 @@ class TasksPage extends StatelessWidget {
                           return _TaskCard(
                             task: task,
                             onCancel: () => controller.cancelTask(task.id),
+                            onOpen: () =>
+                                _showTaskDetails(context, controller, task.id),
                           );
                         },
                       ),
@@ -87,11 +90,264 @@ class TasksPage extends StatelessWidget {
   }
 }
 
-class _TaskCard extends StatelessWidget {
-  const _TaskCard({required this.task, required this.onCancel});
+Future<void> _showTaskDetails(
+  BuildContext context,
+  AppController controller,
+  String taskId,
+) {
+  return showDialog<void>(
+    context: context,
+    builder: (context) => AnimatedBuilder(
+      animation: controller,
+      builder: (context, _) {
+        final task = controller.tasks
+            .where((candidate) => candidate.id == taskId)
+            .firstOrNull;
+        if (task == null) {
+          return ContentDialog(
+            title: const Text('Task'),
+            content: const Text('This task is no longer available.'),
+            actions: [
+              Button(
+                onPressed: () => Navigator.of(context).pop(),
+                child: const Text('Close'),
+              ),
+            ],
+          );
+        }
+        return _TaskDetailDialog(
+          task: task,
+          onCancel: () => controller.cancelTask(task.id),
+        );
+      },
+    ),
+  );
+}
+
+class _TaskDetailDialog extends StatelessWidget {
+  const _TaskDetailDialog({required this.task, required this.onCancel});
 
   final TaskVm task;
   final VoidCallback onCancel;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = FluentTheme.of(context);
+    final running = task.status == 'running';
+    final progress = task.progress;
+    return ContentDialog(
+      title: Row(
+        children: [
+          Icon(
+            running ? Symbols.downloading : Symbols.task_alt,
+            size: 20,
+            color: running
+                ? theme.accentColor.normal
+                : theme.resources.textFillColorSecondary,
+          ),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text(
+              task.title,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+            ),
+          ),
+        ],
+      ),
+      content: SizedBox(
+        width: 700,
+        height: 520,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Text(
+                  running
+                      ? (task.message.isEmpty ? 'Working…' : task.message)
+                      : _taskStatus(task),
+                  style: theme.typography.bodyStrong,
+                ),
+                const Spacer(),
+                if (running && task.speed > 0) ...[
+                  const Icon(Symbols.speed, size: 16),
+                  const SizedBox(width: 5),
+                  Text(
+                    formatSpeed(task.speed),
+                    style: theme.typography.bodyStrong?.copyWith(
+                      color: theme.accentColor.normal,
+                    ),
+                  ),
+                ],
+              ],
+            ),
+            const SizedBox(height: 10),
+            SizedBox(
+              width: double.infinity,
+              child: ProgressBar(
+                value: progress == null ? null : progress * 100,
+                strokeWidth: 4,
+              ),
+            ),
+            const SizedBox(height: 8),
+            Row(
+              children: [
+                Text(
+                  task.total > 0
+                      ? '${formatBytes(task.current)} / ${formatBytes(task.total)}'
+                      : formatBytes(task.current),
+                  style: theme.typography.caption?.copyWith(
+                    color: theme.resources.textFillColorSecondary,
+                  ),
+                ),
+                if (task.total > 0) ...[
+                  const SizedBox(width: 8),
+                  Text(
+                    '${(progress! * 100).toStringAsFixed(1)}%',
+                    style: theme.typography.caption?.copyWith(
+                      color: theme.resources.textFillColorSecondary,
+                    ),
+                  ),
+                ],
+                const Spacer(),
+                Text(
+                  '${task.filesDone} / ${task.files.length} files',
+                  style: theme.typography.caption?.copyWith(
+                    color: theme.resources.textFillColorSecondary,
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 16),
+            Text('Files', style: theme.typography.bodyStrong),
+            const SizedBox(height: 6),
+            Expanded(
+              child: task.files.isEmpty
+                  ? Center(
+                      child: Text(
+                        running
+                            ? 'Preparing the file list…'
+                            : 'No file details were recorded.',
+                        style: theme.typography.caption?.copyWith(
+                          color: theme.resources.textFillColorSecondary,
+                        ),
+                      ),
+                    )
+                  : ListView.separated(
+                      itemCount: task.files.length,
+                      separatorBuilder: (_, __) => const SizedBox(height: 7),
+                      itemBuilder: (context, index) =>
+                          _TaskFileRow(file: task.files[index]),
+                    ),
+            ),
+            if (!running && task.error != null) ...[
+              const SizedBox(height: 10),
+              ErrorBanner(message: task.error!),
+            ],
+          ],
+        ),
+      ),
+      actions: [
+        Button(
+          onPressed: () => Navigator.of(context).pop(),
+          child: const Text('Close'),
+        ),
+        if (running)
+          FilledButton(
+            onPressed: onCancel,
+            child: const Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(Symbols.stop_circle, size: 15),
+                SizedBox(width: 6),
+                Text('Cancel task'),
+              ],
+            ),
+          ),
+      ],
+    );
+  }
+
+  String _taskStatus(TaskVm task) {
+    return switch (task.status) {
+      'done' => 'Completed',
+      'failed' => 'Failed',
+      'cancelled' => 'Cancelled',
+      _ => task.message.isEmpty ? 'Working…' : task.message,
+    };
+  }
+}
+
+class _TaskFileRow extends StatelessWidget {
+  const _TaskFileRow({required this.file});
+
+  final TaskFileVm file;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = FluentTheme.of(context);
+    final progress = file.progress;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          children: [
+            Icon(
+              file.done ? Symbols.check_circle : Symbols.download,
+              size: 14,
+              color: file.done ? Colors.green.normal : theme.accentColor.normal,
+            ),
+            const SizedBox(width: 7),
+            Expanded(
+              child: Text(
+                file.name,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: theme.typography.caption,
+              ),
+            ),
+            const SizedBox(width: 10),
+            Text(
+              file.total > 0
+                  ? '${formatBytes(file.current)} / ${formatBytes(file.total)}'
+                  : file.done
+                  ? formatBytes(file.total)
+                  : '—',
+              style: theme.typography.caption?.copyWith(
+                fontSize: 10.5,
+                color: theme.resources.textFillColorSecondary,
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 4),
+        SizedBox(
+          width: double.infinity,
+          child: ProgressBar(
+            value: file.done
+                ? 100
+                : progress == null
+                ? null
+                : progress * 100,
+            strokeWidth: 2,
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class _TaskCard extends StatelessWidget {
+  const _TaskCard({
+    required this.task,
+    required this.onCancel,
+    required this.onOpen,
+  });
+
+  final TaskVm task;
+  final VoidCallback onCancel;
+  final VoidCallback onOpen;
 
   @override
   Widget build(BuildContext context) {
@@ -114,97 +370,118 @@ class _TaskCard extends StatelessWidget {
       'export' => Symbols.ios_share,
       _ => Symbols.sync,
     };
-    return Card(
-      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
+    return MouseRegion(
+      cursor: SystemMouseCursors.click,
+      child: GestureDetector(
+        onTap: onOpen,
+        child: Card(
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Icon(icon, size: 18, color: tint),
-              const SizedBox(width: 10),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
+              Row(
+                children: [
+                  Icon(icon, size: 18, color: tint),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          task.title,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: theme.typography.body?.copyWith(
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                        const SizedBox(height: 2),
+                        Text(
+                          failed
+                              ? (task.error ?? 'Task failed')
+                              : cancelled
+                              ? 'Cancelled'
+                              : running
+                              ? (task.message.isEmpty
+                                    ? 'Working…'
+                                    : task.message)
+                              : 'Completed',
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: theme.typography.caption?.copyWith(
+                            color: failed
+                                ? Colors.red.normal
+                                : theme.resources.textFillColorSecondary,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  if (running)
+                    IconButton(
+                      onPressed: onCancel,
+                      icon: Icon(Symbols.stop_circle, size: 16, color: tint),
+                    )
+                  else
+                    Icon(
+                      cancelled
+                          ? Symbols.cancel
+                          : failed
+                          ? Symbols.error
+                          : Symbols.check_circle,
+                      size: 17,
+                      color: tint,
+                    ),
+                ],
+              ),
+              if (running) ...[
+                const SizedBox(height: 10),
+                SizedBox(
+                  width: double.infinity,
+                  child: ProgressBar(
+                    value: task.progress == null ? null : task.progress! * 100,
+                    strokeWidth: 3,
+                  ),
+                ),
+                const SizedBox(height: 6),
+                Row(
                   children: [
                     Text(
-                      task.title,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: theme.typography.body?.copyWith(
-                        fontWeight: FontWeight.w600,
+                      task.total > 0
+                          ? '${formatBytes(task.current)} / ${formatBytes(task.total)}'
+                          : formatBytes(task.current),
+                      style: theme.typography.caption?.copyWith(
+                        fontSize: 10.5,
+                        color: theme.resources.textFillColorSecondary,
                       ),
                     ),
-                    const SizedBox(height: 2),
+                    if (task.speed > 0) ...[
+                      const SizedBox(width: 9),
+                      const Icon(Symbols.speed, size: 12),
+                      const SizedBox(width: 2),
+                      Text(
+                        formatSpeed(task.speed),
+                        style: theme.typography.caption?.copyWith(
+                          fontSize: 10.5,
+                          fontWeight: FontWeight.w600,
+                          color: theme.accentColor.normal,
+                        ),
+                      ),
+                    ],
+                    const Spacer(),
                     Text(
-                      failed
-                          ? (task.error ?? 'Task failed')
-                          : cancelled
-                          ? 'Cancelled'
-                          : running
-                          ? (task.message.isEmpty ? 'Working…' : task.message)
-                          : 'Completed',
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
+                      formatRelativeTime(task.startedAt),
                       style: theme.typography.caption?.copyWith(
-                        color: failed
-                            ? Colors.red.normal
-                            : theme.resources.textFillColorSecondary,
+                        fontSize: 10.5,
+                        color: theme.resources.textFillColorTertiary,
                       ),
                     ),
                   ],
                 ),
-              ),
-              if (running)
-                IconButton(
-                  onPressed: onCancel,
-                  icon: Icon(Symbols.stop_circle, size: 16, color: tint),
-                )
-              else
-                Icon(
-                  cancelled
-                      ? Symbols.cancel
-                      : failed
-                      ? Symbols.error
-                      : Symbols.check_circle,
-                  size: 17,
-                  color: tint,
-                ),
+              ],
             ],
           ),
-          if (running) ...[
-            const SizedBox(height: 10),
-            SizedBox(
-              width: double.infinity,
-              child: ProgressBar(
-                value: task.progress == null ? null : task.progress! * 100,
-                strokeWidth: 3,
-              ),
-            ),
-            const SizedBox(height: 6),
-            Row(
-              children: [
-                Text(
-                  task.total > 0
-                      ? '${formatBytes(task.current)} / ${formatBytes(task.total)}'
-                      : formatBytes(task.current),
-                  style: theme.typography.caption?.copyWith(
-                    fontSize: 10.5,
-                    color: theme.resources.textFillColorSecondary,
-                  ),
-                ),
-                const Spacer(),
-                Text(
-                  formatRelativeTime(task.startedAt),
-                  style: theme.typography.caption?.copyWith(
-                    fontSize: 10.5,
-                    color: theme.resources.textFillColorTertiary,
-                  ),
-                ),
-              ],
-            ),
-          ],
-        ],
+        ),
       ),
     );
   }

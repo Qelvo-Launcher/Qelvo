@@ -3,7 +3,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use anyhow::{Context, Result, bail};
-use crust_core::foundation::events::Event;
+use crust_core::foundation::events::{Event, PlannedFile};
 use crust_core::foundation::options::{LaunchOptions, LoaderKind, LoaderOptions};
 use crust_core::launcher::{Launch, Prepared};
 use crust_core::network::HttpClient;
@@ -14,7 +14,7 @@ use crust_core::providers::neoforge::NeoForgeMeta;
 
 use crate::api::types::{InstanceSummary, LoaderBuildInfo, VersionInfo};
 use crate::core::model::InstanceRecord;
-use crate::core::{Core, now_millis};
+use crate::core::{Core, SpeedMeter, now_millis};
 
 pub fn list_versions(core: &Core, include_snapshots: bool, include_old: bool) -> Result<Vec<VersionInfo>> {
     let meta = LauncherMeta::new(HttpClient::new()?);
@@ -307,21 +307,51 @@ pub fn install_instance(
     let id = record.id.clone();
     let task = task_id.to_owned();
     let core_ref = Arc::clone(&core);
-    let last_file = Arc::new(parking_lot::Mutex::new(String::new()));
-    let last_file_for_event = Arc::clone(&last_file);
+    let meter = Arc::new(parking_lot::Mutex::new(SpeedMeter::new()));
+    let meter_for_event = Arc::clone(&meter);
+    let last_logged = Arc::new(parking_lot::Mutex::new(String::new()));
+    let last_logged_for_event = Arc::clone(&last_logged);
     let events = Arc::new(move |event: Event| match event {
+        Event::Plan(files) => {
+            core_ref.task_plan(
+                &task,
+                files
+                    .into_iter()
+                    .map(|PlannedFile { path, name, size }| (path, name, size))
+                    .collect(),
+            );
+        }
         Event::Progress {
             downloaded,
             total,
             element,
+            file_path,
+            file,
+            file_downloaded,
+            file_total,
+            file_done,
         } => {
-            *last_file_for_event.lock() = element.clone();
-            core_ref.log(&id, "info", format!("Downloading {element}"));
-            core_ref.task_update(
+            let speed = meter_for_event.lock().sample(downloaded);
+            {
+                let mut logged = last_logged_for_event.lock();
+                if *logged != file {
+                    *logged = file.clone();
+                    core_ref.log(&id, "info", format!("Downloading {file}"));
+                }
+            }
+            core_ref.task_download(
                 &task,
                 downloaded as i64,
                 total.max(downloaded) as i64,
-                element,
+                format!("Downloading {element}"),
+                speed,
+                Some((
+                    &file,
+                    &file_path,
+                    file_downloaded as i64,
+                    file_total as i64,
+                    file_done,
+                )),
             );
         }
         Event::Check {
@@ -331,21 +361,16 @@ pub fn install_instance(
         }
         Event::Extract(element) => {
             core_ref.log(&id, "info", format!("Extracting {element}"));
+            core_ref.task_message(&task, format!("Extracting {element}"));
         }
         Event::Patch(element) => {
             core_ref.log(&id, "info", format!("Applying patch {element}"));
+            core_ref.task_message(&task, format!("Applying patch {element}"));
         }
-        Event::Speed(speed) => {
-            let file = last_file_for_event.lock().clone();
-            core_ref.task_message(
-                &task,
-                format!("{file} · {:.1} MB/s", speed / 1_048_576.0),
-            );
-        }
+        Event::Speed(_) | Event::Estimated(_) => {}
         Event::Error(error) => {
             core_ref.log(&id, "error", error);
         }
-        Event::Estimated(_) => {}
     });
     prepare(&core, task_id, record, events, verify)?;
     Ok(())
@@ -415,20 +440,45 @@ pub fn install_java(core: &Arc<Core>, major: u32, package_type: &str) -> Result<
     };
     let task_for_task = task_id.clone();
     let core_ref = Arc::clone(core);
-    let events: crust_core::foundation::events::EventHandler = Arc::new(move |event| {
-        if let Event::Progress {
+    let meter = Arc::new(parking_lot::Mutex::new(SpeedMeter::new()));
+    let meter_for_event = Arc::clone(&meter);
+    let events: crust_core::foundation::events::EventHandler = Arc::new(move |event| match event {
+        Event::Plan(files) => {
+            core_ref.task_plan(
+                &task_for_task,
+                files
+                    .into_iter()
+                    .map(|PlannedFile { path, name, size }| (path, name, size))
+                    .collect(),
+            );
+        }
+        Event::Progress {
             downloaded,
             total,
             element,
-        } = event
-        {
-            core_ref.task_update(
+            file_path,
+            file,
+            file_downloaded,
+            file_total,
+            file_done,
+        } => {
+            let speed = meter_for_event.lock().sample(downloaded);
+            core_ref.task_download(
                 &task_for_task,
                 downloaded as i64,
                 total.max(downloaded) as i64,
-                element,
+                format!("Downloading {element}"),
+                speed,
+                Some((
+                    &file,
+                    &file_path,
+                    file_downloaded as i64,
+                    file_total as i64,
+                    file_done,
+                )),
             );
         }
+        _ => {}
     });
     let result: Result<std::path::PathBuf> = core.runtime.block_on(async {
         tokio::select! {

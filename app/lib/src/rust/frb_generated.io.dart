@@ -87,6 +87,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   DeviceCodeInfo dco_decode_device_code_info(dynamic raw);
 
   @protected
+  double dco_decode_f_64(dynamic raw);
+
+  @protected
   PlatformInt64 dco_decode_i_64(dynamic raw);
 
   @protected
@@ -144,6 +147,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   List<ScreenshotItem> dco_decode_list_screenshot_item(dynamic raw);
 
   @protected
+  List<TaskFileInfo> dco_decode_list_task_file_info(dynamic raw);
+
+  @protected
   List<TaskInfo> dco_decode_list_task_info(dynamic raw);
 
   @protected
@@ -187,6 +193,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   Settings dco_decode_settings(dynamic raw);
+
+  @protected
+  TaskFileInfo dco_decode_task_file_info(dynamic raw);
 
   @protected
   TaskInfo dco_decode_task_info(dynamic raw);
@@ -286,6 +295,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   DeviceCodeInfo sse_decode_device_code_info(SseDeserializer deserializer);
 
   @protected
+  double sse_decode_f_64(SseDeserializer deserializer);
+
+  @protected
   PlatformInt64 sse_decode_i_64(SseDeserializer deserializer);
 
   @protected
@@ -355,6 +367,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  List<TaskFileInfo> sse_decode_list_task_file_info(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   List<TaskInfo> sse_decode_list_task_info(SseDeserializer deserializer);
 
   @protected
@@ -398,6 +415,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   Settings sse_decode_settings(SseDeserializer deserializer);
+
+  @protected
+  TaskFileInfo sse_decode_task_file_info(SseDeserializer deserializer);
 
   @protected
   TaskInfo sse_decode_task_info(SseDeserializer deserializer);
@@ -528,6 +548,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_f_64(double self, SseSerializer serializer);
+
+  @protected
   void sse_encode_i_64(PlatformInt64 self, SseSerializer serializer);
 
   @protected
@@ -618,6 +641,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_list_task_file_info(
+    List<TaskFileInfo> self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_list_task_info(List<TaskInfo> self, SseSerializer serializer);
 
   @protected
@@ -679,6 +708,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_encode_settings(Settings self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_task_file_info(TaskFileInfo self, SseSerializer serializer);
 
   @protected
   void sse_encode_task_info(TaskInfo self, SseSerializer serializer);

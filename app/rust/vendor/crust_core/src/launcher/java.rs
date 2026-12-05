@@ -7,7 +7,7 @@ use flate2::read::GzDecoder;
 use zip::ZipArchive;
 
 use super::Error;
-use crate::foundation::events::{Event, EventHandler};
+use crate::foundation::events::{Event, EventHandler, PlannedFile};
 use crate::foundation::os::{Arch, Platform};
 use crate::network::{DownloadItem, Downloader, HttpClient};
 use crate::providers::azul::{self, AzulMeta, Package, PackageQuery};
@@ -64,21 +64,36 @@ pub async fn install_azul(
     if !archive_path.exists() {
         let events = events.clone();
         let label = package.name.clone();
+        let item = DownloadItem {
+            url: package.download_url.clone(),
+            path: archive_path.clone(),
+            sha1: None,
+            size: None,
+            executable: false,
+            label: label.clone(),
+        };
+        events(Event::Plan(vec![PlannedFile {
+            path: item.path.display().to_string(),
+            name: item
+                .path
+                .file_name()
+                .map(|name| name.to_string_lossy().to_string())
+                .unwrap_or_else(|| label.clone()),
+            size: 0,
+        }]));
         Downloader::new(install.http.clone(), install.concurrency)
             .download_all(
-                vec![DownloadItem {
-                    url: package.download_url.clone(),
-                    path: archive_path.clone(),
-                    sha1: None,
-                    size: None,
-                    executable: false,
-                    label: label.clone(),
-                }],
+                vec![item],
                 Arc::new(move |progress| {
                     events(Event::Progress {
                         downloaded: progress.downloaded,
                         total: progress.total,
                         element: label.clone(),
+                        file_path: progress.path.clone(),
+                        file: progress.file.clone(),
+                        file_downloaded: progress.file_downloaded,
+                        file_total: progress.file_total,
+                        file_done: progress.file_done,
                     });
                 }),
             )

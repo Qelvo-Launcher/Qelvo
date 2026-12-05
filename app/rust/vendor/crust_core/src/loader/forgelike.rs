@@ -1,6 +1,6 @@
 use std::path::{Path, PathBuf};
 
-use crate::foundation::events::{Event, EventHandler};
+use crate::foundation::events::{Event, EventHandler, PlannedFile};
 use crate::foundation::hash;
 use crate::foundation::maven::library_path;
 use crate::foundation::options::LoaderKind;
@@ -257,21 +257,32 @@ async fn download_single(
 ) -> Result<(), Error> {
     let events = events.clone();
     let label = file_name.to_owned();
+    let item = DownloadItem {
+        url: url.to_owned(),
+        path: path.to_path_buf(),
+        sha1: None,
+        size: None,
+        executable: false,
+        label: label.clone(),
+    };
+    events(Event::Plan(vec![PlannedFile {
+        path: item.path.display().to_string(),
+        name: label.clone(),
+        size: 0,
+    }]));
     Downloader::new(http.clone(), config.concurrency)
         .download_all(
-            vec![DownloadItem {
-                url: url.to_owned(),
-                path: path.to_path_buf(),
-                sha1: None,
-                size: None,
-                executable: false,
-                label: label.clone(),
-            }],
+            vec![item],
             std::sync::Arc::new(move |progress| {
                 events(Event::Progress {
                     downloaded: progress.downloaded,
                     total: progress.total,
                     element: label.clone(),
+                    file_path: progress.path.clone(),
+                    file: progress.file.clone(),
+                    file_downloaded: progress.file_downloaded,
+                    file_total: progress.file_total,
+                    file_done: progress.file_done,
                 });
             }),
         )
@@ -496,6 +507,23 @@ async fn download_libraries(
     }
 
     if !queue.is_empty() {
+        emit(
+            events,
+            Event::Plan(
+                queue
+                    .iter()
+                    .map(|item| PlannedFile {
+                        path: item.path.display().to_string(),
+                        name: item
+                            .path
+                            .file_name()
+                            .map(|name| name.to_string_lossy().to_string())
+                            .unwrap_or_else(|| item.label.clone()),
+                        size: item.size.unwrap_or(0),
+                    })
+                    .collect(),
+            ),
+        );
         let events_for_progress = events.clone();
         let failures = Downloader::new(http.clone(), config.concurrency)
             .download_all_lenient(
@@ -505,6 +533,11 @@ async fn download_libraries(
                         downloaded: progress.downloaded,
                         total: total_size.max(progress.total),
                         element: "libraries".to_owned(),
+                        file_path: progress.path.clone(),
+                        file: progress.file.clone(),
+                        file_downloaded: progress.file_downloaded,
+                        file_total: progress.file_total,
+                        file_done: progress.file_done,
                     });
                 }),
             )

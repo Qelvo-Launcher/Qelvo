@@ -3,11 +3,11 @@ use std::process::{Command, Stdio};
 use std::sync::Arc;
 
 use anyhow::{Context, Result, bail};
-use crust_core::foundation::events::Event;
+use crust_core::foundation::events::{Event, PlannedFile};
 use crust_core::launcher::Launch;
 
 use crate::core::install::{account_for_launch, launch_options};
-use crate::core::{Core, RunningHandle, now_millis};
+use crate::core::{Core, RunningHandle, SpeedMeter, now_millis};
 
 pub fn launch(core: Arc<Core>, instance_id: &str) -> Result<String> {
     let root = core.game_root();
@@ -40,22 +40,52 @@ fn prepare_and_spawn(core: Arc<Core>, instance_id: &str, task_id: &str) -> Resul
     let log_id = instance_id.to_owned();
     let task_id_owned = task_id.to_owned();
     let core_ref = Arc::clone(&core);
-    let last_file = Arc::new(parking_lot::Mutex::new(String::new()));
-    let last_file_for_event = Arc::clone(&last_file);
+    let meter = Arc::new(parking_lot::Mutex::new(SpeedMeter::new()));
+    let meter_for_event = Arc::clone(&meter);
+    let last_logged = Arc::new(parking_lot::Mutex::new(String::new()));
+    let last_logged_for_event = Arc::clone(&last_logged);
     let events: crust_core::foundation::events::EventHandler = Arc::new(move |event: Event| {
         match event {
+            Event::Plan(files) => {
+                core_ref.task_plan(
+                    &task_id_owned,
+                    files
+                        .into_iter()
+                        .map(|PlannedFile { path, name, size }| (path, name, size))
+                        .collect(),
+                );
+            }
             Event::Progress {
                 downloaded,
                 total,
                 element,
+                file_path,
+                file,
+                file_downloaded,
+                file_total,
+                file_done,
             } => {
-                *last_file_for_event.lock() = element.clone();
-                core_ref.log(&log_id, "info", format!("Preparing {element}"));
-                core_ref.task_update(
+                let speed = meter_for_event.lock().sample(downloaded);
+                {
+                    let mut logged = last_logged_for_event.lock();
+                    if *logged != file {
+                        *logged = file.clone();
+                        core_ref.log(&log_id, "info", format!("Preparing {file}"));
+                    }
+                }
+                core_ref.task_download(
                     &task_id_owned,
                     downloaded as i64,
                     total.max(downloaded) as i64,
-                    element,
+                    format!("Downloading {element}"),
+                    speed,
+                    Some((
+                        &file,
+                        &file_path,
+                        file_downloaded as i64,
+                        file_total as i64,
+                        file_done,
+                    )),
                 );
             }
             Event::Check {
@@ -65,21 +95,16 @@ fn prepare_and_spawn(core: Arc<Core>, instance_id: &str, task_id: &str) -> Resul
             }
             Event::Extract(element) => {
                 core_ref.log(&log_id, "info", format!("Extracting {element}"));
+                core_ref.task_message(&task_id_owned, format!("Extracting {element}"));
             }
             Event::Patch(element) => {
                 core_ref.log(&log_id, "info", format!("Patching {element}"));
+                core_ref.task_message(&task_id_owned, format!("Patching {element}"));
             }
             Event::Error(error) => {
                 core_ref.log(&log_id, "error", error);
             }
-            Event::Speed(speed) => {
-                let file = last_file_for_event.lock().clone();
-                core_ref.task_message(
-                    &task_id_owned,
-                    format!("{file} · {:.1} MB/s", speed / 1_048_576.0),
-                );
-            }
-            Event::Estimated(_) => {}
+            Event::Speed(_) | Event::Estimated(_) => {}
         }
     });
     let launch = Launch::new(options, account)

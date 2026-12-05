@@ -13,7 +13,7 @@ Qelvo is a cross-platform Minecraft: Java Edition launcher for **Windows 10+, ma
 - **Resource packs, shaders, worlds** — import, inspect, delete; world backup and world zip import.
 - **Screenshots** — browse, open, and delete captures from each instance.
 - **Java** — detect installed runtimes, validate them, install Azul JRE/JDKs, and choose per-instance or global Java.
-- **Tasks & logs** — live download/install progress with cancellation, per-instance log capture, ANSI stripping, log level highlighting, and one-click log upload to mclo.gs.
+- **Tasks & logs** — live download/install progress with current-file speed, a per-task detail dialog with an independent progress bar for every file, cancellation, per-instance log capture, ANSI stripping, log level highlighting, and one-click log upload to mclo.gs.
 - **Server tools** — server status ping with MOTD, player count, version, and latency.
 - **Launcher-focused desktop UI** — Fluent Design (Windows 11) controls, a custom-drawn window frame, compact sidebar, acrylic home launch panel over a flowing gradient background, and page-based instance management; no dashboard counters, so the focus stays on playing.
 - **Theming** — light/dark/system modes and accent color presets applied through Fluent Design theming.

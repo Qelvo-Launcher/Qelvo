@@ -397,6 +397,7 @@ pub async fn download_to_file(
         .file_name()
         .map(|value| value.to_string_lossy().to_string())
         .unwrap_or_else(|| "download".to_owned());
+    let file_path = target.display().to_string();
     let started = std::time::Instant::now();
     let mut file = tokio::fs::File::create(&temp).await?;
     let mut hasher = Sha1::new();
@@ -412,18 +413,39 @@ pub async fn download_to_file(
         downloaded = downloaded.saturating_add(chunk.len() as u64);
         hasher.update(&chunk);
         file.write_all(&chunk).await?;
-        let speed = downloaded as f64
-            / started.elapsed().as_secs_f64().max(0.001)
-            / 1_048_576.0;
-        core.task_update(
+        let speed =
+            downloaded as f64 / started.elapsed().as_secs_f64().max(0.001);
+        core.task_download(
             task_id,
             downloaded as i64,
             total.max(downloaded) as i64,
-            format!("{display_name} · {speed:.1} MB/s"),
+            format!("Downloading {display_name}"),
+            speed,
+            Some((
+                &display_name,
+                &file_path,
+                downloaded as i64,
+                total.max(downloaded) as i64,
+                false,
+            )),
         );
     }
     file.flush().await?;
     drop(file);
+    core.task_download(
+        task_id,
+        downloaded as i64,
+        total.max(downloaded) as i64,
+        format!("Downloading {display_name}"),
+        0.0,
+        Some((
+            &display_name,
+            &file_path,
+            downloaded as i64,
+            total.max(downloaded) as i64,
+            true,
+        )),
+    );
     let actual = hex::encode(hasher.finalize());
     if !sha1.is_empty() && !actual.eq_ignore_ascii_case(sha1) {
         let _ = tokio::fs::remove_file(&temp).await;

@@ -1,6 +1,6 @@
 use std::path::Path;
 
-use crate::foundation::events::{Event, EventHandler};
+use crate::foundation::events::{Event, EventHandler, PlannedFile};
 use crate::foundation::maven::library_path;
 use crate::foundation::options::LoaderKind;
 use crate::network::{DownloadItem, Downloader, HttpClient};
@@ -127,6 +127,23 @@ async fn download_libraries(
     }
 
     if !queue.is_empty() {
+        emit(
+            events,
+            Event::Plan(
+                queue
+                    .iter()
+                    .map(|item| PlannedFile {
+                        path: item.path.display().to_string(),
+                        name: item
+                            .path
+                            .file_name()
+                            .map(|name| name.to_string_lossy().to_string())
+                            .unwrap_or_else(|| item.label.clone()),
+                        size: item.size.unwrap_or(0),
+                    })
+                    .collect(),
+            ),
+        );
         let events_for_progress = events.clone();
         let failures = Downloader::new(http.clone(), config.concurrency)
             .download_all_lenient(
@@ -136,6 +153,11 @@ async fn download_libraries(
                         downloaded: progress.downloaded,
                         total: total_size.max(progress.total),
                         element: "libraries".to_owned(),
+                        file_path: progress.path.clone(),
+                        file: progress.file.clone(),
+                        file_downloaded: progress.file_downloaded,
+                        file_total: progress.file_total,
+                        file_done: progress.file_done,
                     });
                 }),
             )

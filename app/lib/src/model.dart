@@ -139,6 +139,26 @@ class SettingsVm {
 }
 
 @immutable
+class TaskFileVm {
+  const TaskFileVm({
+    required this.name,
+    required this.path,
+    required this.current,
+    required this.total,
+    required this.done,
+  });
+
+  final String name;
+  final String path;
+  final int current;
+  final int total;
+  final bool done;
+
+  double? get progress =>
+      total > 0 ? (current / total).clamp(0.0, 1.0) : (done ? 1.0 : null);
+}
+
+@immutable
 class TaskVm {
   const TaskVm({
     required this.id,
@@ -149,6 +169,8 @@ class TaskVm {
     required this.total,
     required this.message,
     required this.startedAt,
+    required this.speed,
+    required this.files,
     this.error,
     this.finishedAt,
   });
@@ -160,12 +182,15 @@ class TaskVm {
   final int current;
   final int total;
   final String message;
+  final double speed;
+  final List<TaskFileVm> files;
   final String? error;
   final int startedAt;
   final int? finishedAt;
 
   bool get done => status != 'running';
   double? get progress => total > 0 ? (current / total).clamp(0.0, 1.0) : null;
+  int get filesDone => files.where((file) => file.done).length;
 }
 
 @immutable
@@ -403,6 +428,11 @@ String formatBytes(int bytes) {
   return '${value.toStringAsFixed(value >= 100 || unit == 0 ? 0 : 1)} ${units[unit]}';
 }
 
+String formatSpeed(double bytesPerSecond) {
+  if (bytesPerSecond <= 0) return '0 B/s';
+  return '${formatBytes(bytesPerSecond.round())}/s';
+}
+
 String formatRelativeTime(int millis) {
   if (millis <= 0) return 'Never';
   final date = DateTime.fromMillisecondsSinceEpoch(millis);
@@ -413,7 +443,6 @@ String formatRelativeTime(int millis) {
   if (diff.inDays < 30) return '${diff.inDays} d ago';
   return '${date.year}-${date.month.toString().padLeft(2, '0')}-${date.day.toString().padLeft(2, '0')}';
 }
-
 
 /// Returns a URL for the player's head. Online accounts use their UUID so the
 /// head stays correct after a name change; offline accounts fall back to the

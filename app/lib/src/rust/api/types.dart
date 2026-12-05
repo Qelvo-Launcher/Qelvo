@@ -8,7 +8,7 @@ import '../frb_generated.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
 // These functions are ignored because they are not marked as `pub`: `default_download_mirror`
-// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`
+// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`
 
 class AccountSummary {
   final String id;
@@ -986,6 +986,47 @@ class Settings {
           maxConcurrentTasks == other.maxConcurrentTasks;
 }
 
+class TaskFileInfo {
+  /// Display name, usually the file name.
+  final String name;
+
+  /// Absolute path, also used as the identity when merging updates.
+  final String path;
+  final PlatformInt64 current;
+  final PlatformInt64 total;
+  final bool done;
+
+  const TaskFileInfo({
+    required this.name,
+    required this.path,
+    required this.current,
+    required this.total,
+    required this.done,
+  });
+
+  static Future<TaskFileInfo> default_() =>
+      RustLib.instance.api.crateApiTypesTaskFileInfoDefault();
+
+  @override
+  int get hashCode =>
+      name.hashCode ^
+      path.hashCode ^
+      current.hashCode ^
+      total.hashCode ^
+      done.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is TaskFileInfo &&
+          runtimeType == other.runtimeType &&
+          name == other.name &&
+          path == other.path &&
+          current == other.current &&
+          total == other.total &&
+          done == other.done;
+}
+
 class TaskInfo {
   final String id;
   final String kind;
@@ -998,6 +1039,12 @@ class TaskInfo {
   final PlatformInt64 startedAt;
   final PlatformInt64? finishedAt;
 
+  /// Current download speed in bytes per second.
+  final double speed;
+
+  /// Files announced by the active download stage with per-file progress.
+  final List<TaskFileInfo> files;
+
   const TaskInfo({
     required this.id,
     required this.kind,
@@ -1009,6 +1056,8 @@ class TaskInfo {
     this.error,
     required this.startedAt,
     this.finishedAt,
+    required this.speed,
+    required this.files,
   });
 
   static Future<TaskInfo> default_() =>
@@ -1025,7 +1074,9 @@ class TaskInfo {
       message.hashCode ^
       error.hashCode ^
       startedAt.hashCode ^
-      finishedAt.hashCode;
+      finishedAt.hashCode ^
+      speed.hashCode ^
+      files.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -1041,7 +1092,9 @@ class TaskInfo {
           message == other.message &&
           error == other.error &&
           startedAt == other.startedAt &&
-          finishedAt == other.finishedAt;
+          finishedAt == other.finishedAt &&
+          speed == other.speed &&
+          files == other.files;
 }
 
 class UpdateInstanceRequest {

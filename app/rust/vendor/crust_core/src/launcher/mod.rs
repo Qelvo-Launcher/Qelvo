@@ -11,9 +11,9 @@ use tokio::process::{Child, Command};
 
 use crate::authenticator::Account;
 use crate::checker::{self, CheckOptions};
-use crate::foundation::events::{Event, EventHandler, noop};
+use crate::foundation::events::{Event, EventHandler, PlannedFile, noop};
 use crate::loader::{self, InstallConfig, LoaderJson};
-use crate::network::{Downloader, HttpClient};
+use crate::network::{DownloadItem, Downloader, HttpClient};
 use crate::resolver::{self, GameFiles, LABEL_LOG_CONFIGS, ResolvedVersion, Resolver};
 
 pub use crate::foundation::options::{
@@ -150,6 +150,7 @@ impl Launch {
 
         if !missing.is_empty() {
             let events = self.events.clone();
+            events(Event::Plan(planned_files(&missing)));
             let tracker = Mutex::new(SpeedTracker::new());
             Downloader::new(self.http.clone(), options.concurrency())
                 .download_all(
@@ -159,6 +160,11 @@ impl Launch {
                             downloaded: progress.downloaded,
                             total: progress.total,
                             element: progress.label.clone(),
+                            file_path: progress.path.clone(),
+                            file: progress.file.clone(),
+                            file_downloaded: progress.file_downloaded,
+                            file_total: progress.file_total,
+                            file_done: progress.file_done,
                         });
                         if let Ok(mut tracker) = tracker.lock()
                             && let Some(speed) = tracker.sample(progress.downloaded)
@@ -336,6 +342,21 @@ pub fn spawn_with(plan: &LaunchPlan, detached: bool) -> Result<Child, Error> {
     command
         .spawn()
         .map_err(|source| io_error(&plan.java, source))
+}
+
+fn planned_files(items: &[DownloadItem]) -> Vec<PlannedFile> {
+    items
+        .iter()
+        .map(|item| PlannedFile {
+            path: item.path.display().to_string(),
+            name: item
+                .path
+                .file_name()
+                .map(|name| name.to_string_lossy().to_string())
+                .unwrap_or_else(|| item.label.clone()),
+            size: item.size.unwrap_or(0),
+        })
+        .collect()
 }
 
 async fn write_content(path: &Path, content: &str) -> Result<(), Error> {

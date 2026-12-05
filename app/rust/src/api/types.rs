@@ -286,6 +286,17 @@ pub struct ImportResult {
 }
 
 #[derive(Clone, Debug, Default)]
+pub struct TaskFileInfo {
+    /// Display name, usually the file name.
+    pub name: String,
+    /// Absolute path, also used as the identity when merging updates.
+    pub path: String,
+    pub current: i64,
+    pub total: i64,
+    pub done: bool,
+}
+
+#[derive(Clone, Debug, Default)]
 pub struct TaskInfo {
     pub id: String,
     pub kind: String,
@@ -297,6 +308,10 @@ pub struct TaskInfo {
     pub error: Option<String>,
     pub started_at: i64,
     pub finished_at: Option<i64>,
+    /// Current download speed in bytes per second.
+    pub speed: f64,
+    /// Files announced by the active download stage with per-file progress.
+    pub files: Vec<TaskFileInfo>,
 }
 
 #[derive(Clone, Debug, Default)]
