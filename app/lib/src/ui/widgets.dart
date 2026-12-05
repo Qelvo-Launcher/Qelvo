@@ -186,7 +186,7 @@ class InstanceCard extends StatefulWidget {
   State<InstanceCard> createState() => _InstanceCardState();
 }
 
-enum InstanceMenuAction { edit, duplicate, repair, openFolder, delete }
+enum InstanceMenuAction { edit, duplicate, export, repair, openFolder, delete }
 
 class _InstanceCardState extends State<InstanceCard> {
   bool _hover = false;
@@ -264,6 +264,14 @@ class _InstanceCardState extends State<InstanceCard> {
                           child: ListTile(
                             leading: Icon(Symbols.copy_all),
                             title: Text('复制'),
+                            contentPadding: EdgeInsets.zero,
+                          ),
+                        ),
+                        PopupMenuItem(
+                          value: InstanceMenuAction.export,
+                          child: ListTile(
+                            leading: Icon(Symbols.ios_share),
+                            title: Text('导出整合包'),
                             contentPadding: EdgeInsets.zero,
                           ),
                         ),

@@ -255,6 +255,14 @@ Future<String> applyModUpdate({
 Future<ImportResult> importModpack({required String path, String? name}) =>
     RustLib.instance.api.crateApiImportModpack(path: path, name: name);
 
+Future<String> exportModpack({
+  required String instanceId,
+  required String destination,
+}) => RustLib.instance.api.crateApiExportModpack(
+  instanceId: instanceId,
+  destination: destination,
+);
+
 Future<ServerStatusInfo> pingServer({
   required String host,
   required int port,

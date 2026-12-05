@@ -20,6 +20,9 @@ class _BrowsePageState extends State<BrowsePage> {
   final _search = TextEditingController();
   String _source = 'modrinth';
   String _type = 'mod';
+  String? _gameVersion;
+  String? _loader;
+  List<VersionVm> _versions = const [];
   bool _loading = false;
   bool _loadingMore = false;
   bool _hasMore = true;
@@ -32,7 +35,18 @@ class _BrowsePageState extends State<BrowsePage> {
     _search.addListener(() {
       if (_search.text.isEmpty) return;
     });
+    _loadVersions();
     _run();
+  }
+
+  Future<void> _loadVersions() async {
+    try {
+      final versions = await widget.controller.versions();
+      if (!mounted) return;
+      setState(() => _versions = versions.take(80).toList(growable: false));
+    } catch (_) {
+      // Filters are optional; search still works without them.
+    }
   }
 
   @override
@@ -56,6 +70,8 @@ class _BrowsePageState extends State<BrowsePage> {
         _search.text.trim(),
         source: _source,
         projectType: _type,
+        gameVersion: _gameVersion,
+        loader: _loader,
       );
       if (!mounted) return;
       setState(() {
@@ -80,6 +96,8 @@ class _BrowsePageState extends State<BrowsePage> {
         _search.text.trim(),
         source: _source,
         projectType: _type,
+        gameVersion: _gameVersion,
+        loader: _loader,
         offset: _hits.length,
       );
       if (!mounted) return;
@@ -177,6 +195,97 @@ class _BrowsePageState extends State<BrowsePage> {
                             },
                             avatar: Icon(entry.$3, size: 18),
                             label: Text(entry.$2),
+                          ),
+                      ],
+                    ),
+                    const SizedBox(height: 12),
+                    Wrap(
+                      spacing: 12,
+                      runSpacing: 8,
+                      children: [
+                        SizedBox(
+                          width: 190,
+                          child: DropdownButtonFormField<String?>(
+                            initialValue: _gameVersion,
+                            isExpanded: true,
+                            decoration: const InputDecoration(
+                              labelText: '游戏版本',
+                              isDense: true,
+                              border: OutlineInputBorder(),
+                            ),
+                            items: [
+                              const DropdownMenuItem<String?>(
+                                value: null,
+                                child: Text('全部版本'),
+                              ),
+                              for (final version in _versions)
+                                DropdownMenuItem<String?>(
+                                  value: version.id,
+                                  child: Text(version.id),
+                                ),
+                            ],
+                            onChanged: (value) {
+                              setState(() => _gameVersion = value);
+                              _run();
+                            },
+                          ),
+                        ),
+                        SizedBox(
+                          width: 170,
+                          child: DropdownButtonFormField<String?>(
+                            initialValue: _loader,
+                            isExpanded: true,
+                            decoration: const InputDecoration(
+                              labelText: '加载器',
+                              isDense: true,
+                              border: OutlineInputBorder(),
+                            ),
+                            items: const [
+                              DropdownMenuItem<String?>(
+                                value: null,
+                                child: Text('全部加载器'),
+                              ),
+                              DropdownMenuItem<String?>(
+                                value: 'fabric',
+                                child: Text('Fabric'),
+                              ),
+                              DropdownMenuItem<String?>(
+                                value: 'quilt',
+                                child: Text('Quilt'),
+                              ),
+                              DropdownMenuItem<String?>(
+                                value: 'forge',
+                                child: Text('Forge'),
+                              ),
+                              DropdownMenuItem<String?>(
+                                value: 'neoforge',
+                                child: Text('NeoForge'),
+                              ),
+                              DropdownMenuItem<String?>(
+                                value: 'legacyfabric',
+                                child: Text('Legacy Fabric'),
+                              ),
+                            ],
+                            onChanged: (value) {
+                              setState(() => _loader = value);
+                              _run();
+                            },
+                          ),
+                        ),
+                        if (_gameVersion != null || _loader != null)
+                          Align(
+                            alignment: Alignment.center,
+                            child: TextButton.icon(
+                              onPressed: () {
+                                setState(() {
+                                  _gameVersion = null;
+                                  _loader = null;
+                                });
+                                _run();
+                              },
+                              icon: const Icon(Symbols.filter_alt_off, size: 18),
+                              label: const Text('清除筛选'),
+                            ),
                           ),
                       ],
                     ),

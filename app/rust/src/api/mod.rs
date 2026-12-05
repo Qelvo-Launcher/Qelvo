@@ -389,6 +389,10 @@ pub fn import_modpack(path: String, name: Option<String>) -> Result<ImportResult
     modpack::import(Arc::clone(core()?), &path, name).map_err(failure)
 }
 
+pub fn export_modpack(instance_id: String, destination: String) -> Result<String, String> {
+    content::export_modpack(core()?, &instance_id, destination).map_err(failure)
+}
+
 pub fn ping_server(host: String, port: u16) -> Result<ServerStatusInfo, String> {
     content::ping_server(core()?, &host, port).map_err(failure)
 }

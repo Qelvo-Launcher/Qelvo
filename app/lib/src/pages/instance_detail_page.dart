@@ -1600,6 +1600,46 @@ class _WorldsTab extends StatelessWidget {
                           mainAxisSize: MainAxisSize.min,
                           children: [
                             IconButton(
+                              tooltip: '导出世界',
+                              onPressed: () async {
+                                final location = await getSaveLocation(
+                                  suggestedName: '${world.name}.zip',
+                                  acceptedTypeGroups: const [
+                                    XTypeGroup(
+                                      label: 'Minecraft 世界压缩包',
+                                      extensions: ['zip'],
+                                    ),
+                                  ],
+                                );
+                                if (location == null || !context.mounted) {
+                                  return;
+                                }
+                                try {
+                                  final backup =
+                                      await controller.backupWorld(
+                                        instanceId,
+                                        world.folder,
+                                      );
+                                  await File(backup).copy(location.path);
+                                  if (context.mounted) {
+                                    showToast(
+                                      context,
+                                      '世界已导出到 ${location.path}',
+                                    );
+                                  }
+                                } catch (exception) {
+                                  if (context.mounted) {
+                                    showToast(
+                                      context,
+                                      exception.toString(),
+                                      error: true,
+                                    );
+                                  }
+                                }
+                              },
+                              icon: const Icon(Symbols.ios_share),
+                            ),
+                            IconButton(
                               tooltip: '备份世界',
                               onPressed: () async {
                                 try {

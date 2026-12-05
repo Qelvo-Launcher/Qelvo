@@ -282,6 +282,27 @@ class _InstancesPageState extends State<InstancesPage> {
       case InstanceMenuAction.duplicate:
         await widget.controller.duplicateInstance(instance.id);
         break;
+      case InstanceMenuAction.export:
+        final location = await getSaveLocation(
+          suggestedName: '${instance.name}.mrpack',
+          acceptedTypeGroups: const [
+            XTypeGroup(label: 'Modrinth 整合包', extensions: ['mrpack']),
+          ],
+        );
+        if (location != null) {
+          try {
+            await widget.controller.exportModpack(
+              instance.id,
+              location.path,
+            );
+            if (mounted) showToast(context, '正在导出整合包…');
+          } catch (exception) {
+            if (mounted) {
+              showToast(context, exception.toString(), error: true);
+            }
+          }
+        }
+        break;
       case InstanceMenuAction.repair:
         await widget.controller.repairInstance(instance.id);
         break;

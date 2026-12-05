@@ -765,6 +765,9 @@ class AppController extends ChangeNotifier {
     );
   }
 
+  Future<String> exportModpack(String id, String destination) =>
+      rust.exportModpack(instanceId: id, destination: destination);
+
   Future<ServerStatusVm> pingServer(String host, int port) async {
     final value = await rust.pingServer(host: host, port: port);
     return ServerStatusVm(

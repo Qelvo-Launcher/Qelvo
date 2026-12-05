@@ -761,6 +761,245 @@ pub fn upload_log(core: &Core, instance_id: &str) -> Result<String> {
     }
 }
 
+pub fn export_modpack(
+    core: &Arc<Core>,
+    instance_id: &str,
+    destination: String,
+) -> Result<String> {
+    let task = core.task_start("export", "导出整合包");
+    let core_for_task = Arc::clone(core);
+    let id = instance_id.to_owned();
+    let task_for_task = task.clone();
+    let destination_for_task = destination.clone();
+    core.runtime.spawn_blocking(move || {
+        let result = export_modpack_impl(
+            &core_for_task,
+            &id,
+            &destination_for_task,
+            &task_for_task,
+        );
+        match result {
+            Ok(()) => {
+                core_for_task.task_finish(&task_for_task, None);
+                core_for_task.toast(
+                    "success",
+                    format!("整合包已导出到 {destination}"),
+                );
+            }
+            Err(error) => {
+                core_for_task.task_finish(&task_for_task, Some(error.to_string()));
+                core_for_task.toast("error", format!("导出失败：{error}"));
+            }
+        }
+    });
+    Ok(task)
+}
+
+fn export_modpack_impl(
+    core: &Arc<Core>,
+    instance_id: &str,
+    destination: &str,
+    task_id: &str,
+) -> Result<()> {
+    use std::io::{Read, Write};
+    use zip::write::SimpleFileOptions;
+
+    let destination = PathBuf::from(destination);
+    if let Some(parent) = destination.parent() {
+        std::fs::create_dir_all(parent)?;
+    }
+    let root = core.game_root();
+    let record = core.store.load_instance(&root, instance_id)?;
+    let instance_dir = core.store.instance_dir(&root, instance_id)?;
+    let mods_dir = instance_dir.join("mods");
+
+    let mut files = Vec::new();
+    let mut overrides: Vec<(String, PathBuf)> = Vec::new();
+    let mut mods: Vec<PathBuf> = Vec::new();
+    if mods_dir.is_dir() {
+        for entry in std::fs::read_dir(&mods_dir)? {
+            let entry = entry?;
+            if !entry.file_type()?.is_file() {
+                continue;
+            }
+            let name = entry.file_name().to_string_lossy().to_lowercase();
+            if name.ends_with(".jar") {
+                mods.push(entry.path());
+            }
+        }
+    }
+    mods.sort();
+    let total = mods.len() as i64;
+    core.task_update(task_id, 0, total, format!("整理 {} 个 Mod", mods.len()));
+
+    let client = ferinth();
+    for (index, path) in mods.iter().enumerate() {
+        let file_name = path
+            .file_name()
+            .map(|value| value.to_string_lossy().to_string())
+            .unwrap_or_else(|| "mod.jar".to_owned());
+        core.task_update(task_id, index as i64, total, format!("分析 {file_name}"));
+        let hashes = match file_hashes(path) {
+            Ok(value) => value,
+            Err(_) => {
+                overrides.push((format!("mods/{file_name}"), path.clone()));
+                continue;
+            }
+        };
+        let remote = core.runtime.block_on(async {
+            let version = client.version_get_from_hash(&hashes.0).await.ok()?;
+            version
+                .files
+                .iter()
+                .find(|file| file.hashes.sha1.eq_ignore_ascii_case(&hashes.0))
+                .or_else(|| version.files.iter().find(|file| file.primary))
+                .cloned()
+        });
+        let Some(remote_file) = remote else {
+            overrides.push((format!("mods/{file_name}"), path.clone()));
+            continue;
+        };
+        files.push(serde_json::json!({
+            "path": format!("mods/{}", remote_file.filename),
+            "hashes": { "sha1": hashes.0, "sha512": hashes.1 },
+            "env": { "client": "required", "server": "required" },
+            "downloads": [remote_file.url.to_string()],
+            "fileSize": hashes.2,
+        }));
+    }
+
+    for directory in ["config", "defaultconfigs"] {
+        collect_override_files(
+            &instance_dir,
+            &instance_dir.join(directory),
+            &mut overrides,
+        )?;
+    }
+    let options = instance_dir.join("options.txt");
+    if options.is_file() {
+        overrides.push(("options.txt".to_owned(), options));
+    }
+
+    let mut dependencies = serde_json::Map::new();
+    dependencies.insert(
+        "minecraft".to_owned(),
+        serde_json::Value::String(record.version.clone()),
+    );
+    if let Some(loader) = &record.loader {
+        let key = match loader.kind.as_str() {
+            "fabric" => Some("fabric-loader"),
+            "quilt" => Some("quilt-loader"),
+            "forge" => Some("forge"),
+            "neoforge" => Some("neoforge"),
+            _ => None,
+        };
+        if let Some(key) = key {
+            let mut build = loader.build.clone();
+            if build == "latest" || build.trim().is_empty() {
+                build = crate::core::install::list_loader_builds(
+                    core,
+                    &loader.kind,
+                    &record.version,
+                )
+                .ok()
+                .and_then(|builds| builds.first().map(|item| item.version.clone()))
+                .unwrap_or_default();
+            }
+            if !build.is_empty() {
+                dependencies.insert(key.to_owned(), serde_json::Value::String(build));
+            }
+        }
+    }
+
+    let index = serde_json::json!({
+        "formatVersion": 1,
+        "game": "minecraft",
+        "versionId": "1.0.0",
+        "name": record.name,
+        "summary": record.notes,
+        "files": files,
+        "dependencies": dependencies,
+    });
+
+    let file = std::fs::File::create(&destination)?;
+    let mut zip = zip::ZipWriter::new(file);
+    let options = SimpleFileOptions::default()
+        .compression_method(zip::CompressionMethod::Deflated);
+    zip.start_file("modrinth.index.json", options)?;
+    zip.write_all(serde_json::to_string_pretty(&index)?.as_bytes())?;
+
+    let total = overrides.len() as i64;
+    for (index, (relative, source)) in overrides.into_iter().enumerate() {
+        core.task_update(
+            task_id,
+            index as i64,
+            total,
+            format!("打包 {relative}"),
+        );
+        let mut source_file = std::fs::File::open(&source)?;
+        zip.start_file(format!("overrides/{relative}"), options)?;
+        let mut buffer = vec![0u8; 64 * 1024];
+        loop {
+            let read = source_file.read(&mut buffer)?;
+            if read == 0 {
+                break;
+            }
+            zip.write_all(&buffer[..read])?;
+        }
+    }
+    zip.finish()?;
+    Ok(())
+}
+
+fn collect_override_files(
+    instance_dir: &Path,
+    directory: &Path,
+    out: &mut Vec<(String, PathBuf)>,
+) -> Result<()> {
+    if !directory.is_dir() {
+        return Ok(());
+    }
+    for entry in std::fs::read_dir(directory)? {
+        let entry = entry?;
+        let path = entry.path();
+        if entry.file_type()?.is_dir() {
+            collect_override_files(instance_dir, &path, out)?;
+        } else {
+            let relative = path
+                .strip_prefix(instance_dir)
+                .unwrap_or(&path)
+                .to_string_lossy()
+                .replace('\\', "/");
+            out.push((relative, path));
+        }
+    }
+    Ok(())
+}
+
+fn file_hashes(path: &Path) -> Result<(String, String, i64)> {
+    use std::io::Read;
+    use sha2::Sha512;
+    let mut file = std::fs::File::open(path)?;
+    let mut sha1 = Sha1::new();
+    let mut sha512 = Sha512::new();
+    let mut buffer = vec![0u8; 64 * 1024];
+    let mut size = 0i64;
+    loop {
+        let read = file.read(&mut buffer)?;
+        if read == 0 {
+            break;
+        }
+        sha1.update(&buffer[..read]);
+        sha512.update(&buffer[..read]);
+        size += read as i64;
+    }
+    Ok((
+        hex::encode(sha1.finalize()),
+        hex::encode(sha512.finalize()),
+        size,
+    ))
+}
+
 pub fn ping_server(core: &Core, host: &str, port: u16) -> Result<ServerStatusInfo> {
     use crust_core::network::status::Status;
     let status = core
