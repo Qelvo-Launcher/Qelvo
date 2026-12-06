@@ -218,6 +218,7 @@ mod tests {
 
     fn item(path: PathBuf, sha1: Option<&str>, size: Option<u64>) -> DownloadItem {
         DownloadItem {
+            mirror_url: None,
             url: String::new(),
             path,
             sha1: sha1.map(str::to_owned),

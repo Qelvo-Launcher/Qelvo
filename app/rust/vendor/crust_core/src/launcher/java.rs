@@ -65,6 +65,7 @@ pub async fn install_azul(
         let events = events.clone();
         let label = package.name.clone();
         let item = DownloadItem {
+            mirror_url: None,
             url: package.download_url.clone(),
             path: archive_path.clone(),
             sha1: None,

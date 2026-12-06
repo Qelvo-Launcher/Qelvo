@@ -539,25 +539,27 @@ class _SettingsPageState extends State<SettingsPage> {
                   title: tr('Downloads'),
                   children: [
                     _Row(
-                      label: tr('Mojang source'),
-                      subtitle: tr('BMCLAPI is recommended in mainland China'),
+                      label: tr('Download source'),
+                      subtitle: tr(
+                        'Auto measures the fastest source and can combine both',
+                      ),
                       control: SizedBox(
-                        width: 220,
+                        width: 240,
                         child: ComboBox<String>(
                           value: _downloadMirror,
                           isExpanded: true,
                           items: [
                             ComboBoxItem(
                               value: 'auto',
-                              child: Text(tr('Automatic')),
+                              child: Text(tr('Automatic (fastest)')),
                             ),
                             ComboBoxItem(
                               value: 'official',
-                              child: Text(tr('Mojang Official')),
+                              child: Text(tr('Force Mojang')),
                             ),
                             ComboBoxItem(
                               value: 'bmclapi',
-                              child: Text(tr('BMCLAPI mirror')),
+                              child: Text(tr('Force BMCLAPI')),
                             ),
                           ],
                           onChanged: (value) {

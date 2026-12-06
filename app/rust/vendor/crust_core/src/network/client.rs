@@ -43,8 +43,35 @@ impl HttpClient {
     }
 
     pub async fn get(&self, url: &str, bearer: Option<&str>) -> Result<Response, Error> {
-        let url = super::mirror::rewrite_url(url);
-        let mut request = self.inner.get(&url).header("Accept", "application/json");
+        // Automatic mode tries the currently preferred source first and falls
+        // back to the other mirror when the first one is unavailable. This
+        // keeps small metadata requests resilient without racing every call.
+        let mut candidates = super::mirror::candidates(url, None);
+        if candidates.len() > 1 {
+            let preferred = super::mirror::preferred();
+            candidates.sort_by_key(|candidate| candidate.source != preferred);
+        }
+        let mut last_response = None;
+        let mut last_error = None;
+        for (index, candidate) in candidates.iter().enumerate() {
+            match self.get_once(&candidate.url, bearer).await {
+                Ok(response) => {
+                    if response.is_success() || index + 1 == candidates.len() {
+                        return Ok(response);
+                    }
+                    last_response = Some(response);
+                }
+                Err(error) => last_error = Some(error),
+            }
+        }
+        match last_response {
+            Some(response) => Ok(response),
+            None => Err(last_error.expect("at least one request candidate")),
+        }
+    }
+
+    async fn get_once(&self, url: &str, bearer: Option<&str>) -> Result<Response, Error> {
+        let mut request = self.inner.get(url).header("Accept", "application/json");
         if let Some(token) = bearer {
             request = request.bearer_auth(token);
         }

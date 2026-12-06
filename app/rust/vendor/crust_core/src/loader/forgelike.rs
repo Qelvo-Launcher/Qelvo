@@ -258,6 +258,7 @@ async fn download_single(
     let events = events.clone();
     let label = file_name.to_owned();
     let item = DownloadItem {
+        mirror_url: crate::network::mirror::mirror_url(url),
         url: url.to_owned(),
         path: path.to_path_buf(),
         sha1: None,
@@ -494,6 +495,7 @@ async fn download_libraries(
                 }
             };
             queue.push(DownloadItem {
+                mirror_url: crate::network::mirror::mirror_url(&url),
                 url,
                 path: file_path,
                 sha1: None,

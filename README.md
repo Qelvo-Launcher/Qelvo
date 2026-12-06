@@ -18,7 +18,7 @@ Qelvo is a cross-platform Minecraft: Java Edition launcher for **Windows 10+, ma
 - **Launcher-focused desktop UI** — Fluent Design (Windows 11) controls, a custom-drawn window frame, compact sidebar, acrylic home launch panel over a flowing gradient background, and page-based instance management; no dashboard counters, so the focus stays on playing.
 - **Theming** — light/dark/system modes and accent color presets applied through Fluent Design theming.
 - **Localization** — Simplified Chinese and English UI, switchable from Settings without restarting.
-- **Settings** — auto-saved single-page settings for language, game root, default memory, global JVM arguments, download concurrency, download source (Mojang / BMCLAPI mirror with mainland-service detection), Java runtime, CurseForge API key, and launcher behavior.
+- **Settings** — auto-saved single-page settings for language, game root, default memory, global JVM arguments, download concurrency, download source (automatic fastest-source selection with optional two-source downloads, forced Mojang, or forced BMCLAPI), Java runtime, CurseForge API key, and launcher behavior.
 - **About** — a dedicated page with version, environment, data locations and component brand marks.
 - **Drag & drop** — drop jars, packs, worlds, and `.mrpack` files onto the matching instance tab to import them.
 - **Launcher behavior** — optionally minimize Qelvo once the game process starts.

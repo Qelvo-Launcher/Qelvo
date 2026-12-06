@@ -114,6 +114,7 @@ async fn download_libraries(
                 total_size += found;
             }
             queue.push(DownloadItem {
+                mirror_url: crate::network::mirror::mirror_url(&url),
                 url,
                 path: file_path,
                 sha1: None,

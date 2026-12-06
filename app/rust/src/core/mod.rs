@@ -218,22 +218,28 @@ impl Core {
     }
 
     fn apply_download_mirror(&self) {
-        let mode = self.settings.read().download_mirror.clone();
-        match mode.as_str() {
-            "bmclapi" => crust_core::network::mirror::set_enabled(true),
-            "official" => crust_core::network::mirror::set_enabled(false),
-            _ => {
-                if let Some(value) = *self.china_network.read() {
-                    crust_core::network::mirror::set_enabled(value);
-                    return;
-                }
-                // Apply a locale/time-zone guess immediately so startup never
-                // waits on a network round-trip. The probe below corrects the
-                // guess in the background long before a download starts.
-                crust_core::network::mirror::set_enabled(is_china_region());
-                self.spawn_mirror_probe();
-            }
+        use crust_core::network::mirror::{self, Source, SourceMode};
+
+        let setting = self.settings.read().download_mirror.clone();
+        let mode = SourceMode::parse(&setting);
+        mirror::set_mode(mode);
+        if mode != SourceMode::Auto {
+            return;
         }
+
+        if let Some(value) = *self.china_network.read() {
+            mirror::seed_preferred(if value { Source::Bmclapi } else { Source::Official });
+            return;
+        }
+        // Apply a locale/time-zone guess immediately so startup never waits on
+        // a network round-trip. Download speed probes correct the guess as soon
+        // as real measurements are available.
+        mirror::seed_preferred(if is_china_region() {
+            Source::Bmclapi
+        } else {
+            Source::Official
+        });
+        self.spawn_mirror_probe();
     }
 
     /// Detects the region without blocking startup. The result is kept in
@@ -262,7 +268,11 @@ impl Core {
             .await;
             if let Some(value) = detected {
                 *result.write() = Some(value);
-                crust_core::network::mirror::set_enabled(value);
+                crust_core::network::mirror::seed_preferred(if value {
+                    crust_core::network::mirror::Source::Bmclapi
+                } else {
+                    crust_core::network::mirror::Source::Official
+                });
             }
             running.store(false, Ordering::Release);
         });

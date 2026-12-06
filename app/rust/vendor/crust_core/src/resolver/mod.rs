@@ -247,6 +247,7 @@ impl Resolver {
                 files.natives.push(path.clone());
             }
             files.downloads.push(DownloadItem {
+                mirror_url: network::mirror::mirror_url(&artifact.url),
                 url: artifact.url.clone(),
                 path,
                 sha1: Some(artifact.sha1.clone()),
@@ -270,7 +271,8 @@ impl Resolver {
             .ok_or(Error::MissingClient)?;
         let version_dir = root.join("versions").join(&version.id);
         files.downloads.push(DownloadItem {
-            url: network::mirror::version_client_url(&version.id, &client.url),
+            mirror_url: network::mirror::version_client_mirror_url(&version.id, &client.url),
+            url: client.url.clone(),
             path: version_dir.join(format!("{}.jar", version.id)),
             sha1: Some(client.sha1.clone()),
             size: Some(client.size),
@@ -289,6 +291,7 @@ impl Resolver {
             return;
         };
         files.downloads.push(DownloadItem {
+            mirror_url: network::mirror::mirror_url(&client.file.url),
             url: client.file.url.clone(),
             path: root
                 .join("assets")
@@ -326,6 +329,7 @@ impl Resolver {
                 None => item.path.clone(),
             };
             files.downloads.push(DownloadItem {
+                mirror_url: network::mirror::mirror_url(&item.url),
                 url: item.url,
                 path: root.join(relative),
                 sha1: item.hash,
@@ -358,8 +362,10 @@ impl Resolver {
         files.legacy_assets = is_old(json);
         let objects_dir = assets_dir.join("objects");
         for object in index.objects.values() {
+            let url = object.url();
             files.downloads.push(DownloadItem {
-                url: object.url(),
+                mirror_url: network::mirror::mirror_url(&url),
+                url,
                 path: objects_dir.join(&object.hash[..2]).join(&object.hash),
                 sha1: Some(object.hash.clone()),
                 size: Some(object.size),
@@ -416,6 +422,7 @@ impl Resolver {
             };
             let relative = relative.strip_prefix(prefix.as_str()).unwrap_or(relative);
             files.downloads.push(DownloadItem {
+                mirror_url: network::mirror::mirror_url(&downloads.raw.url),
                 url: downloads.raw.url.clone(),
                 path: runtime_dir.join(relative),
                 sha1: Some(downloads.raw.sha1.clone()),

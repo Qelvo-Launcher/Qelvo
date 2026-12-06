@@ -8,6 +8,14 @@ pub enum Error {
     Decode(#[from] serde_json::Error),
     #[error("unexpected status {status} for {url}")]
     Status { status: u16, url: String },
+    #[error("server does not support ranged requests for {url} (status {status})")]
+    RangeUnsupported { status: u16, url: String },
+    #[error("incomplete download of {url}: expected {expected} bytes, received {actual}")]
+    Incomplete {
+        url: String,
+        expected: u64,
+        actual: u64,
+    },
     #[error("io error on {path}: {source}")]
     Io {
         path: String,
