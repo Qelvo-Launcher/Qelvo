@@ -8,6 +8,8 @@ import '../l10n.dart';
 import '../model.dart';
 import 'brand_icons.dart';
 
+export 'transitions.dart';
+
 const kContentMaxWidth = 1180.0;
 const kPagePadding = EdgeInsets.fromLTRB(20, 16, 20, 20);
 

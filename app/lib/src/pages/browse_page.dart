@@ -35,6 +35,7 @@ class _BrowsePageState extends State<BrowsePage> {
 
   final _search = TextEditingController();
   String _type = 'game';
+  int _tabDirection = 1;
   String _source = 'modrinth';
   String? _gameVersion;
   String? _loader;
@@ -161,8 +162,11 @@ class _BrowsePageState extends State<BrowsePage> {
 
   void _selectTab(String type) {
     if (_type == type) return;
+    final oldIndex = _tabs.indexWhere((tab) => tab.$1 == _type);
+    final newIndex = _tabs.indexWhere((tab) => tab.$1 == type);
     _searchRequest++;
     setState(() {
+      _tabDirection = newIndex >= oldIndex ? 1 : -1;
       _type = type;
       _hits = const [];
       _error = null;
@@ -319,10 +323,19 @@ class _BrowsePageState extends State<BrowsePage> {
             ],
           ),
           const SizedBox(height: 12),
-          if (_type == 'game')
-            Expanded(child: _buildGames(context))
-          else
-            Expanded(child: _buildContent(context)),
+          Expanded(
+            child: QTransitionSwitcher(
+              direction: _tabDirection,
+              duration: const Duration(milliseconds: 180),
+              distance: 0.012,
+              child: KeyedSubtree(
+                key: ValueKey(_type),
+                child: _type == 'game'
+                    ? _buildGames(context)
+                    : _buildContent(context),
+              ),
+            ),
+          ),
         ],
       ),
     );

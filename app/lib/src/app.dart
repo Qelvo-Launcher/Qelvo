@@ -234,6 +234,7 @@ class _QelvoShellState extends State<QelvoShell> {
   StreamSubscription<ToastMessage>? _toastSub;
   bool _maximized = false;
   bool _importingPack = false;
+  int _transitionDirection = 1;
 
   @override
   void initState() {
@@ -287,14 +288,26 @@ class _QelvoShellState extends State<QelvoShell> {
     } catch (_) {}
   }
 
-  void _push(_Route route) => setState(() => _stack.add(route));
+  void _push(_Route route) {
+    setState(() {
+      _transitionDirection = 1;
+      _stack.add(route);
+    });
+  }
 
   void _back() {
     if (_stack.length <= 1) return;
-    setState(() => _stack.removeLast());
+    setState(() {
+      _transitionDirection = -1;
+      _stack.removeLast();
+    });
   }
 
   _Route get _route => _stack.last;
+
+  String get _routeKey =>
+      '${_route.page.name}:'
+      '${_route.instanceId ?? ''}:${_route.installVersion ?? ''}';
 
   List<InstanceVm> get _instances => widget.controller.instances;
 
@@ -432,11 +445,13 @@ class _QelvoShellState extends State<QelvoShell> {
           initialVersion: _route.installVersion,
           onCancel: _back,
           onCreated: (instance) {
-            setState(() => _selectedId = instance.id);
-            _stack
-              ..removeLast()
-              ..add(_Route(AppPage.manage, instanceId: instance.id));
-            setState(() {});
+            setState(() {
+              _selectedId = instance.id;
+              _transitionDirection = 1;
+              _stack
+                ..removeLast()
+                ..add(_Route(AppPage.manage, instanceId: instance.id));
+            });
             showToast(
               context,
               tr('Installing {name}', {'name': instance.name}),
@@ -449,6 +464,8 @@ class _QelvoShellState extends State<QelvoShell> {
   @override
   Widget build(BuildContext context) {
     final theme = FluentTheme.of(context);
+    final reduceMotion =
+        MediaQuery.maybeOf(context)?.disableAnimations ?? false;
     return DragToResizeArea(
       resizeEdgeSize: 6,
       child: Container(
@@ -510,6 +527,7 @@ class _QelvoShellState extends State<QelvoShell> {
                       }
                     },
                     onHome: () => setState(() {
+                      _transitionDirection = -1;
                       _stack
                         ..clear()
                         ..add(_Route(AppPage.home));
@@ -525,15 +543,43 @@ class _QelvoShellState extends State<QelvoShell> {
                         Positioned.fill(
                           child: ListenableBuilder(
                             listenable: widget.controller,
-                            builder: (context, _) => _content(),
+                            builder: (context, _) => QTransitionSwitcher(
+                              direction: _transitionDirection,
+                              child: KeyedSubtree(
+                                key: ValueKey(_routeKey),
+                                child: _content(),
+                              ),
+                            ),
                           ),
                         ),
-                        if (_importingPack)
-                          Positioned(
-                            left: 24,
-                            bottom: 24,
-                            child: _BusyPill(label: tr('Reading modpack…')),
+                        Positioned(
+                          left: 24,
+                          bottom: 24,
+                          child: AnimatedSwitcher(
+                            duration: reduceMotion
+                                ? Duration.zero
+                                : const Duration(milliseconds: 180),
+                            switchInCurve: Curves.easeOutCubic,
+                            switchOutCurve: Curves.easeInCubic,
+                            transitionBuilder: (child, animation) =>
+                                FadeTransition(
+                                  opacity: animation,
+                                  child: SlideTransition(
+                                    position: Tween<Offset>(
+                                      begin: const Offset(0, 0.12),
+                                      end: Offset.zero,
+                                    ).animate(animation),
+                                    child: child,
+                                  ),
+                                ),
+                            child: _importingPack
+                                ? _BusyPill(
+                                    key: const ValueKey('importing'),
+                                    label: tr('Reading modpack…'),
+                                  )
+                                : const SizedBox.shrink(key: ValueKey('idle')),
                           ),
+                        ),
                       ],
                     ),
                   ),
@@ -692,7 +738,9 @@ class _NavTile extends StatelessWidget {
       child: HoverButton(
         onPressed: onTap,
         builder: (context, states) {
-          return Container(
+          return AnimatedContainer(
+            duration: const Duration(milliseconds: 150),
+            curve: Curves.easeOutCubic,
             height: 34,
             decoration: BoxDecoration(
               color: selected
@@ -718,13 +766,15 @@ class _NavTile extends StatelessWidget {
                 Icon(icon, size: 17, color: fg),
                 const SizedBox(width: 10),
                 Expanded(
-                  child: Text(
-                    label,
+                  child: AnimatedDefaultTextStyle(
+                    duration: const Duration(milliseconds: 150),
+                    curve: Curves.easeOutCubic,
                     style: TextStyle(
                       fontSize: 12.5,
                       color: fg,
                       fontWeight: selected ? FontWeight.w600 : FontWeight.w400,
                     ),
+                    child: Text(label),
                   ),
                 ),
                 if (badge != null)
@@ -801,28 +851,39 @@ class _WindowTitleBar extends StatelessWidget {
       ),
       child: Row(
         children: [
-          if (canGoBack)
-            SizedBox(
-              width: 34,
-              height: 34,
-              child: HoverButton(
-                onPressed: onBack,
-                builder: (context, states) => Icon(
-                  Symbols.arrow_back,
-                  size: 15,
-                  color: theme.resources.textFillColorPrimary,
-                ),
-              ),
-            ),
+          AnimatedSize(
+            duration: const Duration(milliseconds: 180),
+            curve: Curves.easeOutCubic,
+            alignment: Alignment.centerLeft,
+            child: canGoBack
+                ? SizedBox(
+                    width: 34,
+                    height: 34,
+                    child: HoverButton(
+                      onPressed: onBack,
+                      builder: (context, states) => Icon(
+                        Symbols.arrow_back,
+                        size: 15,
+                        color: theme.resources.textFillColorPrimary,
+                      ),
+                    ),
+                  )
+                : const SizedBox(width: 0, height: 34),
+          ),
           const SizedBox(width: 6),
           const BrandIcon('qelvo', size: 16, radius: 3),
           const SizedBox(width: 7),
-          Text(
-            title,
-            style: TextStyle(
-              fontSize: 11.5,
-              fontWeight: FontWeight.w400,
-              color: theme.resources.textFillColorSecondary,
+          QFadeSwitcher(
+            duration: const Duration(milliseconds: 160),
+            offset: Offset.zero,
+            child: Text(
+              title,
+              key: ValueKey(title),
+              style: TextStyle(
+                fontSize: 11.5,
+                fontWeight: FontWeight.w400,
+                color: theme.resources.textFillColorSecondary,
+              ),
             ),
           ),
           Expanded(
@@ -936,7 +997,7 @@ class _WindowButton extends StatelessWidget {
 }
 
 class _BusyPill extends StatelessWidget {
-  const _BusyPill({required this.label});
+  const _BusyPill({super.key, required this.label});
 
   final String label;
 
@@ -1101,131 +1162,144 @@ class _CurrentInstancePanel extends StatelessWidget {
           borderRadius: BorderRadius.circular(8),
           border: Border.all(color: theme.resources.controlStrokeColorDefault),
         ),
-        child: item == null
-            ? Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    tr('No games yet'),
-                    style: theme.typography.title?.copyWith(
-                      fontWeight: FontWeight.w600,
-                    ),
-                  ),
-                  const SizedBox(height: 4),
-                  Text(
-                    tr(
-                      'Install a Minecraft version or import a modpack to start.',
-                    ),
-                    style: theme.typography.caption?.copyWith(
-                      color: theme.resources.textFillColorSecondary,
-                    ),
-                  ),
-                  const SizedBox(height: 18),
-                  FilledButton(
-                    onPressed: onInstall,
-                    child: Row(
+        child: AnimatedSize(
+          duration: const Duration(milliseconds: 200),
+          curve: Curves.easeOutCubic,
+          alignment: Alignment.topLeft,
+          child: QFadeSwitcher(
+            child: KeyedSubtree(
+              key: ValueKey(item?.id ?? 'empty'),
+              child: item == null
+                  ? Column(
                       mainAxisSize: MainAxisSize.min,
+                      crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        const Icon(Symbols.download, size: 16),
-                        const SizedBox(width: 8),
-                        Text(tr('Install game')),
+                        Text(
+                          tr('No games yet'),
+                          style: theme.typography.title?.copyWith(
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                        const SizedBox(height: 4),
+                        Text(
+                          tr(
+                            'Install a Minecraft version or import a modpack to start.',
+                          ),
+                          style: theme.typography.caption?.copyWith(
+                            color: theme.resources.textFillColorSecondary,
+                          ),
+                        ),
+                        const SizedBox(height: 18),
+                        FilledButton(
+                          onPressed: onInstall,
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              const Icon(Symbols.download, size: 16),
+                              const SizedBox(width: 8),
+                              Text(tr('Install game')),
+                            ],
+                          ),
+                        ),
                       ],
-                    ),
-                  ),
-                ],
-              )
-            : Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
-                    children: [
-                      _InstanceIcon(instance: item, size: 62),
-                      const SizedBox(width: 16),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
+                    )
+                  : Column(
+                      mainAxisSize: MainAxisSize.min,
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
                           children: [
-                            Text(
-                              item.name,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: theme.typography.title?.copyWith(
-                                fontWeight: FontWeight.w600,
-                                fontSize: 20,
+                            _InstanceIcon(instance: item, size: 62),
+                            const SizedBox(width: 16),
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    item.name,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: theme.typography.title?.copyWith(
+                                      fontWeight: FontWeight.w600,
+                                      fontSize: 20,
+                                    ),
+                                  ),
+                                  const SizedBox(height: 4),
+                                  Wrap(
+                                    spacing: 8,
+                                    runSpacing: 4,
+                                    crossAxisAlignment:
+                                        WrapCrossAlignment.center,
+                                    children: [
+                                      Text(
+                                        tr('Minecraft {version}', {
+                                          'version': item.version,
+                                        }),
+                                        style: theme.typography.caption
+                                            ?.copyWith(
+                                              color: theme
+                                                  .resources
+                                                  .textFillColorSecondary,
+                                            ),
+                                      ),
+                                      if (item.loaderKind.isNotEmpty)
+                                        LoaderBadge(
+                                          kind: item.loaderKind,
+                                          buildNumber: item.loaderBuild,
+                                        ),
+                                      if (item.running)
+                                        _Tag(
+                                          tr('Running'),
+                                          color: Colors.green.normal,
+                                        ),
+                                    ],
+                                  ),
+                                ],
                               ),
                             ),
-                            const SizedBox(height: 4),
-                            Wrap(
-                              spacing: 8,
-                              runSpacing: 4,
-                              crossAxisAlignment: WrapCrossAlignment.center,
-                              children: [
-                                Text(
-                                  tr('Minecraft {version}', {
-                                    'version': item.version,
-                                  }),
-                                  style: theme.typography.caption?.copyWith(
-                                    color:
-                                        theme.resources.textFillColorSecondary,
-                                  ),
-                                ),
-                                if (item.loaderKind.isNotEmpty)
-                                  LoaderBadge(
-                                    kind: item.loaderKind,
-                                    buildNumber: item.loaderBuild,
-                                  ),
-                                if (item.running)
-                                  _Tag(
-                                    tr('Running'),
-                                    color: Colors.green.normal,
-                                  ),
-                              ],
+                          ],
+                        ),
+                        const SizedBox(height: 20),
+                        InstanceLaunchButton(
+                          controller: controller,
+                          instance: item,
+                          expanded: true,
+                          onLaunch: () => onLaunch(item),
+                          onNeedsAccount: onOpenAccounts,
+                        ),
+                        const SizedBox(height: 10),
+                        Row(
+                          children: [
+                            Button(
+                              onPressed: () => onManage(item),
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  const Icon(Symbols.tune, size: 16),
+                                  const SizedBox(width: 6),
+                                  Text(tr('Instance settings')),
+                                ],
+                              ),
+                            ),
+                            const SizedBox(width: 8),
+                            Button(
+                              onPressed: () => onOpenFolder(item),
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  const Icon(Symbols.folder_open, size: 16),
+                                  const SizedBox(width: 6),
+                                  Text(tr('Game directory')),
+                                ],
+                              ),
                             ),
                           ],
                         ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 20),
-                  InstanceLaunchButton(
-                    controller: controller,
-                    instance: item,
-                    expanded: true,
-                    onLaunch: () => onLaunch(item),
-                    onNeedsAccount: onOpenAccounts,
-                  ),
-                  const SizedBox(height: 10),
-                  Row(
-                    children: [
-                      Button(
-                        onPressed: () => onManage(item),
-                        child: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            const Icon(Symbols.tune, size: 16),
-                            const SizedBox(width: 6),
-                            Text(tr('Instance settings')),
-                          ],
-                        ),
-                      ),
-                      const SizedBox(width: 8),
-                      Button(
-                        onPressed: () => onOpenFolder(item),
-                        child: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            const Icon(Symbols.folder_open, size: 16),
-                            const SizedBox(width: 6),
-                            Text(tr('Game directory')),
-                          ],
-                        ),
-                      ),
-                    ],
-                  ),
-                ],
-              ),
+                      ],
+                    ),
+            ),
+          ),
+        ),
       ),
     );
   }

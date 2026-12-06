@@ -52,6 +52,7 @@ class _InstanceDetailPageState extends State<InstanceDetailPage> {
   Timer? _saveTimer;
   String? _error;
   _Section _section = _Section.settings;
+  int _sectionDirection = 1;
 
   final _name = TextEditingController();
   final _server = TextEditingController();
@@ -446,7 +447,12 @@ class _InstanceDetailPageState extends State<InstanceDetailPage> {
                 ])
                   ToggleButton(
                     checked: _section == entry.$1,
-                    onChanged: (_) => setState(() => _section = entry.$1),
+                    onChanged: (_) => setState(() {
+                      _sectionDirection = entry.$1.index >= _section.index
+                          ? 1
+                          : -1;
+                      _section = entry.$1;
+                    }),
                     child: Row(
                       mainAxisSize: MainAxisSize.min,
                       children: [
@@ -459,7 +465,17 @@ class _InstanceDetailPageState extends State<InstanceDetailPage> {
               ],
             ),
           ),
-          Expanded(child: _buildSection(context, detail)),
+          Expanded(
+            child: QTransitionSwitcher(
+              direction: _sectionDirection,
+              duration: const Duration(milliseconds: 190),
+              distance: 0.012,
+              child: KeyedSubtree(
+                key: ValueKey(_section),
+                child: _buildSection(context, detail),
+              ),
+            ),
+          ),
         ],
       ),
     );
