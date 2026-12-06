@@ -7,7 +7,7 @@ Qelvo is a cross-platform Minecraft: Java Edition launcher for **Windows 10+, ma
 - **Instances** — create, edit, duplicate, delete, repair, per-instance game directories, icons, notes, memory, JVM/game arguments, server auto-join, window size, and fullscreen.
 - **Game & loader installation** — vanilla, Fabric, Legacy Fabric, Quilt, Forge, and NeoForge; missing files and Java runtimes are downloaded automatically.
 - **Accounts** — Microsoft device-code login, two-step Yggdrasil / external login with server probing and automatic authlib-injector setup, API address (ALI) indicators, offline accounts, token refresh, active-account switching.
-- **Mods** — import, enable/disable, delete, metadata and icon extraction, dependency installation, Modrinth update checks with one-click updates.
+- **Mods** — import, enable/disable, delete, metadata and icon extraction, two-step install with prerequisite review and per-dependency version selection, Modrinth update checks with one-click updates and prerequisite prompts.
 - **Content browser** — search and install Mods, modpacks, resource packs, and shaders from Modrinth and CurseForge.
 - **Modpacks** — import `.mrpack` and CurseForge `.zip` packs, including overrides and required files; export any instance as a `.mrpack` with Modrinth hashes and local overrides.
 - **Resource packs, shaders, worlds** — import, inspect, delete; world backup and world zip import.
@@ -76,6 +76,7 @@ Qelvo stores settings, accounts, and instances in the platform configuration dir
 
 - A custom HTTP proxy setting is not implemented yet.
 - Mod update checks use Modrinth hashes. CurseForge update checks would require its fingerprint API and a configured API key.
+- Prerequisite checks rely on Modrinth hashes and CurseForge fingerprints. Locally built jars that are not published on either service fall back to loader metadata and cannot be installed automatically.
 - The UI ships in English with a small localization layer; additional translations can be added without changing widget code.
 
 ## Third-party components

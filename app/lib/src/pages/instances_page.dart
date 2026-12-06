@@ -89,9 +89,9 @@ class _InstancesPageState extends State<InstancesPage> {
                 Text(
                   '${instances.length} instances',
                   style: FluentTheme.of(context).typography.caption?.copyWith(
-                    color: FluentTheme.of(
-                      context,
-                    ).resources.textFillColorSecondary,
+                    color: FluentTheme.of(context)
+                        .resources
+                        .textFillColorSecondary,
                   ),
                 ),
                 const Spacer(),
@@ -138,6 +138,11 @@ class _InstancesPageState extends State<InstancesPage> {
                     itemBuilder: (context, index) {
                       final instance = instances[index];
                       return _InstanceRow(
+                        // Keep the row state (including an open menu) bound to
+                        // its instance instead of being reused by index when
+                        // the list changes.
+                        key: ValueKey(instance.id),
+                        controller: widget.controller,
                         instance: instance,
                         selected: instance.id == widget.selectedId,
                         onOpen: () => widget.onOpen(instance),
@@ -147,7 +152,6 @@ class _InstancesPageState extends State<InstancesPage> {
                     },
                   ),
           ),
-
         ],
       ),
     );
@@ -156,6 +160,8 @@ class _InstancesPageState extends State<InstancesPage> {
 
 class _InstanceRow extends StatefulWidget {
   const _InstanceRow({
+    super.key,
+    required this.controller,
     required this.instance,
     required this.selected,
     required this.onOpen,
@@ -163,6 +169,7 @@ class _InstanceRow extends StatefulWidget {
     required this.onAction,
   });
 
+  final AppController controller;
   final InstanceVm instance;
   final bool selected;
   final VoidCallback onOpen;
@@ -178,7 +185,18 @@ class _InstanceRowState extends State<_InstanceRow> {
 
   @override
   void dispose() {
-    _flyout.dispose();
+    final flyout = _flyout;
+    if (flyout.isOpen && flyout.isAttached) {
+      // The row can disappear while its menu is open (for example when the
+      // instance is removed by a refresh). The flyout lives in the navigator,
+      // so it must be removed explicitly; defer it until unmounting is done.
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (flyout.isOpen) flyout.forceClose();
+        flyout.dispose();
+      });
+    } else {
+      flyout.dispose();
+    }
     super.dispose();
   }
 
@@ -265,58 +283,64 @@ class _InstanceRowState extends State<_InstanceRow> {
               ),
             ),
             const SizedBox(width: 10),
-            Button(
-              onPressed: widget.onOpen,
-              child: const Text('Settings'),
-            ),
+            Button(onPressed: widget.onOpen, child: const Text('Settings')),
             const SizedBox(width: 6),
-            FilledButton(
-              onPressed: widget.onLaunch,
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Icon(
-                    instance.running ? Symbols.stop : Symbols.play_arrow,
-                    size: 14,
-                  ),
-                  const SizedBox(width: 5),
-                  Text(instance.running ? 'Stop' : 'Launch'),
-                ],
-              ),
+            InstanceLaunchButton(
+              controller: widget.controller,
+              instance: instance,
+              onLaunch: widget.onLaunch,
             ),
             const SizedBox(width: 4),
             FlyoutTarget(
               controller: _flyout,
               child: IconButton(
                 onPressed: () => _flyout.showFlyout(
-                  builder: (context) => MenuFlyout(
-                    items: [
-                      MenuFlyoutItem(
-                        text: const Text('Duplicate'),
-                        onPressed: () => _act(_InstanceAction.duplicate),
-                      ),
-                      MenuFlyoutItem(
-                        text: const Text('Export modpack'),
-                        onPressed: () => _act(_InstanceAction.export),
-                      ),
-                      MenuFlyoutItem(
-                        text: const Text('Verify files'),
-                        onPressed: () => _act(_InstanceAction.repair),
-                      ),
-                      MenuFlyoutItem(
-                        text: const Text('Open game directory'),
-                        onPressed: () => _act(_InstanceAction.openFolder),
-                      ),
-                      const MenuFlyoutSeparator(),
-                      MenuFlyoutItem(
-                        text: Text(
-                          'Delete instance',
-                          style: TextStyle(color: Colors.red.normal),
+                  builder: (context) {
+                    final operation = widget.controller.operationFor(
+                      instance.id,
+                    );
+                    final blocked = operation != null || instance.running;
+                    return MenuFlyout(
+                      // Use the themed solid menu surface instead of the
+                      // translucent acrylic backdrop, which renders as an
+                      // incorrect grey panel on some platforms.
+                      color: FluentTheme.of(context).menuColor,
+                      items: [
+                        MenuFlyoutItem(
+                          text: const Text('Duplicate'),
+                          onPressed: blocked
+                              ? null
+                              : () => _act(_InstanceAction.duplicate),
                         ),
-                        onPressed: () => _act(_InstanceAction.delete),
-                      ),
-                    ],
-                  ),
+                        MenuFlyoutItem(
+                          text: const Text('Export modpack'),
+                          onPressed: blocked
+                              ? null
+                              : () => _act(_InstanceAction.export),
+                        ),
+                        MenuFlyoutItem(
+                          text: const Text('Verify files'),
+                          onPressed: blocked
+                              ? null
+                              : () => _act(_InstanceAction.repair),
+                        ),
+                        MenuFlyoutItem(
+                          text: const Text('Open game directory'),
+                          onPressed: () => _act(_InstanceAction.openFolder),
+                        ),
+                        const MenuFlyoutSeparator(),
+                        MenuFlyoutItem(
+                          text: Text(
+                            'Delete instance',
+                            style: TextStyle(color: Colors.red.normal),
+                          ),
+                          onPressed: blocked
+                              ? null
+                              : () => _act(_InstanceAction.delete),
+                        ),
+                      ],
+                    );
+                  },
                 ),
                 icon: const Icon(Symbols.more_vert, size: 16),
               ),

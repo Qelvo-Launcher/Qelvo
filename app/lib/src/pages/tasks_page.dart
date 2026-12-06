@@ -13,7 +13,7 @@ class TasksPage extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return AnimatedBuilder(
-      animation: controller,
+      animation: Listenable.merge([controller, controller.tasksListenable]),
       builder: (context, _) {
         final tasks = controller.tasks.reversed.toList(growable: false);
         final running = tasks.where((task) => task.status == 'running').length;
@@ -37,22 +37,12 @@ class TasksPage extends StatelessWidget {
                     ),
                     const Spacer(),
                     if (running > 0)
-                      Button(
-                        onPressed: () {
-                          for (final task in tasks.where(
-                            (task) => task.status == 'running',
-                          )) {
-                            controller.cancelTask(task.id);
-                          }
-                        },
-                        child: const Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Icon(Symbols.stop_circle, size: 15),
-                            SizedBox(width: 6),
-                            Text('CancelAll'),
-                          ],
-                        ),
+                      _CancelAllButton(
+                        controller: controller,
+                        taskIds: tasks
+                            .where((task) => task.status == 'running')
+                            .map((task) => task.id)
+                            .toList(growable: false),
                       ),
                     IconButton(
                       onPressed: controller.refresh,
@@ -90,6 +80,52 @@ class TasksPage extends StatelessWidget {
   }
 }
 
+class _CancelAllButton extends StatefulWidget {
+  const _CancelAllButton({required this.controller, required this.taskIds});
+
+  final AppController controller;
+  final List<String> taskIds;
+
+  @override
+  State<_CancelAllButton> createState() => _CancelAllButtonState();
+}
+
+class _CancelAllButtonState extends State<_CancelAllButton> {
+  bool _cancelling = false;
+
+  Future<void> _cancelAll() async {
+    if (_cancelling) return;
+    setState(() => _cancelling = true);
+    try {
+      await Future.wait(widget.taskIds.map(widget.controller.cancelTask));
+    } finally {
+      if (mounted) setState(() => _cancelling = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Button(
+      onPressed: _cancelling ? null : _cancelAll,
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          if (_cancelling)
+            const SizedBox(
+              width: 12,
+              height: 12,
+              child: ProgressRing(strokeWidth: 2),
+            )
+          else
+            const Icon(Symbols.stop_circle, size: 15),
+          const SizedBox(width: 6),
+          Text(_cancelling ? 'Cancelling…' : 'Cancel all'),
+        ],
+      ),
+    );
+  }
+}
+
 Future<void> _showTaskDetails(
   BuildContext context,
   AppController controller,
@@ -98,13 +134,14 @@ Future<void> _showTaskDetails(
   return showDialog<void>(
     context: context,
     builder: (context) => AnimatedBuilder(
-      animation: controller,
+      animation: Listenable.merge([controller, controller.tasksListenable]),
       builder: (context, _) {
         final task = controller.tasks
             .where((candidate) => candidate.id == taskId)
             .firstOrNull;
         if (task == null) {
           return ContentDialog(
+            constraints: dialogConstraints(context, maxWidth: 420),
             title: const Text('Task'),
             content: const Text('This task is no longer available.'),
             actions: [
@@ -136,6 +173,7 @@ class _TaskDetailDialog extends StatelessWidget {
     final running = task.status == 'running';
     final progress = task.progress;
     return ContentDialog(
+      constraints: dialogConstraints(context, maxWidth: 820, maxHeight: 700),
       title: Row(
         children: [
           Icon(
@@ -156,8 +194,8 @@ class _TaskDetailDialog extends StatelessWidget {
         ],
       ),
       content: SizedBox(
-        width: 700,
-        height: 520,
+        width: double.infinity,
+        height: 500,
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [

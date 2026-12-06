@@ -171,12 +171,14 @@ class TaskVm {
     required this.startedAt,
     required this.speed,
     required this.files,
+    this.instanceId,
     this.error,
     this.finishedAt,
   });
 
   final String id;
   final String kind;
+  final String? instanceId;
   final String title;
   final String status;
   final int current;
@@ -189,8 +191,47 @@ class TaskVm {
   final int? finishedAt;
 
   bool get done => status != 'running';
+  bool get running => status == 'running';
   double? get progress => total > 0 ? (current / total).clamp(0.0, 1.0) : null;
   int get filesDone => files.where((file) => file.done).length;
+}
+
+enum InstanceOperationKind {
+  launching,
+  stopping,
+  installing,
+  verifying,
+  working,
+}
+
+/// A short-lived operation that belongs to one instance, derived from the
+/// running task list. Used to drive inline progress on launch buttons and to
+/// decide which actions must be disabled while work is in flight.
+@immutable
+class InstanceOperation {
+  const InstanceOperation({
+    required this.kind,
+    required this.label,
+    this.taskId,
+    this.progress,
+    this.message,
+  });
+
+  final InstanceOperationKind kind;
+  final String label;
+  final String? taskId;
+  final double? progress;
+  final String? message;
+
+  bool get isLaunching => kind == InstanceOperationKind.launching;
+  bool get isStopping => kind == InstanceOperationKind.stopping;
+  bool get isInstalling => kind == InstanceOperationKind.installing;
+  bool get isVerifying => kind == InstanceOperationKind.verifying;
+  bool get isWorking => kind == InstanceOperationKind.working;
+  bool get blocksLaunch =>
+      isLaunching || isStopping || isInstalling || isVerifying || isWorking;
+  bool get canCancel =>
+      taskId != null && (isLaunching || isInstalling || isVerifying);
 }
 
 @immutable
@@ -327,6 +368,19 @@ class ContentHitVm {
 }
 
 @immutable
+class ContentDependencyVm {
+  const ContentDependencyVm({
+    this.projectId,
+    this.versionId,
+    required this.dependencyType,
+  });
+
+  final String? projectId;
+  final String? versionId;
+  final String dependencyType;
+}
+
+@immutable
 class ContentVersionVm {
   const ContentVersionVm({
     required this.id,
@@ -339,6 +393,7 @@ class ContentVersionVm {
     required this.fileName,
     required this.sha1,
     required this.fileSize,
+    this.dependencies = const [],
   });
 
   final String id;
@@ -351,6 +406,102 @@ class ContentVersionVm {
   final String fileName;
   final String sha1;
   final int fileSize;
+  final List<ContentDependencyVm> dependencies;
+
+  int get requiredDependencyCount => dependencies
+      .where((dependency) => dependency.dependencyType == 'required')
+      .length;
+}
+
+@immutable
+class DependencyVm {
+  const DependencyVm({
+    required this.source,
+    required this.projectId,
+    required this.versionId,
+    required this.name,
+    required this.versionNumber,
+    required this.fileName,
+    required this.downloadUrl,
+    required this.sha1,
+    required this.fileSize,
+    required this.dependencyType,
+    required this.installed,
+    required this.installedVersion,
+    required this.installedVersionId,
+    required this.installedFileName,
+    required this.installable,
+  });
+
+  final String source;
+  final String projectId;
+  final String versionId;
+  final String name;
+  final String versionNumber;
+  final String fileName;
+  final String downloadUrl;
+  final String sha1;
+  final int fileSize;
+  final String dependencyType;
+  final bool installed;
+  final String installedVersion;
+  final String installedVersionId;
+  final String installedFileName;
+  final bool installable;
+
+  String get key => '$source:$projectId';
+
+  bool get versionMatches =>
+      versionId.isEmpty ||
+      installedVersionId.isEmpty ||
+      versionId == installedVersionId;
+
+  bool get needsAttention => !installed || !versionMatches;
+
+  DependencyVm copyWith({
+    bool? installed,
+    String? installedVersion,
+    String? installedVersionId,
+    String? installedFileName,
+  }) {
+    return DependencyVm(
+      source: source,
+      projectId: projectId,
+      versionId: versionId,
+      name: name,
+      versionNumber: versionNumber,
+      fileName: fileName,
+      downloadUrl: downloadUrl,
+      sha1: sha1,
+      fileSize: fileSize,
+      dependencyType: dependencyType,
+      installed: installed ?? this.installed,
+      installedVersion: installedVersion ?? this.installedVersion,
+      installedVersionId: installedVersionId ?? this.installedVersionId,
+      installedFileName: installedFileName ?? this.installedFileName,
+      installable: installable,
+    );
+  }
+}
+
+@immutable
+class DependencyGroupVm {
+  const DependencyGroupVm({required this.dependency, required this.versions});
+
+  /// The version suggested by the mod author, used as the initial selection.
+  final DependencyVm dependency;
+
+  /// Compatible versions the user can choose from, newest first. Always
+  /// includes [dependency].
+  final List<DependencyVm> versions;
+}
+
+@immutable
+class ImportedModsVm {
+  const ImportedModsVm({required this.count, required this.fileNames});
+
+  final int count;
+  final List<String> fileNames;
 }
 
 @immutable
@@ -363,6 +514,7 @@ class ModUpdateVm {
     required this.downloadUrl,
     required this.sha1,
     required this.projectId,
+    this.dependencies = const [],
   });
 
   final String fileName;
@@ -372,6 +524,11 @@ class ModUpdateVm {
   final String downloadUrl;
   final String sha1;
   final String projectId;
+  final List<ContentDependencyVm> dependencies;
+
+  int get requiredDependencyCount => dependencies
+      .where((dependency) => dependency.dependencyType == 'required')
+      .length;
 }
 
 @immutable

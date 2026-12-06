@@ -102,8 +102,11 @@ class _QelvoAppState extends State<QelvoApp> {
 
   @override
   Widget build(BuildContext context) {
+    // Only rebuild the app shell when appearance or boot state changes. Task
+    // progress and log lines use their own signals so they never force a full
+    // FluentApp rebuild.
     return ListenableBuilder(
-      listenable: _controller,
+      listenable: _controller.appearanceListenable,
       builder: (context, _) {
         final settings = _controller.settings;
         final accent = _accentFor(settings.seedColor);
@@ -128,10 +131,7 @@ class _QelvoAppState extends State<QelvoApp> {
               ? QelvoShell(controller: _controller)
               : _BootScreen(
                   error: _controller.error,
-                  onRetry: () {
-                    _controller.error = null;
-                    _controller.init();
-                  },
+                  onRetry: () => _controller.retryInit(),
                 ),
         );
       },
@@ -182,14 +182,13 @@ class _BootScreen extends StatelessWidget {
                 child: Text(
                   error!,
                   textAlign: TextAlign.center,
-                  style: theme.typography.caption?.copyWith(color: Colors.red.normal),
+                  style: theme.typography.caption?.copyWith(
+                    color: Colors.red.normal,
+                  ),
                 ),
               ),
               const SizedBox(height: 16),
-              FilledButton(
-                onPressed: onRetry,
-                child: const Text('Retry'),
-              ),
+              FilledButton(onPressed: onRetry, child: const Text('Retry')),
             ],
           ],
         ),
@@ -198,7 +197,17 @@ class _BootScreen extends StatelessWidget {
   }
 }
 
-enum AppPage { home, instances, manage, download, settings, accounts, tasks, install, about }
+enum AppPage {
+  home,
+  instances,
+  manage,
+  download,
+  settings,
+  accounts,
+  tasks,
+  install,
+  about,
+}
 
 class _Route {
   const _Route(this.page, {this.instanceId, this.installVersion});
@@ -222,6 +231,7 @@ class _QelvoShellState extends State<QelvoShell> {
   String? _selectedId;
   StreamSubscription<ToastMessage>? _toastSub;
   bool _maximized = false;
+  bool _importingPack = false;
 
   @override
   void initState() {
@@ -256,9 +266,7 @@ class _QelvoShellState extends State<QelvoShell> {
           _stack.add(const _Route(AppPage.tasks));
           break;
         case 'install':
-          _stack.add(
-            const _Route(AppPage.install, installVersion: '1.21.1'),
-          );
+          _stack.add(const _Route(AppPage.install, installVersion: '1.21.1'));
           break;
       }
     }
@@ -305,22 +313,34 @@ class _QelvoShellState extends State<QelvoShell> {
     const group = XTypeGroup(label: 'Modpack', extensions: ['mrpack', 'zip']);
     final file = await openFile(acceptedTypeGroups: const [group]);
     if (file == null || !mounted) return;
+    setState(() => _importingPack = true);
     try {
       final result = await widget.controller.importModpack(file.path);
       if (!mounted) return;
-      setState(() => _selectedId = result.instanceId);
+      setState(() {
+        _selectedId = result.instanceId;
+        _importingPack = false;
+      });
       _push(_Route(AppPage.manage, instanceId: result.instanceId));
       showToast(context, 'Importing ${result.name}');
     } catch (exception) {
-      if (mounted) showToast(context, exception.toString(), error: true);
+      if (mounted) {
+        setState(() => _importingPack = false);
+        showToast(context, exception.toString(), error: true);
+      }
     }
   }
 
   Future<void> _launch(InstanceVm instance) async {
-    if (instance.running) {
-      await widget.controller.stop(instance.id);
+    final live =
+        widget.controller.instances
+            .where((item) => item.id == instance.id)
+            .firstOrNull ??
+        instance;
+    if (live.running) {
+      await widget.controller.stop(live.id);
     } else {
-      await widget.controller.launch(instance.id);
+      await widget.controller.launch(live.id);
     }
   }
 
@@ -356,6 +376,7 @@ class _QelvoShellState extends State<QelvoShell> {
           },
           onOpenInstances: () => _push(const _Route(AppPage.instances)),
           onOpenDownload: () => _push(const _Route(AppPage.download)),
+          onOpenAccounts: () => _push(const _Route(AppPage.accounts)),
           onLaunch: _launch,
           onSelect: _selectInstance,
           onOpenFolder: _openFolder,
@@ -384,6 +405,7 @@ class _QelvoShellState extends State<QelvoShell> {
           controller: controller,
           instanceId: instance.id,
           initialName: instance.name,
+          onOpenTasks: () => _push(const _Route(AppPage.tasks)),
         );
       case AppPage.download:
         return BrowsePage(
@@ -419,9 +441,6 @@ class _QelvoShellState extends State<QelvoShell> {
   @override
   Widget build(BuildContext context) {
     final theme = FluentTheme.of(context);
-    final runningTasks = widget.controller.tasks
-        .where((task) => task.status == 'running')
-        .length;
     return DragToResizeArea(
       resizeEdgeSize: 6,
       child: Container(
@@ -433,77 +452,88 @@ class _QelvoShellState extends State<QelvoShell> {
           ),
         ),
         child: Column(
-        children: [
-          _WindowTitleBar(
-            title: _title(context),
-            canGoBack: _stack.length > 1,
-            onBack: _back,
-            runningTasks: runningTasks,
-            onTasks: () => _push(const _Route(AppPage.tasks)),
-            maximized: _maximized,
-            onMinimize: () => windowManager.minimize(),
-            onMaximize: () async {
-              if (await windowManager.isMaximized()) {
-                await windowManager.unmaximize();
-              } else {
-                await windowManager.maximize();
-              }
-              await _refreshMaximized();
-            },
-            onClose: () => windowManager.close(),
-          ),
+          children: [
+            _WindowTitleBar(
+              controller: widget.controller,
+              title: _title(context),
+              canGoBack: _stack.length > 1,
+              onBack: _back,
+              onTasks: () => _push(const _Route(AppPage.tasks)),
+              maximized: _maximized,
+              onMinimize: () => windowManager.minimize(),
+              onMaximize: () async {
+                if (await windowManager.isMaximized()) {
+                  await windowManager.unmaximize();
+                } else {
+                  await windowManager.maximize();
+                }
+                await _refreshMaximized();
+              },
+              onClose: () => windowManager.close(),
+            ),
             Expanded(
               child: Row(
                 children: [
                   _Sidebar(
-                  controller: widget.controller,
-                  page: _route.page,
-                  runningTasks: runningTasks,
-                  onNavigate: (page) {
-                    switch (page) {
-                      case AppPage.instances:
-                        _push(const _Route(AppPage.instances));
-                        break;
-                      case AppPage.download:
-                        _push(const _Route(AppPage.download));
-                        break;
-                      case AppPage.tasks:
-                        _push(const _Route(AppPage.tasks));
-                        break;
-                      case AppPage.accounts:
-                        _push(const _Route(AppPage.accounts));
-                        break;
-                      case AppPage.settings:
-                        _push(const _Route(AppPage.settings));
-                        break;
-                      case AppPage.about:
-                        _push(const _Route(AppPage.about));
-                        break;
-                      default:
-                        break;
-                    }
-                  },
-                  onHome: () => setState(() {
-                    _stack
-                      ..clear()
-                      ..add(_Route(AppPage.home));
-                  }),
-                ),
-                Container(
-                  width: 1,
-                  color: theme.resources.dividerStrokeColorDefault,
-                ),
-                Expanded(
-                  child: ListenableBuilder(
-                    listenable: widget.controller,
-                    builder: (context, _) => _content(),
+                    controller: widget.controller,
+                    page: _route.page,
+                    onNavigate: (page) {
+                      switch (page) {
+                        case AppPage.instances:
+                          _push(const _Route(AppPage.instances));
+                          break;
+                        case AppPage.download:
+                          _push(const _Route(AppPage.download));
+                          break;
+                        case AppPage.tasks:
+                          _push(const _Route(AppPage.tasks));
+                          break;
+                        case AppPage.accounts:
+                          _push(const _Route(AppPage.accounts));
+                          break;
+                        case AppPage.settings:
+                          _push(const _Route(AppPage.settings));
+                          break;
+                        case AppPage.about:
+                          _push(const _Route(AppPage.about));
+                          break;
+                        default:
+                          break;
+                      }
+                    },
+                    onHome: () => setState(() {
+                      _stack
+                        ..clear()
+                        ..add(_Route(AppPage.home));
+                    }),
                   ),
-                ),
-              ],
+                  Container(
+                    width: 1,
+                    color: theme.resources.dividerStrokeColorDefault,
+                  ),
+                  Expanded(
+                    child: Stack(
+                      children: [
+                        Positioned.fill(
+                          child: ListenableBuilder(
+                            listenable: widget.controller,
+                            builder: (context, _) => _content(),
+                          ),
+                        ),
+                        if (_importingPack)
+                          Positioned(
+                            left: 24,
+                            bottom: 24,
+                            child: _BusyPill(label: 'Reading modpack…'),
+                          ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
             ),
-          ),
-        ],
-      ),
+          ],
+        ),
       ),
     );
   }
@@ -513,24 +543,30 @@ class _Sidebar extends StatelessWidget {
   const _Sidebar({
     required this.controller,
     required this.page,
-    required this.runningTasks,
     required this.onNavigate,
     required this.onHome,
   });
 
   final AppController controller;
   final AppPage page;
-  final int runningTasks;
   final ValueChanged<AppPage> onNavigate;
   final VoidCallback onHome;
 
   @override
   Widget build(BuildContext context) {
+    return ListenableBuilder(
+      listenable: Listenable.merge([controller, controller.tasksListenable]),
+      builder: (context, _) => _build(context),
+    );
+  }
+
+  Widget _build(BuildContext context) {
     final theme = FluentTheme.of(context);
     final l = QelvoLocalizations.of(context);
     final account = controller.accounts
         .where((item) => item.active)
         .firstOrNull;
+    final runningTasks = controller.runningTaskCount;
     final homeActive = page == AppPage.home || page == AppPage.manage;
     return Container(
       width: 200,
@@ -661,7 +697,9 @@ class _NavTile extends StatelessWidget {
               borderRadius: BorderRadius.circular(4),
               border: Border(
                 left: BorderSide(
-                  color: selected ? theme.accentColor.normal : Colors.transparent,
+                  color: selected
+                      ? theme.accentColor.normal
+                      : Colors.transparent,
                   width: 3,
                 ),
               ),
@@ -712,10 +750,10 @@ class _NavTile extends StatelessWidget {
 
 class _WindowTitleBar extends StatelessWidget {
   const _WindowTitleBar({
+    required this.controller,
     required this.title,
     required this.canGoBack,
     required this.onBack,
-    required this.runningTasks,
     required this.onTasks,
     required this.maximized,
     required this.onMinimize,
@@ -723,10 +761,10 @@ class _WindowTitleBar extends StatelessWidget {
     required this.onClose,
   });
 
+  final AppController controller;
   final String title;
   final bool canGoBack;
   final VoidCallback onBack;
-  final int runningTasks;
   final VoidCallback onTasks;
   final bool maximized;
   final VoidCallback onMinimize;
@@ -735,7 +773,16 @@ class _WindowTitleBar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    return ListenableBuilder(
+      listenable: controller.tasksListenable,
+      builder: (context, _) => _build(context),
+    );
+  }
+
+  Widget _build(BuildContext context) {
     final theme = FluentTheme.of(context);
+    final running = controller.runningTaskCount;
+    final progress = controller.runningTaskProgress;
     return Container(
       height: 34,
       decoration: BoxDecoration(
@@ -778,25 +825,36 @@ class _WindowTitleBar extends StatelessWidget {
               child: const SizedBox.expand(),
             ),
           ),
-          if (runningTasks > 0)
+          if (running > 0)
             Padding(
               padding: const EdgeInsets.only(right: 4),
-              child: Button(
-                onPressed: onTasks,
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    const SizedBox(
-                      width: 10,
-                      height: 10,
-                      child: ProgressRing(strokeWidth: 1.8),
-                    ),
-                    const SizedBox(width: 6),
-                    Text(
-                      '$runningTasks task${runningTasks == 1 ? '' : 's'}',
-                      style: const TextStyle(fontSize: 11),
-                    ),
-                  ],
+              child: Tooltip(
+                message: controller.tasks
+                    .where((task) => task.running)
+                    .map((task) => task.title)
+                    .join('\n'),
+                child: Button(
+                  onPressed: onTasks,
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      SizedBox(
+                        width: 12,
+                        height: 12,
+                        child: ProgressRing(
+                          value: progress == null ? null : progress * 100,
+                          strokeWidth: 2,
+                        ),
+                      ),
+                      const SizedBox(width: 6),
+                      Text(
+                        progress == null
+                            ? '$running task${running == 1 ? '' : 's'}'
+                            : '$running · ${(progress * 100).round()}%',
+                        style: const TextStyle(fontSize: 11),
+                      ),
+                    ],
+                  ),
                 ),
               ),
             ),
@@ -866,6 +924,44 @@ class _WindowButton extends StatelessWidget {
   }
 }
 
+class _BusyPill extends StatelessWidget {
+  const _BusyPill({required this.label});
+
+  final String label;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = FluentTheme.of(context);
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+      decoration: BoxDecoration(
+        color: theme.acrylicBackgroundColor,
+        borderRadius: BorderRadius.circular(6),
+        border: Border.all(color: theme.resources.controlStrokeColorDefault),
+        boxShadow: const [
+          BoxShadow(
+            color: Color(0x33000000),
+            blurRadius: 14,
+            offset: Offset(0, 4),
+          ),
+        ],
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          const SizedBox(
+            width: 14,
+            height: 14,
+            child: ProgressRing(strokeWidth: 2),
+          ),
+          const SizedBox(width: 9),
+          Text(label, style: const TextStyle(fontSize: 12)),
+        ],
+      ),
+    );
+  }
+}
+
 class _HomePage extends StatelessWidget {
   const _HomePage({
     required this.controller,
@@ -873,6 +969,7 @@ class _HomePage extends StatelessWidget {
     required this.onManage,
     required this.onOpenInstances,
     required this.onOpenDownload,
+    required this.onOpenAccounts,
     required this.onLaunch,
     required this.onSelect,
     required this.onOpenFolder,
@@ -883,6 +980,7 @@ class _HomePage extends StatelessWidget {
   final ValueChanged<InstanceVm> onManage;
   final VoidCallback onOpenInstances;
   final VoidCallback onOpenDownload;
+  final VoidCallback onOpenAccounts;
   final Future<void> Function(InstanceVm) onLaunch;
   final ValueChanged<InstanceVm> onSelect;
   final ValueChanged<InstanceVm> onOpenFolder;
@@ -931,10 +1029,12 @@ class _HomePage extends StatelessWidget {
               Expanded(
                 flex: 3,
                 child: _CurrentInstancePanel(
+                  controller: controller,
                   instance: selected,
                   onLaunch: onLaunch,
                   onManage: onManage,
                   onInstall: onOpenDownload,
+                  onOpenAccounts: onOpenAccounts,
                   onOpenFolder: onOpenFolder,
                 ),
               ),
@@ -959,17 +1059,21 @@ class _HomePage extends StatelessWidget {
 
 class _CurrentInstancePanel extends StatelessWidget {
   const _CurrentInstancePanel({
+    required this.controller,
     required this.instance,
     required this.onLaunch,
     required this.onManage,
     required this.onInstall,
+    required this.onOpenAccounts,
     required this.onOpenFolder,
   });
 
+  final AppController controller;
   final InstanceVm? instance;
   final Future<void> Function(InstanceVm) onLaunch;
   final ValueChanged<InstanceVm> onManage;
   final VoidCallback onInstall;
+  final VoidCallback onOpenAccounts;
   final ValueChanged<InstanceVm> onOpenFolder;
 
   @override
@@ -1048,9 +1152,8 @@ class _CurrentInstancePanel extends StatelessWidget {
                                 Text(
                                   'Minecraft ${item.version}',
                                   style: theme.typography.caption?.copyWith(
-                                    color: theme
-                                        .resources
-                                        .textFillColorSecondary,
+                                    color:
+                                        theme.resources.textFillColorSecondary,
                                   ),
                                 ),
                                 if (item.loaderKind.isNotEmpty)
@@ -1068,31 +1171,12 @@ class _CurrentInstancePanel extends StatelessWidget {
                     ],
                   ),
                   const SizedBox(height: 20),
-                  SizedBox(
-                    width: double.infinity,
-                    height: 42,
-                    child: FilledButton(
-                      onPressed: () => onLaunch(item),
-                      child: Row(
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        children: [
-                          Icon(
-                            item.running
-                                ? Symbols.stop_circle
-                                : Symbols.play_arrow,
-                            size: 18,
-                          ),
-                          const SizedBox(width: 8),
-                          Text(
-                            item.running ? 'Stop game' : 'Launch game',
-                            style: const TextStyle(
-                              fontSize: 14,
-                              fontWeight: FontWeight.w600,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
+                  InstanceLaunchButton(
+                    controller: controller,
+                    instance: item,
+                    expanded: true,
+                    onLaunch: () => onLaunch(item),
+                    onNeedsAccount: onOpenAccounts,
                   ),
                   const SizedBox(height: 10),
                   Row(
@@ -1217,8 +1301,7 @@ class _InstanceQuickList extends StatelessWidget {
                           tileColor: active
                               ? WidgetStateColor.resolveWith(
                                   (_) => theme.accentColor.lightest.withValues(
-                                    alpha:
-                                        theme.brightness == Brightness.light
+                                    alpha: theme.brightness == Brightness.light
                                         ? 0.55
                                         : 0.18,
                                   ),
@@ -1254,8 +1337,7 @@ class _Tag extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = FluentTheme.of(context);
-    final tint =
-        color ?? theme.resources.textFillColorSecondary;
+    final tint = color ?? theme.resources.textFillColorSecondary;
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
       decoration: BoxDecoration(
@@ -1296,10 +1378,7 @@ class _FlowingBackground extends StatelessWidget {
               accent.normal.withValues(alpha: dark ? 0.26 : 0.30),
               base,
             ),
-            Color.alphaBlend(
-              rose.withValues(alpha: dark ? 0.16 : 0.22),
-              base,
-            ),
+            Color.alphaBlend(rose.withValues(alpha: dark ? 0.16 : 0.22), base),
           ],
         ),
       ),
@@ -1348,9 +1427,7 @@ class _Blob extends StatelessWidget {
       height: size,
       decoration: BoxDecoration(
         shape: BoxShape.circle,
-        gradient: RadialGradient(
-          colors: [color, color.withValues(alpha: 0)],
-        ),
+        gradient: RadialGradient(colors: [color, color.withValues(alpha: 0)]),
       ),
     );
   }
@@ -1416,7 +1493,8 @@ class _InstanceIcon extends StatelessWidget {
             : Image.file(
                 File(icon),
                 fit: BoxFit.cover,
-                errorBuilder: (_, __, ___) => BrandIcon('minecraft', size: size),
+                errorBuilder: (_, __, ___) =>
+                    BrandIcon('minecraft', size: size),
               ),
       ),
     );

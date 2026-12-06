@@ -15,7 +15,23 @@ pub fn launch(core: Arc<Core>, instance_id: &str) -> Result<String> {
     if core.is_running(instance_id) {
         bail!("The instance is already running");
     }
-    let task_id = core.task_start("launch", format!("Launching {}", record.name));
+    if core
+        .running_task_for(instance_id, &["install", "modpack"])
+        .is_some()
+    {
+        bail!("Wait for the installation to finish before launching");
+    }
+    if core
+        .running_task_for(instance_id, &["launch"])
+        .is_some()
+    {
+        bail!("The instance is already launching");
+    }
+    let task_id = core.task_start_for(
+        "launch",
+        format!("Launching {}", record.name),
+        Some(instance_id),
+    );
     let task_for_task = task_id.clone();
     let core_ref = Arc::clone(&core);
     let id = instance_id.to_owned();
@@ -23,9 +39,15 @@ pub fn launch(core: Arc<Core>, instance_id: &str) -> Result<String> {
         match prepare_and_spawn(Arc::clone(&core_ref), &id, &task_for_task) {
             Ok(()) => {}
             Err(error) => {
-                core_ref.task_finish(&task_for_task, Some(error.to_string()));
-                core_ref.log(&id, "error", format!("Launch failed: {error}"));
-                core_ref.toast("error", format!("Launch failed: {error}"));
+                let message = error.to_string();
+                core_ref.task_finish(&task_for_task, Some(message.clone()));
+                if message.contains("cancelled") {
+                    core_ref.log(&id, "warning", "Launch cancelled");
+                    core_ref.toast("info", "Launch cancelled");
+                } else {
+                    core_ref.log(&id, "error", format!("Launch failed: {message}"));
+                    core_ref.toast("error", format!("Launch failed: {message}"));
+                }
             }
         }
     });

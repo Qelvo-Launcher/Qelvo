@@ -8,7 +8,7 @@ import '../frb_generated.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
 // These functions are ignored because they are not marked as `pub`: `default_download_mirror`
-// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`
+// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`
 
 class AccountSummary {
   final String id;
@@ -353,6 +353,109 @@ class CreateInstanceRequest {
           memoryMaxMb == other.memoryMaxMb;
 }
 
+/// One prerequisite project and the versions the user can choose from.
+class DependencyGroup {
+  final DependencyInfo dependency;
+  final List<DependencyInfo> versions;
+
+  const DependencyGroup({required this.dependency, required this.versions});
+
+  static Future<DependencyGroup> default_() =>
+      RustLib.instance.api.crateApiTypesDependencyGroupDefault();
+
+  @override
+  int get hashCode => dependency.hashCode ^ versions.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is DependencyGroup &&
+          runtimeType == other.runtimeType &&
+          dependency == other.dependency &&
+          versions == other.versions;
+}
+
+/// A required prerequisite resolved against a specific instance. The UI uses
+/// this to show which prerequisites are already installed and to install the
+/// missing ones directly, without sending the user back to search.
+class DependencyInfo {
+  final String source;
+  final String projectId;
+  final String versionId;
+  final String name;
+  final String versionNumber;
+  final String fileName;
+  final String downloadUrl;
+  final String sha1;
+  final PlatformInt64 fileSize;
+  final String dependencyType;
+  final bool installed;
+  final String installedVersion;
+  final String installedVersionId;
+  final String installedFileName;
+  final bool installable;
+
+  const DependencyInfo({
+    required this.source,
+    required this.projectId,
+    required this.versionId,
+    required this.name,
+    required this.versionNumber,
+    required this.fileName,
+    required this.downloadUrl,
+    required this.sha1,
+    required this.fileSize,
+    required this.dependencyType,
+    required this.installed,
+    required this.installedVersion,
+    required this.installedVersionId,
+    required this.installedFileName,
+    required this.installable,
+  });
+
+  static Future<DependencyInfo> default_() =>
+      RustLib.instance.api.crateApiTypesDependencyInfoDefault();
+
+  @override
+  int get hashCode =>
+      source.hashCode ^
+      projectId.hashCode ^
+      versionId.hashCode ^
+      name.hashCode ^
+      versionNumber.hashCode ^
+      fileName.hashCode ^
+      downloadUrl.hashCode ^
+      sha1.hashCode ^
+      fileSize.hashCode ^
+      dependencyType.hashCode ^
+      installed.hashCode ^
+      installedVersion.hashCode ^
+      installedVersionId.hashCode ^
+      installedFileName.hashCode ^
+      installable.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is DependencyInfo &&
+          runtimeType == other.runtimeType &&
+          source == other.source &&
+          projectId == other.projectId &&
+          versionId == other.versionId &&
+          name == other.name &&
+          versionNumber == other.versionNumber &&
+          fileName == other.fileName &&
+          downloadUrl == other.downloadUrl &&
+          sha1 == other.sha1 &&
+          fileSize == other.fileSize &&
+          dependencyType == other.dependencyType &&
+          installed == other.installed &&
+          installedVersion == other.installedVersion &&
+          installedVersionId == other.installedVersionId &&
+          installedFileName == other.installedFileName &&
+          installable == other.installable;
+}
+
 class DeviceCodeInfo {
   final String flowId;
   final String userCode;
@@ -420,6 +523,27 @@ class ImportResult {
           instanceId == other.instanceId &&
           taskId == other.taskId &&
           name == other.name;
+}
+
+class ImportedMods {
+  final int count;
+  final List<String> fileNames;
+
+  const ImportedMods({required this.count, required this.fileNames});
+
+  static Future<ImportedMods> default_() =>
+      RustLib.instance.api.crateApiTypesImportedModsDefault();
+
+  @override
+  int get hashCode => count.hashCode ^ fileNames.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is ImportedMods &&
+          runtimeType == other.runtimeType &&
+          count == other.count &&
+          fileNames == other.fileNames;
 }
 
 class InstanceDetail {
@@ -739,6 +863,7 @@ class ModUpdate {
   final String downloadUrl;
   final String sha1;
   final String projectId;
+  final List<ContentDependency> dependencies;
 
   const ModUpdate({
     required this.fileName,
@@ -748,6 +873,7 @@ class ModUpdate {
     required this.downloadUrl,
     required this.sha1,
     required this.projectId,
+    required this.dependencies,
   });
 
   static Future<ModUpdate> default_() =>
@@ -761,7 +887,8 @@ class ModUpdate {
       latestVersion.hashCode ^
       downloadUrl.hashCode ^
       sha1.hashCode ^
-      projectId.hashCode;
+      projectId.hashCode ^
+      dependencies.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -774,7 +901,8 @@ class ModUpdate {
           latestVersion == other.latestVersion &&
           downloadUrl == other.downloadUrl &&
           sha1 == other.sha1 &&
-          projectId == other.projectId;
+          projectId == other.projectId &&
+          dependencies == other.dependencies;
 }
 
 class PackItem {
@@ -1030,6 +1158,9 @@ class TaskFileInfo {
 class TaskInfo {
   final String id;
   final String kind;
+
+  /// Instance this task belongs to, when the task is instance-scoped.
+  final String? instanceId;
   final String title;
   final String status;
   final PlatformInt64 current;
@@ -1048,6 +1179,7 @@ class TaskInfo {
   const TaskInfo({
     required this.id,
     required this.kind,
+    this.instanceId,
     required this.title,
     required this.status,
     required this.current,
@@ -1067,6 +1199,7 @@ class TaskInfo {
   int get hashCode =>
       id.hashCode ^
       kind.hashCode ^
+      instanceId.hashCode ^
       title.hashCode ^
       status.hashCode ^
       current.hashCode ^
@@ -1085,6 +1218,7 @@ class TaskInfo {
           runtimeType == other.runtimeType &&
           id == other.id &&
           kind == other.kind &&
+          instanceId == other.instanceId &&
           title == other.title &&
           status == other.status &&
           current == other.current &&

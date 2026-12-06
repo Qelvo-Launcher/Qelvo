@@ -6,6 +6,7 @@ import 'package:material_symbols_icons/symbols.dart';
 import '../controller.dart';
 import '../model.dart';
 import '../ui/brand_icons.dart';
+import '../ui/dependency_dialog.dart';
 import '../ui/widgets.dart';
 
 class BrowsePage extends StatefulWidget {
@@ -46,6 +47,8 @@ class _BrowsePageState extends State<BrowsePage> {
   String? _error;
   final Map<String, List<ContentHitVm>> _cache = {};
   final Map<String, DateTime> _cacheAt = {};
+  int _searchRequest = 0;
+  bool _searched = false;
 
   @override
   void initState() {
@@ -107,7 +110,6 @@ class _BrowsePageState extends State<BrowsePage> {
   ].join('|');
 
   Future<void> _searchContent({bool force = false}) async {
-    if (_loading) return;
     final key = _cacheKey();
     if (!force) {
       final cached = _cache[key];
@@ -115,14 +117,17 @@ class _BrowsePageState extends State<BrowsePage> {
       if (cached != null &&
           at != null &&
           DateTime.now().difference(at) < const Duration(minutes: 5)) {
+        _searchRequest++;
         setState(() {
           _hits = cached;
           _error = null;
           _loading = false;
+          _searched = true;
         });
         return;
       }
     }
+    final request = ++_searchRequest;
     setState(() {
       _loading = true;
       _error = null;
@@ -138,13 +143,14 @@ class _BrowsePageState extends State<BrowsePage> {
       );
       _cache[key] = hits;
       _cacheAt[key] = DateTime.now();
-      if (!mounted) return;
+      if (!mounted || request != _searchRequest) return;
       setState(() {
         _hits = hits;
         _loading = false;
+        _searched = true;
       });
     } catch (exception) {
-      if (!mounted) return;
+      if (!mounted || request != _searchRequest) return;
       setState(() {
         _loading = false;
         _error = exception.toString();
@@ -154,10 +160,13 @@ class _BrowsePageState extends State<BrowsePage> {
 
   void _selectTab(String type) {
     if (_type == type) return;
+    _searchRequest++;
     setState(() {
       _type = type;
       _hits = const [];
       _error = null;
+      _loading = false;
+      _searched = false;
     });
     if (type != 'game') _searchContent();
   }
@@ -169,22 +178,21 @@ class _BrowsePageState extends State<BrowsePage> {
       content: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Row(
+          Wrap(
+            spacing: 4,
+            runSpacing: 4,
             children: [
               for (final tab in _tabs)
-                Padding(
-                  padding: const EdgeInsets.only(right: 4),
-                  child: ToggleButton(
-                    checked: _type == tab.$1,
-                    onChanged: (_) => _selectTab(tab.$1),
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Icon(tab.$3, size: 14),
-                        const SizedBox(width: 6),
-                        Text(tab.$2),
-                      ],
-                    ),
+                ToggleButton(
+                  checked: _type == tab.$1,
+                  onChanged: (_) => _selectTab(tab.$1),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(tab.$3, size: 14),
+                      const SizedBox(width: 6),
+                      Text(tab.$2),
+                    ],
                   ),
                 ),
             ],
@@ -195,7 +203,9 @@ class _BrowsePageState extends State<BrowsePage> {
               Expanded(
                 child: TextBox(
                   controller: _search,
-                  placeholder: _type == 'game' ? 'Search Minecraft versions' : 'Search projects',
+                  placeholder: _type == 'game'
+                      ? 'Search Minecraft versions'
+                      : 'Search projects',
                   prefix: const Padding(
                     padding: EdgeInsets.only(left: 8),
                     child: Icon(Symbols.search, size: 15),
@@ -253,7 +263,10 @@ class _BrowsePageState extends State<BrowsePage> {
                     placeholder: const Text('Game version'),
                     isExpanded: true,
                     items: [
-                      const ComboBoxItem(value: null, child: Text('All versions')),
+                      const ComboBoxItem(
+                        value: null,
+                        child: Text('All versions'),
+                      ),
                       for (final version in _gameVersions.take(60))
                         ComboBoxItem(
                           value: version.id,
@@ -279,7 +292,10 @@ class _BrowsePageState extends State<BrowsePage> {
                       ComboBoxItem(value: 'quilt', child: Text('Quilt')),
                       ComboBoxItem(value: 'forge', child: Text('Forge')),
                       ComboBoxItem(value: 'neoforge', child: Text('NeoForge')),
-                      ComboBoxItem(value: 'legacyfabric', child: Text('Legacy')),
+                      ComboBoxItem(
+                        value: 'legacyfabric',
+                        child: Text('Legacy'),
+                      ),
                     ],
                     onChanged: (value) {
                       setState(() => _loader = value);
@@ -359,10 +375,18 @@ class _BrowsePageState extends State<BrowsePage> {
       return Center(child: ErrorBanner(message: _error!));
     }
     if (_hits.isEmpty) {
+      if (!_searched) {
+        return const EmptyState(
+          icon: Symbols.travel_explore,
+          title: 'Search for content',
+          message: 'Search mods, modpacks, resource packs and shaders on Modrinth or CurseForge.',
+        );
+      }
       return const EmptyState(
-        icon: Symbols.travel_explore,
-        title: 'Search for content',
-        message: 'Search mods, modpacks, resource packs and shaders on Modrinth or CurseForge.',
+        icon: Symbols.search_off,
+        title: 'No results',
+        message:
+            'Try a different query or loosen the version and loader filters.',
       );
     }
     return GridView.builder(
@@ -375,10 +399,7 @@ class _BrowsePageState extends State<BrowsePage> {
       itemCount: _hits.length,
       itemBuilder: (context, index) {
         final hit = _hits[index];
-        return _HitCard(
-          hit: hit,
-          onTap: () => _openProject(context, hit),
-        );
+        return _HitCard(hit: hit, onTap: () => _openProject(context, hit));
       },
     );
   }
@@ -483,15 +504,11 @@ class _HitCard extends StatelessWidget {
                               hit.iconUrl!,
                               fit: BoxFit.cover,
                               errorBuilder: (_, __, ___) => ColoredBox(
-                                color: theme
-                                    .resources
-                                    .subtleFillColorSecondary,
+                                color: theme.resources.subtleFillColorSecondary,
                                 child: Icon(
                                   Symbols.extension,
                                   size: 20,
-                                  color: theme
-                                      .resources
-                                      .textFillColorSecondary,
+                                  color: theme.resources.textFillColorSecondary,
                                 ),
                               ),
                             ),
@@ -613,6 +630,15 @@ class _ProjectDialogState extends State<_ProjectDialog> {
   String? _error;
   String? _installing;
   InstanceVm? _target;
+  int _loadRequest = 0;
+
+  int _step = 1;
+  ContentVersionVm? _pendingVersion;
+  List<DependencyGroupVm> _dependencyGroups = const [];
+  bool _loadingDependencies = false;
+  String? _dependencyError;
+  bool _hasMissingPrereqs = false;
+  bool _prereqInstalling = false;
 
   @override
   void initState() {
@@ -622,6 +648,11 @@ class _ProjectDialogState extends State<_ProjectDialog> {
   }
 
   Future<void> _load() async {
+    final request = ++_loadRequest;
+    setState(() {
+      _loading = true;
+      _error = null;
+    });
     try {
       final versions = await widget.controller.contentVersions(
         widget.hit.id,
@@ -629,13 +660,13 @@ class _ProjectDialogState extends State<_ProjectDialog> {
         gameVersion: widget.kind == 'modpack' ? null : _target?.version,
         loader: widget.kind == 'mod' ? _target?.loaderKind : null,
       );
-      if (!mounted) return;
+      if (!mounted || request != _loadRequest) return;
       setState(() {
         _versions = versions;
         _loading = false;
       });
     } catch (exception) {
-      if (!mounted) return;
+      if (!mounted || request != _loadRequest) return;
       setState(() {
         _loading = false;
         _error = exception.toString();
@@ -644,6 +675,56 @@ class _ProjectDialogState extends State<_ProjectDialog> {
   }
 
   Future<void> _install(ContentVersionVm version) async {
+    if (widget.kind == 'mod' && version.requiredDependencyCount > 0) {
+      await _openPrerequisites(version);
+      return;
+    }
+    await _installNow(version);
+  }
+
+  Future<void> _showDependencies(ContentVersionVm version) async {
+    await _openPrerequisites(version);
+  }
+
+  Future<void> _openPrerequisites(ContentVersionVm version) async {
+    final instanceId = _target?.id ?? '';
+    if (instanceId.isEmpty) {
+      showToast(context, 'Create an instance first');
+      return;
+    }
+    setState(() {
+      _step = 2;
+      _pendingVersion = version;
+      _loadingDependencies = true;
+      _dependencyError = null;
+      _dependencyGroups = const [];
+      _hasMissingPrereqs = false;
+      _prereqInstalling = false;
+    });
+    try {
+      final groups = await widget.controller.checkDependencies(
+        instanceId,
+        version.dependencies,
+        source: widget.source,
+      );
+      if (!mounted) return;
+      setState(() {
+        _dependencyGroups = groups;
+        _loadingDependencies = false;
+        _hasMissingPrereqs = groups.any(
+          (group) => group.dependency.needsAttention,
+        );
+      });
+    } catch (exception) {
+      if (!mounted) return;
+      setState(() {
+        _loadingDependencies = false;
+        _dependencyError = exception.toString();
+      });
+    }
+  }
+
+  Future<void> _installNow(ContentVersionVm version) async {
     setState(() => _installing = version.id);
     try {
       await widget.controller.installContent(
@@ -653,12 +734,9 @@ class _ProjectDialogState extends State<_ProjectDialog> {
         kind: widget.kind,
       );
       if (!mounted) return;
-      showToast(
-        context,
-        widget.kind == 'modpack'
-            ? 'Creating modpack instance'
-            : 'Installing ${version.name}',
-      );
+      // The download/install task has already been queued, so there is no
+      // reason to keep the picker open and block the user.
+      Navigator.of(context).pop();
     } catch (exception) {
       if (mounted) showToast(context, exception.toString(), error: true);
     } finally {
@@ -666,141 +744,277 @@ class _ProjectDialogState extends State<_ProjectDialog> {
     }
   }
 
+  void _backToVersions() {
+    setState(() {
+      _step = 1;
+      _pendingVersion = null;
+      _dependencyGroups = const [];
+      _dependencyError = null;
+      _loadingDependencies = false;
+      _hasMissingPrereqs = false;
+      _prereqInstalling = false;
+    });
+  }
+
   @override
   Widget build(BuildContext context) {
     final theme = FluentTheme.of(context);
+    final stepTwo = _step == 2;
     return ContentDialog(
+      constraints: dialogConstraints(context, maxWidth: 760, maxHeight: 680),
       title: Text(widget.hit.title),
       content: SizedBox(
-        width: 620,
+        width: double.infinity,
         height: 460,
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              widget.hit.description,
-              maxLines: 2,
-              overflow: TextOverflow.ellipsis,
-              style: theme.typography.caption?.copyWith(
-                color: theme.resources.textFillColorSecondary,
-              ),
-            ),
-            if (widget.kind != 'modpack') ...[
-              const SizedBox(height: 10),
-              Row(
-                children: [
-                  const Text('Install to'),
-                  const SizedBox(width: 8),
-                  SizedBox(
-                    width: 320,
-                    child: ComboBox<String>(
-                      value: _target?.id,
-                      isExpanded: true,
-                      items: [
-                        for (final instance in widget.controller.instances)
-                          ComboBoxItem(
-                            value: instance.id,
-                            child: Text(
-                              '${instance.name} · ${instance.version}',
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                            ),
-                          ),
-                      ],
-                      onChanged: (value) {
-                        final instance = widget.controller.instances
-                            .where((item) => item.id == value)
-                            .firstOrNull;
-                        if (instance != null) {
-                          setState(() => _target = instance);
-                          _load();
-                        }
-                      },
-                    ),
-                  ),
-                ],
+        child: stepTwo
+            ? _buildPrerequisiteStep(theme)
+            : _buildVersionStep(theme),
+      ),
+      actions: stepTwo
+          ? _buildPrerequisiteActions()
+          : [
+              Button(
+                onPressed: () => Navigator.pop(context),
+                child: const Text('Close'),
               ),
             ],
-            const SizedBox(height: 10),
-            Expanded(
-              child: _loading
-                  ? const Center(child: ProgressRing())
-                  : _error != null
-                  ? Center(child: ErrorBanner(message: _error!))
-                  : _versions.isEmpty
-                  ? const Center(child: Text('No compatible versions'))
-                  : ListView.separated(
-                      itemCount: _versions.length,
-                      separatorBuilder: (_, __) => const SizedBox(height: 4),
-                      itemBuilder: (context, index) {
-                        final version = _versions[index];
-                        final installing = _installing == version.id;
-                        return Card(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 12,
-                            vertical: 8,
-                          ),
-                          child: Row(
-                            children: [
-                              Expanded(
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    Text(
-                                      version.name,
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: theme.typography.body?.copyWith(
-                                        fontWeight: FontWeight.w500,
-                                      ),
-                                    ),
-                                    Text(
-                                      [
-                                        if (version.versionNumber.isNotEmpty)
-                                          version.versionNumber,
-                                        if (version.gameVersions.isNotEmpty)
-                                          version.gameVersions.first,
-                                      ].join(' · '),
-                                      style: theme.typography.caption?.copyWith(
-                                        color: theme
-                                            .resources
-                                            .textFillColorSecondary,
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                              ),
-                              SizedBox(
-                                width: 82,
-                                height: 30,
-                                child: FilledButton(
-                                  onPressed: installing || _installing != null
-                                      ? null
-                                      : () => _install(version),
-                                  child: installing
-                                      ? const SizedBox(
-                                          width: 12,
-                                          height: 12,
-                                          child: ProgressRing(strokeWidth: 2),
-                                        )
-                                      : const Text('Install'),
-                                ),
-                              ),
-                            ],
-                          ),
-                        );
-                      },
-                    ),
-            ),
-          ],
+    );
+  }
+
+  Widget _buildVersionStep(FluentThemeData theme) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          widget.hit.description,
+          maxLines: 2,
+          overflow: TextOverflow.ellipsis,
+          style: theme.typography.caption?.copyWith(
+            color: theme.resources.textFillColorSecondary,
+          ),
         ),
-      ),
-      actions: [
-        Button(
-          onPressed: () => Navigator.pop(context),
-          child: const Text('Close'),
+        if (widget.kind != 'modpack') ...[
+          const SizedBox(height: 10),
+          Row(
+            children: [
+              const Text('Install to'),
+              const SizedBox(width: 8),
+              SizedBox(
+                width: 320,
+                child: ComboBox<String>(
+                  value: _target?.id,
+                  isExpanded: true,
+                  items: [
+                    for (final instance in widget.controller.instances)
+                      ComboBoxItem(
+                        value: instance.id,
+                        child: Text(
+                          '${instance.name} · ${instance.version}',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                  ],
+                  onChanged: (value) {
+                    final instance = widget.controller.instances
+                        .where((item) => item.id == value)
+                        .firstOrNull;
+                    if (instance != null) {
+                      setState(() => _target = instance);
+                      _load();
+                    }
+                  },
+                ),
+              ),
+            ],
+          ),
+        ],
+        const SizedBox(height: 10),
+        Expanded(
+          child: _loading
+              ? const Center(child: ProgressRing())
+              : _error != null
+              ? Center(child: ErrorBanner(message: _error!))
+              : _versions.isEmpty
+              ? const Center(child: Text('No compatible versions'))
+              : ListView.separated(
+                  itemCount: _versions.length,
+                  separatorBuilder: (_, __) => const SizedBox(height: 4),
+                  itemBuilder: (context, index) {
+                    final version = _versions[index];
+                    final installing = _installing == version.id;
+                    return Card(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 12,
+                        vertical: 8,
+                      ),
+                      child: Row(
+                        children: [
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  version.name,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: theme.typography.body?.copyWith(
+                                    fontWeight: FontWeight.w500,
+                                  ),
+                                ),
+                                Text(
+                                  [
+                                    if (version.versionNumber.isNotEmpty)
+                                      version.versionNumber,
+                                    if (version.gameVersions.isNotEmpty)
+                                      version.gameVersions.first,
+                                  ].join(' · '),
+                                  style: theme.typography.caption?.copyWith(
+                                    color:
+                                        theme.resources.textFillColorSecondary,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                          if (widget.kind == 'mod' &&
+                              version.requiredDependencyCount > 0) ...[
+                            const SizedBox(width: 8),
+                            Tooltip(
+                              message: 'Review prerequisites',
+                              child: HoverButton(
+                                onPressed: () => _showDependencies(version),
+                                builder: (context, states) {
+                                  return Container(
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 8,
+                                      vertical: 3,
+                                    ),
+                                    decoration: BoxDecoration(
+                                      color: Colors.orange.normal.withValues(
+                                        alpha: states.isHovered ? 0.2 : 0.12,
+                                      ),
+                                      borderRadius: BorderRadius.circular(4),
+                                    ),
+                                    child: Row(
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        Icon(
+                                          Symbols.link,
+                                          size: 12,
+                                          color: Colors.orange.normal,
+                                        ),
+                                        const SizedBox(width: 4),
+                                        Text(
+                                          '${version.requiredDependencyCount} ${version.requiredDependencyCount == 1 ? 'prereq' : 'prereqs'}',
+                                          style: theme.typography.caption
+                                              ?.copyWith(
+                                                fontSize: 11,
+                                                color: Colors.orange.normal,
+                                                fontWeight: FontWeight.w600,
+                                              ),
+                                        ),
+                                      ],
+                                    ),
+                                  );
+                                },
+                              ),
+                            ),
+                          ],
+                          SizedBox(
+                            width: 82,
+                            height: 30,
+                            child: FilledButton(
+                              onPressed: installing || _installing != null
+                                  ? null
+                                  : () => _install(version),
+                              child: installing
+                                  ? const SizedBox(
+                                      width: 12,
+                                      height: 12,
+                                      child: ProgressRing(strokeWidth: 2),
+                                    )
+                                  : const Text('Install'),
+                            ),
+                          ),
+                        ],
+                      ),
+                    );
+                  },
+                ),
         ),
       ],
     );
+  }
+
+  Widget _buildPrerequisiteStep(FluentThemeData theme) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          'Step 2 of 2 · Prerequisites for ${_pendingVersion?.name ?? ''}',
+          style: theme.typography.caption?.copyWith(
+            color: theme.resources.textFillColorSecondary,
+          ),
+        ),
+        const SizedBox(height: 6),
+        Text(
+          'Choose a version for each prerequisite. Install the missing ones '
+          'directly below, then install the mod.',
+          style: theme.typography.caption?.copyWith(
+            color: theme.resources.textFillColorTertiary,
+            height: 1.4,
+          ),
+        ),
+        const SizedBox(height: 10),
+        Expanded(
+          child: _loadingDependencies
+              ? const Center(child: ProgressRing())
+              : _dependencyError != null
+              ? Center(child: ErrorBanner(message: _dependencyError!))
+              : DependencyEditor(
+                  controller: widget.controller,
+                  instanceId: _target?.id ?? '',
+                  groups: _dependencyGroups,
+                  onMissingChanged: (value) {
+                    if (value != _hasMissingPrereqs) {
+                      setState(() => _hasMissingPrereqs = value);
+                    }
+                  },
+                  onBusyChanged: (value) {
+                    if (value != _prereqInstalling) {
+                      setState(() => _prereqInstalling = value);
+                    }
+                  },
+                ),
+        ),
+      ],
+    );
+  }
+
+  List<Widget> _buildPrerequisiteActions() {
+    final version = _pendingVersion;
+    final busy =
+        _loadingDependencies || _prereqInstalling || _installing != null;
+    return [
+      Button(
+        onPressed: () => Navigator.pop(context),
+        child: const Text('Close'),
+      ),
+      Button(
+        onPressed: busy ? null : _backToVersions,
+        child: const Text('Back'),
+      ),
+      FilledButton(
+        onPressed: busy || version == null ? null : () => _installNow(version),
+        child: _installing != null
+            ? const SizedBox(
+                width: 12,
+                height: 12,
+                child: ProgressRing(strokeWidth: 2),
+              )
+            : Text(_hasMissingPrereqs ? 'Install anyway' : 'Install'),
+      ),
+    ];
   }
 }

@@ -54,6 +54,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  DependencyInfo dco_decode_box_autoadd_dependency_info(dynamic raw);
+
+  @protected
   PlatformInt64 dco_decode_box_autoadd_i_64(dynamic raw);
 
   @protected
@@ -86,6 +89,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   CreateInstanceRequest dco_decode_create_instance_request(dynamic raw);
 
   @protected
+  DependencyGroup dco_decode_dependency_group(dynamic raw);
+
+  @protected
+  DependencyInfo dco_decode_dependency_info(dynamic raw);
+
+  @protected
   DeviceCodeInfo dco_decode_device_code_info(dynamic raw);
 
   @protected
@@ -96,6 +105,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   ImportResult dco_decode_import_result(dynamic raw);
+
+  @protected
+  ImportedMods dco_decode_imported_mods(dynamic raw);
 
   @protected
   InstanceDetail dco_decode_instance_detail(dynamic raw);
@@ -125,10 +137,19 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   List<ContentVersion> dco_decode_list_content_version(dynamic raw);
 
   @protected
+  List<DependencyGroup> dco_decode_list_dependency_group(dynamic raw);
+
+  @protected
+  List<DependencyInfo> dco_decode_list_dependency_info(dynamic raw);
+
+  @protected
   List<InstanceSummary> dco_decode_list_instance_summary(dynamic raw);
 
   @protected
   List<JavaInfo> dco_decode_list_java_info(dynamic raw);
+
+  @protected
+  List<List<DependencyInfo>> dco_decode_list_list_dependency_info(dynamic raw);
 
   @protected
   List<LoaderBuildInfo> dco_decode_list_loader_build_info(dynamic raw);
@@ -260,6 +281,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  DependencyInfo sse_decode_box_autoadd_dependency_info(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   PlatformInt64 sse_decode_box_autoadd_i_64(SseDeserializer deserializer);
 
   @protected
@@ -294,6 +320,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  DependencyGroup sse_decode_dependency_group(SseDeserializer deserializer);
+
+  @protected
+  DependencyInfo sse_decode_dependency_info(SseDeserializer deserializer);
+
+  @protected
   DeviceCodeInfo sse_decode_device_code_info(SseDeserializer deserializer);
 
   @protected
@@ -304,6 +336,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   ImportResult sse_decode_import_result(SseDeserializer deserializer);
+
+  @protected
+  ImportedMods sse_decode_imported_mods(SseDeserializer deserializer);
 
   @protected
   InstanceDetail sse_decode_instance_detail(SseDeserializer deserializer);
@@ -339,12 +374,27 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  List<DependencyGroup> sse_decode_list_dependency_group(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  List<DependencyInfo> sse_decode_list_dependency_info(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   List<InstanceSummary> sse_decode_list_instance_summary(
     SseDeserializer deserializer,
   );
 
   @protected
   List<JavaInfo> sse_decode_list_java_info(SseDeserializer deserializer);
+
+  @protected
+  List<List<DependencyInfo>> sse_decode_list_list_dependency_info(
+    SseDeserializer deserializer,
+  );
 
   @protected
   List<LoaderBuildInfo> sse_decode_list_loader_build_info(
@@ -496,6 +546,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_box_autoadd_dependency_info(
+    DependencyInfo self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_box_autoadd_i_64(
     PlatformInt64 self,
     SseSerializer serializer,
@@ -544,6 +600,18 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_dependency_group(
+    DependencyGroup self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_dependency_info(
+    DependencyInfo self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_device_code_info(
     DeviceCodeInfo self,
     SseSerializer serializer,
@@ -557,6 +625,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_encode_import_result(ImportResult self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_imported_mods(ImportedMods self, SseSerializer serializer);
 
   @protected
   void sse_encode_instance_detail(
@@ -604,6 +675,18 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_list_dependency_group(
+    List<DependencyGroup> self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_list_dependency_info(
+    List<DependencyInfo> self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_list_instance_summary(
     List<InstanceSummary> self,
     SseSerializer serializer,
@@ -611,6 +694,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_encode_list_java_info(List<JavaInfo> self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_list_list_dependency_info(
+    List<List<DependencyInfo>> self,
+    SseSerializer serializer,
+  );
 
   @protected
   void sse_encode_list_loader_build_info(

@@ -158,10 +158,24 @@ impl Core {
     }
 
     pub fn save_settings(&self, settings: Settings) -> Result<()> {
+        let mirror_changed = {
+            let current = self.settings.read();
+            current.download_mirror != settings.download_mirror
+        };
+        let root_changed = {
+            let current = self.settings.read();
+            current.game_root != settings.game_root
+        };
         self.store.save_settings(&settings)?;
         *self.settings.write() = settings;
-        self.apply_download_mirror();
-        self.ensure_base_dirs()?;
+        // Mirror detection can take several seconds on a cold cache, so only
+        // re-run it when the source actually changes.
+        if mirror_changed {
+            self.apply_download_mirror();
+        }
+        if root_changed {
+            self.ensure_base_dirs()?;
+        }
         Ok(())
     }
 
@@ -326,10 +340,20 @@ impl Core {
     }
 
     pub fn task_start(&self, kind: &str, title: impl Into<String>) -> String {
+        self.task_start_for(kind, title, None)
+    }
+
+    pub fn task_start_for(
+        &self,
+        kind: &str,
+        title: impl Into<String>,
+        instance_id: Option<&str>,
+    ) -> String {
         let id = uuid::Uuid::new_v4().simple().to_string();
         let task = TaskInfo {
             id: id.clone(),
             kind: kind.to_owned(),
+            instance_id: instance_id.map(str::to_owned),
             title: title.into(),
             status: "running".to_owned(),
             current: 0,
@@ -341,12 +365,43 @@ impl Core {
             speed: 0.0,
             files: Vec::new(),
         };
-        self.tasks.lock().insert(id.clone(), task.clone());
+        {
+            let mut tasks = self.tasks.lock();
+            tasks.insert(id.clone(), task.clone());
+            // Keep the task list bounded without ever dropping running work.
+            let mut finished: Vec<(i64, String)> = tasks
+                .values()
+                .filter(|entry| entry.status != "running")
+                .map(|entry| (entry.started_at, entry.id.clone()))
+                .collect();
+            const MAX_FINISHED_TASKS: usize = 80;
+            if finished.len() > MAX_FINISHED_TASKS {
+                let overflow = finished.len() - MAX_FINISHED_TASKS;
+                finished.sort_by_key(|(started_at, _)| *started_at);
+                for (_, stale) in finished.into_iter().take(overflow) {
+                    tasks.remove(&stale);
+                }
+            }
+        }
         self.task_notifies
             .lock()
             .insert(id.clone(), Arc::new(tokio::sync::Notify::new()));
         self.emit_task(&task, false);
         id
+    }
+
+    /// Returns a running task scoped to `instance_id`. An empty `kinds` list
+    /// matches every kind of task.
+    pub fn running_task_for(&self, instance_id: &str, kinds: &[&str]) -> Option<TaskInfo> {
+        self.tasks
+            .lock()
+            .values()
+            .find(|task| {
+                task.status == "running"
+                    && task.instance_id.as_deref() == Some(instance_id)
+                    && (kinds.is_empty() || kinds.contains(&task.kind.as_str()))
+            })
+            .cloned()
     }
 
     pub fn is_task_cancelled(&self, id: &str) -> bool {

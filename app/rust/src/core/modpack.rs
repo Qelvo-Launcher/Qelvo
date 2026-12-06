@@ -72,7 +72,11 @@ pub fn import(core: Arc<Core>, archive_path: &str, name_override: Option<String>
     let root = core.game_root();
     let instance_dir = core.store.instance_dir(&root, &instance_id)?;
     let record = core.store.load_instance(&root, &instance_id)?;
-    let task_id = core.task_start("modpack", format!("Importing modpack {}", plan.name));
+    let task_id = core.task_start_for(
+        "modpack",
+        format!("Importing modpack {}", plan.name),
+        Some(&instance_id),
+    );
     let core_ref = Arc::clone(&core);
     let id_for_task = instance_id.clone();
     let pack_name = plan.name.clone();

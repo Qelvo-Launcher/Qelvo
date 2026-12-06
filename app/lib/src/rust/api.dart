@@ -82,8 +82,10 @@ Future<String> setInstanceIcon({required String id, required String source}) =>
 Future<int> importWorlds({required String id, required List<String> paths}) =>
     RustLib.instance.api.crateApiImportWorlds(id: id, paths: paths);
 
-Future<int> importMods({required String id, required List<String> paths}) =>
-    RustLib.instance.api.crateApiImportMods(id: id, paths: paths);
+Future<ImportedMods> importMods({
+  required String id,
+  required List<String> paths,
+}) => RustLib.instance.api.crateApiImportMods(id: id, paths: paths);
 
 Future<int> importPacks({
   required String id,
@@ -201,6 +203,42 @@ Future<String> installModrinthVersion({
   instanceId: instanceId,
   version: version,
   kind: kind,
+);
+
+Future<List<DependencyGroup>> checkDependencies({
+  required String instanceId,
+  required List<ContentDependency> dependencies,
+  required String source,
+}) => RustLib.instance.api.crateApiCheckDependencies(
+  instanceId: instanceId,
+  dependencies: dependencies,
+  source: source,
+);
+
+Future<List<DependencyGroup>> checkLocalModDependencies({
+  required String instanceId,
+  required List<String> fileNames,
+}) => RustLib.instance.api.crateApiCheckLocalModDependencies(
+  instanceId: instanceId,
+  fileNames: fileNames,
+);
+
+Future<List<List<DependencyInfo>>> listDependencyVersions({
+  required String instanceId,
+  required List<DependencyInfo> dependencies,
+  required bool includeAll,
+}) => RustLib.instance.api.crateApiListDependencyVersions(
+  instanceId: instanceId,
+  dependencies: dependencies,
+  includeAll: includeAll,
+);
+
+Future<String> installDependency({
+  required String instanceId,
+  required DependencyInfo dependency,
+}) => RustLib.instance.api.crateApiInstallDependency(
+  instanceId: instanceId,
+  dependency: dependency,
 );
 
 Future<List<ContentHit>> searchCurseforge({

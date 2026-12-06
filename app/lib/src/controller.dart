@@ -16,6 +16,13 @@ class ToastMessage {
   final bool error;
 }
 
+/// A tiny [ChangeNotifier] used to publish high-frequency updates (task
+/// progress, log lines) without rebuilding every page that listens to the
+/// controller as a whole.
+class _Signal extends ChangeNotifier {
+  void ping() => notifyListeners();
+}
+
 class AppController extends ChangeNotifier {
   bool initialized = false;
   bool busy = false;
@@ -55,8 +62,154 @@ class AppController extends ChangeNotifier {
 
   /// Set by the shell so pages can request a navigation change.
   void Function(int index)? requestNavigation;
+
+  final _tasksSignal = _Signal();
+  final _logSignal = _Signal();
+  final _appearanceSignal = _Signal();
+  String? _appearanceKey;
+
+  /// Listen to this for task progress instead of the whole controller.
+  Listenable get tasksListenable => _tasksSignal;
+  Listenable get logsListenable => _logSignal;
+  Listenable get appearanceListenable => _appearanceSignal;
+
   Timer? _refreshDebounce;
+  Timer? _taskDebounce;
   bool _refreshing = false;
+  bool _refreshPending = false;
+  bool _tasksRefreshing = false;
+  bool _tasksRefreshPending = false;
+  bool _disposed = false;
+
+  /// Instance ids whose launch was requested but whose task has not shown up
+  /// in the task list yet.
+  final Map<String, String> _pendingLaunchTasks = {};
+  final Set<String> _stopping = {};
+  final Set<String> _busyInstances = {};
+  final Map<String, String> _busyInstanceLabels = {};
+
+  bool get hasAccount => accounts.isNotEmpty;
+
+  bool isInstanceBusy(String id) => _busyInstances.contains(id);
+  String? busyLabelFor(String id) => _busyInstanceLabels[id];
+
+  bool isStopping(String id) => _stopping.contains(id);
+
+  bool isLaunching(String id) {
+    if (_pendingLaunchTasks.containsKey(id)) return true;
+    final task = taskForInstance(id, kinds: const {'launch'});
+    return task != null;
+  }
+
+  bool isInstalling(String id) =>
+      taskForInstance(id, kinds: const {'install', 'modpack'}) != null;
+
+  TaskVm? taskForInstance(
+    String id, {
+    Set<String>? kinds,
+    bool includeFinished = false,
+  }) {
+    for (var index = tasks.length - 1; index >= 0; index--) {
+      final task = tasks[index];
+      if (task.instanceId != id) continue;
+      if (!includeFinished && !task.running) continue;
+      if (kinds != null && !kinds.contains(task.kind)) continue;
+      return task;
+    }
+    return null;
+  }
+
+  /// Describes the operation currently blocking an instance, if any.
+  InstanceOperation? operationFor(String id) {
+    final busyLabel = _busyInstanceLabels[id];
+    if (busyLabel != null) {
+      return InstanceOperation(
+        kind: InstanceOperationKind.working,
+        label: busyLabel,
+      );
+    }
+    if (_stopping.contains(id)) {
+      return const InstanceOperation(
+        kind: InstanceOperationKind.stopping,
+        label: 'Stopping…',
+      );
+    }
+    final pending = _pendingLaunchTasks.containsKey(id);
+    final launch = taskForInstance(id, kinds: const {'launch'});
+    if (pending || launch != null) {
+      final progress = launch?.progress;
+      return InstanceOperation(
+        kind: InstanceOperationKind.launching,
+        label: progress == null
+            ? 'Launching…'
+            : 'Launching ${(progress * 100).round()}%',
+        taskId: launch?.id ?? _pendingLaunchTasks[id],
+        progress: progress,
+        message: launch?.message,
+      );
+    }
+    final install = taskForInstance(id, kinds: const {'install'});
+    if (install != null) {
+      final verifying = install.title.startsWith('Repairing');
+      final progress = install.progress;
+      final verb = verifying ? 'Verifying' : 'Installing';
+      return InstanceOperation(
+        kind: verifying
+            ? InstanceOperationKind.verifying
+            : InstanceOperationKind.installing,
+        label: progress == null
+            ? '$verb…'
+            : '$verb ${(progress * 100).round()}%',
+        taskId: install.id,
+        progress: progress,
+        message: install.message,
+      );
+    }
+    final pack = taskForInstance(id, kinds: const {'modpack'});
+    if (pack != null) {
+      final progress = pack.progress;
+      return InstanceOperation(
+        kind: InstanceOperationKind.installing,
+        label: progress == null
+            ? 'Installing…'
+            : 'Installing ${(progress * 100).round()}%',
+        taskId: pack.id,
+        progress: progress,
+        message: pack.message,
+      );
+    }
+    final export = taskForInstance(id, kinds: const {'export'});
+    if (export != null) {
+      return InstanceOperation(
+        kind: InstanceOperationKind.working,
+        label: 'Exporting…',
+        taskId: export.id,
+        progress: export.progress,
+        message: export.message,
+      );
+    }
+    return null;
+  }
+
+  int get runningTaskCount =>
+      tasks.where((task) => task.status == 'running').length;
+
+  /// Aggregate progress across running tasks, used by the title bar.
+  double? get runningTaskProgress {
+    var current = 0;
+    var total = 0;
+    var measured = false;
+    for (final task in tasks) {
+      if (!task.running) continue;
+      if (task.total > 0) {
+        current += task.current;
+        total += task.total;
+        measured = true;
+      }
+    }
+    if (!measured || total <= 0) return null;
+    return (current / total).clamp(0.0, 1.0);
+  }
 
   Future<void> init() async {
     if (initialized) return;
@@ -67,10 +220,12 @@ class AppController extends ChangeNotifier {
       version = await _resolveVersion(snapshot.version);
       _events = rust.eventStream().listen(_onEvent);
       initialized = true;
+      _publishAppearance();
       notifyListeners();
       unawaited(_refreshTasks());
     } catch (exception) {
       error = 'Initialization failed: $exception';
+      _publishAppearance();
       notifyListeners();
     }
   }
@@ -88,6 +243,27 @@ class AppController extends ChangeNotifier {
       // The plugin is best-effort; never let it block startup.
     }
     return fallback;
+  }
+
+  Future<void> retryInit() async {
+    error = null;
+    _publishAppearance();
+    notifyListeners();
+    await init();
+  }
+
+  void _publishAppearance() {
+    if (_disposed) return;
+    final key = [
+      initialized,
+      error != null,
+      settings.themeMode,
+      settings.seedColor,
+      settings.language,
+    ].join('|');
+    if (key == _appearanceKey) return;
+    _appearanceKey = key;
+    _appearanceSignal.ping();
   }
 
   void _applySnapshot(rt.AppSnapshot snapshot) {
@@ -110,7 +286,15 @@ class AppController extends ChangeNotifier {
         }),
       );
     }
+    if (_stopping.isNotEmpty) {
+      final stillStopping = _stopping.where(running.contains).length;
+      if (stillStopping != _stopping.length) {
+        _stopping.retainWhere(running.contains);
+        if (!_disposed) _tasksSignal.ping();
+      }
+    }
     _snapshotSeen = true;
+    _publishAppearance();
   }
 
   InstanceVm _instance(rt.InstanceSummary value) => InstanceVm(
@@ -174,6 +358,7 @@ class AppController extends ChangeNotifier {
   TaskVm _task(rt.TaskInfo value) => TaskVm(
     id: value.id,
     kind: value.kind,
+    instanceId: value.instanceId,
     title: value.title,
     status: value.status,
     current: value.current,
@@ -197,11 +382,10 @@ class AppController extends ChangeNotifier {
   );
 
   void _onEvent(rt.CoreEvent event) {
+    if (_disposed) return;
     switch (event.kind) {
       case 'toast':
-        _toasts.add(
-          ToastMessage(event.message, error: event.level == 'error'),
-        );
+        _toasts.add(ToastMessage(event.message, error: event.level == 'error'));
         break;
       case 'log':
         final id = event.instanceId;
@@ -212,11 +396,13 @@ class AppController extends ChangeNotifier {
             buffer.removeRange(0, buffer.length - 3000);
           }
           _logRevision++;
-          notifyListeners();
+          // Log lines can arrive hundreds of times per second. Only the log
+          // views listen to this signal, so the rest of the UI stays calm.
+          _logSignal.ping();
         }
         break;
       case 'task':
-        _scheduleRefresh();
+        _scheduleTaskRefresh();
         break;
       case 'instances':
       case 'accounts':
@@ -229,37 +415,82 @@ class AppController extends ChangeNotifier {
   int _logRevision = 0;
   int get logRevision => _logRevision;
 
+  /// Throttles full snapshot refreshes. Scheduling does not reset the timer,
+  /// otherwise a steady stream of events could starve the UI update forever.
   void _scheduleRefresh() {
-    _refreshDebounce?.cancel();
-    _refreshDebounce = Timer(const Duration(milliseconds: 200), () {
+    if (_refreshDebounce?.isActive ?? false) return;
+    _refreshDebounce = Timer(const Duration(milliseconds: 180), () {
       unawaited(refresh());
     });
   }
 
+  void _scheduleTaskRefresh() {
+    if (_taskDebounce?.isActive ?? false) return;
+    _taskDebounce = Timer(const Duration(milliseconds: 150), () {
+      unawaited(_refreshTasks());
+    });
+  }
+
+  void _setTasks(List<TaskVm> value) {
+    tasks = List<TaskVm>.unmodifiable(value);
+    final runningIds = instances
+        .where((instance) => instance.running)
+        .map((instance) => instance.id)
+        .toSet();
+    _pendingLaunchTasks.removeWhere((instanceId, taskId) {
+      if (runningIds.contains(instanceId)) return true;
+      if (taskId.isEmpty) return false;
+      final task = tasks.where((entry) => entry.id == taskId).firstOrNull;
+      return task != null && !task.running;
+    });
+    if (!_disposed) _tasksSignal.ping();
+  }
+
   Future<void> refresh() async {
-    if (!initialized || _refreshing) return;
+    if (!initialized) return;
+    if (_refreshing) {
+      _refreshPending = true;
+      return;
+    }
     _refreshing = true;
     try {
       final snapshot = await rust.getSnapshot();
       _applySnapshot(snapshot);
       final remoteTasks = await rust.listTasks();
-      tasks = remoteTasks.map(_task).toList(growable: false);
+      _setTasks(remoteTasks.map(_task).toList(growable: false));
       error = null;
     } catch (exception) {
       error = exception.toString();
+      _publishAppearance();
     } finally {
       _refreshing = false;
-      notifyListeners();
+      if (_refreshPending && !_disposed) {
+        _refreshPending = false;
+        _scheduleRefresh();
+      }
+      if (!_disposed) notifyListeners();
     }
   }
 
   Future<void> _refreshTasks() async {
     if (!initialized) return;
+    if (_tasksRefreshing) {
+      _tasksRefreshPending = true;
+      return;
+    }
+    _tasksRefreshing = true;
     try {
       final remoteTasks = await rust.listTasks();
-      tasks = remoteTasks.map(_task).toList(growable: false);
-      notifyListeners();
-    } catch (_) {}
+      _setTasks(remoteTasks.map(_task).toList(growable: false));
+    } catch (_) {
+      // A failed task poll should not interrupt the UI.
+    } finally {
+      _tasksRefreshing = false;
+      if (_tasksRefreshPending) {
+        _tasksRefreshPending = false;
+        _scheduleTaskRefresh();
+      }
+    }
   }
 
   Future<void> cancelTask(String id) async {
@@ -288,45 +519,126 @@ class AppController extends ChangeNotifier {
     }
   }
 
-  Future<void> launch(String id) => _guard(
-    () async {
-      await rust.launchInstance(id: id);
-    },
-    refreshAfter: false,
-  );
+  Future<void> launch(String id) async {
+    if (operationFor(id) != null) return;
+    if (instances.any((instance) => instance.id == id && instance.running)) {
+      return;
+    }
+    if (!hasAccount) {
+      _toasts.add(
+        const ToastMessage(
+          'Add a Minecraft account before launching the game',
+          error: true,
+        ),
+      );
+      return;
+    }
+    _pendingLaunchTasks[id] = '';
+    _tasksSignal.ping();
+    try {
+      final taskId = await rust.launchInstance(id: id);
+      _pendingLaunchTasks[id] = taskId;
+      await _refreshTasks();
+    } catch (exception) {
+      _pendingLaunchTasks.remove(id);
+      _tasksSignal.ping();
+      _toasts.add(ToastMessage(exception.toString(), error: true));
+    }
+  }
 
-  Future<void> stop(String id) => _guard(
-    () async {
+  Future<void> stop(String id) async {
+    if (_stopping.contains(id)) return;
+    _stopping.add(id);
+    _tasksSignal.ping();
+    try {
       await rust.stopInstance(id: id);
-    },
-    refreshAfter: false,
-  );
+      // `_stopping` is cleared once a snapshot reports the process as gone.
+    } catch (exception) {
+      _stopping.remove(id);
+      _tasksSignal.ping();
+      _toasts.add(ToastMessage(exception.toString(), error: true));
+    }
+  }
 
-  Future<void> deleteInstance(String id) => _guard(
-    () async {
+  Future<void> deleteInstance(String id) async {
+    final instance = instances.where((item) => item.id == id).firstOrNull;
+    if (instance != null && instance.running) {
+      _toasts.add(
+        const ToastMessage('Stop the game before deleting it', error: true),
+      );
+      return;
+    }
+    final operation = operationFor(id);
+    if (operation != null) {
+      _toasts.add(
+        ToastMessage(
+          '${operation.label} Wait for the current operation to finish.',
+          error: true,
+        ),
+      );
+      return;
+    }
+    await _guard(() async {
       await rust.deleteInstance(id: id);
-    },
-  );
+    });
+  }
 
-  Future<void> duplicateInstance(String id) => _guard(
-    () async {
-      await rust.duplicateInstance(id: id);
-    },
-  );
+  Future<void> duplicateInstance(String id) async {
+    if (operationFor(id) != null) return;
+    await _runInstanceBusy(
+      id,
+      'Duplicating…',
+      () => rust.duplicateInstance(id: id),
+      refreshAfter: true,
+    );
+  }
 
-  Future<void> repairInstance(String id) => _guard(
-    () async {
-      await rust.repairInstance(id: id);
-    },
-    refreshAfter: false,
-  );
+  Future<void> repairInstance(String id) async {
+    if (operationFor(id) != null) return;
+    await _runInstanceTask(id, () => rust.repairInstance(id: id));
+  }
 
-  Future<void> openInstanceDir(String id) => _guard(
-    () async {
-      await rust.openInstanceDir(id: id);
-    },
-    refreshAfter: false,
-  );
+  Future<void> _runInstanceBusy(
+    String id,
+    String label,
+    Future<void> Function() action, {
+    bool refreshAfter = false,
+  }) async {
+    if (_busyInstances.contains(id)) return;
+    _busyInstances.add(id);
+    _busyInstanceLabels[id] = label;
+    _tasksSignal.ping();
+    try {
+      await action();
+      if (refreshAfter) await refresh();
+    } catch (exception) {
+      _toasts.add(ToastMessage(exception.toString(), error: true));
+    } finally {
+      _busyInstances.remove(id);
+      _busyInstanceLabels.remove(id);
+      if (!_disposed) _tasksSignal.ping();
+    }
+  }
+
+  Future<void> _runInstanceTask(
+    String id,
+    Future<String> Function() action,
+  ) async {
+    try {
+      final taskId = await action();
+      _pendingLaunchTasks.remove(id);
+      _tasksSignal.ping();
+      if (taskId.isNotEmpty) {
+        await _refreshTasks();
+      }
+    } catch (exception) {
+      _toasts.add(ToastMessage(exception.toString(), error: true));
+    }
+  }
+
+  Future<void> openInstanceDir(String id) => _guard(() async {
+    await rust.openInstanceDir(id: id);
+  }, refreshAfter: false);
 
   Future<InstanceDetailVm> detail(String id) async {
     return _detail(await rust.getInstance(id: id));
@@ -352,16 +664,21 @@ class AppController extends ChangeNotifier {
         ? await rust.installNewInstance(request: request)
         : await rust.createInstance(request: request);
     await refresh();
+    // The install task starts immediately; fetch it so the instance page can
+    // show progress without waiting for the next poll.
+    unawaited(_refreshTasks());
     return _instance(summary);
   }
 
-  Future<void> updateInstance(rt.UpdateInstanceRequest request) => _guard(
-    () async {
-      await rust.updateInstance(request: request);
-    },
-  );
+  Future<void> updateInstance(rt.UpdateInstanceRequest request) =>
+      _guard(() async {
+        await rust.updateInstance(request: request);
+      });
 
-  Future<List<VersionVm>> versions({bool snapshots = false, bool old = false}) async {
+  Future<List<VersionVm>> versions({
+    bool snapshots = false,
+    bool old = false,
+  }) async {
     final values = await rust.listVersions(
       includeSnapshots: snapshots,
       includeOld: old,
@@ -416,29 +733,141 @@ class AppController extends ChangeNotifier {
   }
 
   Future<void> setModEnabled(String id, String fileName, bool enabled) =>
-      _guard(
-        () async {
-          await rust.setModEnabled(
-            id: id,
-            fileName: fileName,
-            enabled: enabled,
-          );
-        },
-        refreshAfter: false,
+      _guard(() async {
+        await rust.setModEnabled(id: id, fileName: fileName, enabled: enabled);
+      }, refreshAfter: false);
+
+  Future<void> deleteMod(String id, String fileName) => _guard(() async {
+    await rust.deleteMod(id: id, fileName: fileName);
+  }, refreshAfter: false);
+
+  Future<ImportedModsVm> importMods(String id, List<String> paths) async {
+    final result = await rust.importMods(id: id, paths: paths);
+    await refresh();
+    return ImportedModsVm(count: result.count, fileNames: result.fileNames);
+  }
+
+  Future<List<DependencyGroupVm>> checkDependencies(
+    String instanceId,
+    List<ContentDependencyVm> dependencies, {
+    String source = 'modrinth',
+  }) async {
+    if (dependencies.isEmpty) return const [];
+    final values = await rust.checkDependencies(
+      instanceId: instanceId,
+      dependencies: dependencies
+          .map(
+            (dependency) => rt.ContentDependency(
+              projectId: dependency.projectId,
+              versionId: dependency.versionId,
+              dependencyType: dependency.dependencyType,
+            ),
+          )
+          .toList(growable: false),
+      source: source,
+    );
+    return values.map(_dependencyGroup).toList(growable: false);
+  }
+
+  Future<List<DependencyGroupVm>> checkLocalModDependencies(
+    String instanceId,
+    List<String> fileNames,
+  ) async {
+    if (fileNames.isEmpty) return const [];
+    final values = await rust.checkLocalModDependencies(
+      instanceId: instanceId,
+      fileNames: fileNames,
+    );
+    return values.map(_dependencyGroup).toList(growable: false);
+  }
+
+  Future<String> installDependency(
+    String instanceId,
+    DependencyVm dependency,
+  ) async {
+    final taskId = await rust.installDependency(
+      instanceId: instanceId,
+      dependency: _toRustDependency(dependency),
+    );
+    await _refreshTasks();
+    return taskId;
+  }
+
+  Future<List<List<DependencyVm>>> listDependencyVersions(
+    String instanceId,
+    List<DependencyVm> dependencies, {
+    bool includeAll = false,
+  }) async {
+    if (dependencies.isEmpty) return const [];
+    final values = await rust.listDependencyVersions(
+      instanceId: instanceId,
+      dependencies: dependencies.map(_toRustDependency).toList(growable: false),
+      includeAll: includeAll,
+    );
+    return values
+        .map((versions) => versions.map(_dependency).toList(growable: false))
+        .toList(growable: false);
+  }
+
+  rt.DependencyInfo _toRustDependency(DependencyVm dependency) =>
+      rt.DependencyInfo(
+        source: dependency.source,
+        projectId: dependency.projectId,
+        versionId: dependency.versionId,
+        name: dependency.name,
+        versionNumber: dependency.versionNumber,
+        fileName: dependency.fileName,
+        downloadUrl: dependency.downloadUrl,
+        sha1: dependency.sha1,
+        fileSize: dependency.fileSize,
+        dependencyType: dependency.dependencyType,
+        installed: dependency.installed,
+        installedVersion: dependency.installedVersion,
+        installedVersionId: dependency.installedVersionId,
+        installedFileName: dependency.installedFileName,
+        installable: dependency.installable,
       );
 
-  Future<void> deleteMod(String id, String fileName) => _guard(
-    () async {
-      await rust.deleteMod(id: id, fileName: fileName);
-    },
-    refreshAfter: false,
+  /// Polls the task list until [taskId] is no longer running. Returns the final
+  /// task, or `null` on timeout.
+  Future<TaskVm?> awaitTask(
+    String taskId, {
+    Duration timeout = const Duration(minutes: 10),
+  }) async {
+    final deadline = DateTime.now().add(timeout);
+    while (DateTime.now().isBefore(deadline)) {
+      final values = await rust.listTasks();
+      _setTasks(values.map(_task).toList(growable: false));
+      final task = tasks.where((task) => task.id == taskId).firstOrNull;
+      if (task != null && !task.running) return task;
+      await Future<void>.delayed(const Duration(milliseconds: 300));
+    }
+    return null;
+  }
+
+  DependencyVm _dependency(rt.DependencyInfo value) => DependencyVm(
+    source: value.source,
+    projectId: value.projectId,
+    versionId: value.versionId,
+    name: value.name,
+    versionNumber: value.versionNumber,
+    fileName: value.fileName,
+    downloadUrl: value.downloadUrl,
+    sha1: value.sha1,
+    fileSize: value.fileSize,
+    dependencyType: value.dependencyType,
+    installed: value.installed,
+    installedVersion: value.installedVersion,
+    installedVersionId: value.installedVersionId,
+    installedFileName: value.installedFileName,
+    installable: value.installable,
   );
 
-  Future<int> importMods(String id, List<String> paths) async {
-    final count = await rust.importMods(id: id, paths: paths);
-    await refresh();
-    return count;
-  }
+  DependencyGroupVm _dependencyGroup(rt.DependencyGroup value) =>
+      DependencyGroupVm(
+        dependency: _dependency(value.dependency),
+        versions: value.versions.map(_dependency).toList(growable: false),
+      );
 
   Future<InstanceFilesVm> instanceFiles(String id) async {
     final value = await rust.instanceFiles(id: id);
@@ -500,35 +929,25 @@ class AppController extends ChangeNotifier {
     return count;
   }
 
-  Future<void> deletePack(String id, String kind, String fileName) => _guard(
-    () async {
-      await rust.deletePack(id: id, kind: kind, fileName: fileName);
-    },
-    refreshAfter: false,
-  );
+  Future<void> deletePack(String id, String kind, String fileName) =>
+      _guard(() async {
+        await rust.deletePack(id: id, kind: kind, fileName: fileName);
+      }, refreshAfter: false);
 
-  Future<void> deleteWorld(String id, String folder) => _guard(
-    () async {
-      await rust.deleteWorld(id: id, folder: folder);
-    },
-    refreshAfter: false,
-  );
+  Future<void> deleteWorld(String id, String folder) => _guard(() async {
+    await rust.deleteWorld(id: id, folder: folder);
+  }, refreshAfter: false);
 
   Future<String> backupWorld(String id, String folder) =>
       rust.backupWorld(id: id, folder: folder);
 
-  Future<void> deleteScreenshot(String id, String fileName) => _guard(
-    () async {
-      await rust.deleteScreenshot(id: id, fileName: fileName);
-    },
-    refreshAfter: false,
-  );
+  Future<void> deleteScreenshot(String id, String fileName) => _guard(() async {
+    await rust.deleteScreenshot(id: id, fileName: fileName);
+  }, refreshAfter: false);
 
-  Future<void> addOfflineAccount(String name) => _guard(
-    () async {
-      await rust.addOfflineAccount(name: name);
-    },
-  );
+  Future<void> addOfflineAccount(String name) => _guard(() async {
+    await rust.addOfflineAccount(name: name);
+  });
 
   Future<rt.DeviceCodeInfo> startMicrosoftLogin() async {
     final info = await rust.startMicrosoftLogin();
@@ -556,17 +975,13 @@ class AppController extends ChangeNotifier {
     }
   }
 
-  Future<void> setActiveAccount(String id) => _guard(
-    () async {
-      await rust.setActiveAccount(id: id);
-    },
-  );
+  Future<void> setActiveAccount(String id) => _guard(() async {
+    await rust.setActiveAccount(id: id);
+  });
 
-  Future<void> removeAccount(String id) => _guard(
-    () async {
-      await rust.removeAccount(id: id);
-    },
-  );
+  Future<void> removeAccount(String id) => _guard(() async {
+    await rust.removeAccount(id: id);
+  });
 
   Future<void> saveSettings({
     required String gameRoot,
@@ -634,11 +1049,9 @@ class AppController extends ChangeNotifier {
     );
   }
 
-  Future<void> installJava(int major) => _guard(
-    () async {
-      await rust.installJava(major: major, packageType: 'jre');
-    },
-  );
+  Future<void> installJava(int major) => _guard(() async {
+    await rust.installJava(major: major, packageType: 'jre');
+  });
 
   Future<List<ContentHitVm>> search(
     String query, {
@@ -713,54 +1126,69 @@ class AppController extends ChangeNotifier {
             fileName: value.fileName,
             sha1: value.sha1,
             fileSize: value.fileSize,
+            dependencies: value.dependencies
+                .map(
+                  (dependency) => ContentDependencyVm(
+                    projectId: dependency.projectId,
+                    versionId: dependency.versionId,
+                    dependencyType: dependency.dependencyType,
+                  ),
+                )
+                .toList(growable: false),
           ),
         )
         .toList(growable: false);
   }
 
-  Future<void> installContent(
+  Future<String> installContent(
     String instanceId,
     ContentVersionVm version, {
     String source = 'modrinth',
     String kind = 'mod',
-  }) => _guard(
-    () async {
-      if (source == 'curseforge') {
-        await rust.installCurseforgeVersion(
-          instanceId: instanceId,
-          projectId: int.parse(version.projectId),
-          fileId: int.parse(version.id),
+  }) async {
+    final String taskId;
+    if (source == 'curseforge') {
+      taskId = await rust.installCurseforgeVersion(
+        instanceId: instanceId,
+        projectId: int.parse(version.projectId),
+        fileId: int.parse(version.id),
+        fileName: version.fileName,
+        kind: kind,
+      );
+    } else {
+      taskId = await rust.installModrinthVersion(
+        instanceId: instanceId,
+        version: rt.ContentVersion(
+          id: version.id,
+          projectId: version.projectId,
+          name: version.name,
+          versionNumber: version.versionNumber,
+          gameVersions: version.gameVersions,
+          loaders: version.loaders,
+          downloadUrl: version.downloadUrl,
           fileName: version.fileName,
-          kind: kind,
-        );
-      } else {
-        await rust.installModrinthVersion(
-          instanceId: instanceId,
-          version: rt.ContentVersion(
-            id: version.id,
-            projectId: version.projectId,
-            name: version.name,
-            versionNumber: version.versionNumber,
-            gameVersions: version.gameVersions,
-            loaders: version.loaders,
-            downloadUrl: version.downloadUrl,
-            fileName: version.fileName,
-            sha1: version.sha1,
-            fileSize: version.fileSize,
-            dependencies: const [],
-          ),
-          kind: kind,
-        );
-      }
-    },
-    refreshAfter: false,
-  );
+          sha1: version.sha1,
+          fileSize: version.fileSize,
+          dependencies: version.dependencies
+              .map(
+                (dependency) => rt.ContentDependency(
+                  projectId: dependency.projectId,
+                  versionId: dependency.versionId,
+                  dependencyType: dependency.dependencyType,
+                ),
+              )
+              .toList(growable: false),
+        ),
+        kind: kind,
+      );
+    }
+    await _refreshTasks();
+    return taskId;
+  }
 
-  Future<void> setInstanceIcon(String id, String source) => _guard(
-    () async {
-      await rust.setInstanceIcon(id: id, source: source);
-    },
-  );
+  Future<void> setInstanceIcon(String id, String source) => _guard(() async {
+    await rust.setInstanceIcon(id: id, source: source);
+  });
 
   Future<int> importWorlds(String id, List<String> paths) async {
     final count = await rust.importWorlds(id: id, paths: paths);
@@ -780,38 +1208,54 @@ class AppController extends ChangeNotifier {
             downloadUrl: value.downloadUrl,
             sha1: value.sha1,
             projectId: value.projectId,
+            dependencies: value.dependencies
+                .map(
+                  (dependency) => ContentDependencyVm(
+                    projectId: dependency.projectId,
+                    versionId: dependency.versionId,
+                    dependencyType: dependency.dependencyType,
+                  ),
+                )
+                .toList(growable: false),
           ),
         )
         .toList(growable: false);
   }
 
-  Future<void> applyModUpdate(String id, ModUpdateVm update) => _guard(
-    () async {
-      await rust.applyModUpdate(
-        instanceId: id,
-        update: rt.ModUpdate(
-          fileName: update.fileName,
-          name: update.name,
-          currentVersion: update.currentVersion,
-          latestVersion: update.latestVersion,
-          downloadUrl: update.downloadUrl,
-          sha1: update.sha1,
-          projectId: update.projectId,
-        ),
-      );
-    },
-    refreshAfter: false,
-  );
+  Future<String> applyModUpdate(String id, ModUpdateVm update) async {
+    final taskId = await rust.applyModUpdate(
+      instanceId: id,
+      update: rt.ModUpdate(
+        fileName: update.fileName,
+        name: update.name,
+        currentVersion: update.currentVersion,
+        latestVersion: update.latestVersion,
+        downloadUrl: update.downloadUrl,
+        sha1: update.sha1,
+        projectId: update.projectId,
+        dependencies: update.dependencies
+            .map(
+              (dependency) => rt.ContentDependency(
+                projectId: dependency.projectId,
+                versionId: dependency.versionId,
+                dependencyType: dependency.dependencyType,
+              ),
+            )
+            .toList(growable: false),
+      ),
+    );
+    await _refreshTasks();
+    return taskId;
+  }
 
-  Future<void> refreshAccount(String id) => _guard(
-    () async {
-      await rust.refreshAccount(id: id);
-    },
-  );
+  Future<void> refreshAccount(String id) => _guard(() async {
+    await rust.refreshAccount(id: id);
+  });
 
   Future<ImportVm> importModpack(String path) async {
     final result = await rust.importModpack(path: path, name: null);
     await refresh();
+    unawaited(_refreshTasks());
     return ImportVm(
       instanceId: result.instanceId,
       taskId: result.taskId,
@@ -819,8 +1263,14 @@ class AppController extends ChangeNotifier {
     );
   }
 
-  Future<String> exportModpack(String id, String destination) =>
-      rust.exportModpack(instanceId: id, destination: destination);
+  Future<String> exportModpack(String id, String destination) async {
+    final taskId = await rust.exportModpack(
+      instanceId: id,
+      destination: destination,
+    );
+    await _refreshTasks();
+    return taskId;
+  }
 
   Future<ServerStatusVm> pingServer(String host, int port) async {
     final value = await rust.pingServer(host: host, port: port);
@@ -841,30 +1291,32 @@ class AppController extends ChangeNotifier {
     final values = await rust.getLogs(id: id, limit: BigInt.from(2000));
     logs[id] = values;
     _logRevision++;
-    notifyListeners();
+    _logSignal.ping();
   }
 
   Future<void> clearLogs(String id) async {
     await rust.clearLogs(id: id);
     logs.remove(id);
     _logRevision++;
-    notifyListeners();
+    _logSignal.ping();
   }
 
   Future<String> uploadLog(String id) => rust.uploadLog(id: id);
 
-  Future<void> openPath(String path) => _guard(
-    () async {
-      await rust.openPath(path: path);
-    },
-    refreshAfter: false,
-  );
+  Future<void> openPath(String path) => _guard(() async {
+    await rust.openPath(path: path);
+  }, refreshAfter: false);
 
   @override
   void dispose() {
+    _disposed = true;
     _refreshDebounce?.cancel();
+    _taskDebounce?.cancel();
     _events?.cancel();
     _toasts.close();
+    _tasksSignal.dispose();
+    _logSignal.dispose();
+    _appearanceSignal.dispose();
     super.dispose();
   }
 }

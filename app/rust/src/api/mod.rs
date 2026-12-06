@@ -96,7 +96,17 @@ pub fn update_instance(request: UpdateInstanceRequest) -> Result<InstanceDetail,
 }
 
 pub fn delete_instance(id: String) -> Result<(), String> {
-    instances::delete(core()?, &id).map_err(failure)
+    let core = core()?;
+    if core.is_running(&id) {
+        return Err("Stop the game before deleting this instance".to_owned());
+    }
+    if core
+        .running_task_for(&id, &["install", "modpack", "launch", "export", "download"])
+        .is_some()
+    {
+        return Err("Wait for the running task to finish first".to_owned());
+    }
+    instances::delete(core, &id).map_err(failure)
 }
 
 pub fn duplicate_instance(id: String) -> Result<InstanceSummary, String> {
@@ -105,9 +115,22 @@ pub fn duplicate_instance(id: String) -> Result<InstanceSummary, String> {
 
 pub fn repair_instance(id: String) -> Result<String, String> {
     let core = core()?.clone();
+    if core.is_running(&id) {
+        return Err("Stop the game before verifying its files".to_owned());
+    }
+    if core
+        .running_task_for(&id, &["install", "modpack", "launch"])
+        .is_some()
+    {
+        return Err("Another operation is already running for this instance".to_owned());
+    }
     let root = core.game_root();
     let record = core.store.load_instance(&root, &id).map_err(failure)?;
-    let task_id = core.task_start("install", format!("Repairing {}", record.name));
+    let task_id = core.task_start_for(
+        "install",
+        format!("Repairing {}", record.name),
+        Some(&record.id),
+    );
     let core_ref = Arc::clone(&core);
     let task_for_task = task_id.clone();
     let id_for_task = id.clone();
@@ -120,8 +143,13 @@ pub fn repair_instance(id: String) -> Result<String, String> {
                 core_ref.notify_instances();
             }
             Err(error) => {
-                core_ref.task_finish(&task_for_task, Some(error.to_string()));
-                core_ref.log(&id_for_task, "error", error.to_string());
+                let message = error.to_string();
+                core_ref.task_finish(&task_for_task, Some(message.clone()));
+                if message.contains("cancelled") {
+                    core_ref.log(&id_for_task, "warning", "Verification cancelled");
+                } else {
+                    core_ref.log(&id_for_task, "error", message);
+                }
             }
         }
     });
@@ -173,12 +201,15 @@ pub fn import_worlds(id: String, paths: Vec<String>) -> Result<u32, String> {
     Ok(count)
 }
 
-pub fn import_mods(id: String, paths: Vec<String>) -> Result<u32, String> {
+pub fn import_mods(id: String, paths: Vec<String>) -> Result<ImportedMods, String> {
     let core = core()?;
-    let count = mods::import(&core, &id, paths).map_err(failure)?;
+    let file_names = mods::import(&core, &id, paths).map_err(failure)?;
     core.notify_instances();
-    core.toast("success", format!("Imported {count} files"));
-    Ok(count)
+    core.toast("success", format!("Imported {} files", file_names.len()));
+    Ok(ImportedMods {
+        count: file_names.len() as u32,
+        file_names,
+    })
 }
 
 pub fn import_packs(id: String, kind: String, paths: Vec<String>) -> Result<u32, String> {
@@ -332,6 +363,37 @@ pub fn install_modrinth_version(
     kind: String,
 ) -> Result<String, String> {
     content::install_modrinth_version(core()?, &instance_id, version, &kind).map_err(failure)
+}
+
+pub fn check_dependencies(
+    instance_id: String,
+    dependencies: Vec<ContentDependency>,
+    source: String,
+) -> Result<Vec<DependencyGroup>, String> {
+    content::check_dependencies(core()?, &instance_id, dependencies, &source).map_err(failure)
+}
+
+pub fn check_local_mod_dependencies(
+    instance_id: String,
+    file_names: Vec<String>,
+) -> Result<Vec<DependencyGroup>, String> {
+    content::check_local_mod_dependencies(core()?, &instance_id, file_names).map_err(failure)
+}
+
+pub fn list_dependency_versions(
+    instance_id: String,
+    dependencies: Vec<DependencyInfo>,
+    include_all: bool,
+) -> Result<Vec<Vec<DependencyInfo>>, String> {
+    content::list_dependency_versions(core()?, &instance_id, dependencies, include_all)
+        .map_err(failure)
+}
+
+pub fn install_dependency(
+    instance_id: String,
+    dependency: DependencyInfo,
+) -> Result<String, String> {
+    content::install_dependency(core()?, &instance_id, dependency).map_err(failure)
 }
 
 pub fn search_curseforge(

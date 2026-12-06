@@ -1,3 +1,5 @@
+use std::collections::{HashMap, HashSet, VecDeque};
+use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -8,7 +10,8 @@ use serde_json::Value;
 use sha1::{Digest, Sha1};
 
 use crate::api::types::{
-    ContentDependency, ContentHit, ContentVersion, ModUpdate, ServerStatusInfo,
+    ContentDependency, ContentHit, ContentVersion, DependencyGroup, DependencyInfo, ModUpdate,
+    ServerStatusInfo,
 };
 use crate::core::mods;
 use crate::core::{Core, now_millis};
@@ -125,13 +128,1117 @@ fn version_to_content(version: ferinth::structures::version::Version) -> Option<
         dependencies: version
             .dependencies
             .into_iter()
-            .map(|dependency| ContentDependency {
-                project_id: dependency.project_id,
-                version_id: dependency.version_id,
-                dependency_type: format!("{:?}", dependency.dependency_type).to_lowercase(),
-            })
+            .map(dependency_to_content)
             .collect(),
     })
+}
+
+fn dependency_to_content(
+    dependency: ferinth::structures::version::Dependency,
+) -> ContentDependency {
+    ContentDependency {
+        project_id: dependency.project_id,
+        version_id: dependency.version_id,
+        dependency_type: match dependency.dependency_type {
+            ferinth::structures::version::DependencyType::Required => "required",
+            ferinth::structures::version::DependencyType::Optional => "optional",
+            ferinth::structures::version::DependencyType::Incompatible => "incompatible",
+            ferinth::structures::version::DependencyType::Embedded => "embedded",
+            ferinth::structures::version::DependencyType::Other => "other",
+        }
+        .to_owned(),
+    }
+}
+
+struct InstanceContext {
+    game_version: Option<String>,
+    loader: Option<String>,
+}
+
+fn instance_context(core: &Core, instance_id: &str) -> InstanceContext {
+    let root = core.game_root();
+    let Ok(record) = core.store.load_instance(&root, instance_id) else {
+        return InstanceContext {
+            game_version: None,
+            loader: None,
+        };
+    };
+    InstanceContext {
+        game_version: Some(record.version),
+        loader: record.loader.map(|loader| match loader.kind.as_str() {
+            "legacyfabric" => "legacy-fabric".to_owned(),
+            other => other.to_owned(),
+        }),
+    }
+}
+
+#[derive(Clone, Default)]
+struct InstalledVersion {
+    version_id: String,
+    version_number: String,
+    file_name: String,
+}
+
+#[derive(Default)]
+struct InstalledMods {
+    modrinth: HashMap<String, InstalledVersion>,
+    curseforge: HashMap<i64, InstalledVersion>,
+}
+
+struct JarHash {
+    file_name: String,
+    sha1: String,
+    murmur: u32,
+}
+
+#[derive(Default)]
+struct ModIndex {
+    hashes: Vec<JarHash>,
+    modrinth_versions: HashMap<String, ferinth::structures::version::Version>,
+    curseforge_files: HashMap<u32, Value>,
+    installed: InstalledMods,
+}
+
+fn hash_installed_jars(core: &Core, instance_id: &str) -> Result<Vec<JarHash>> {
+    let dir = mods::mods_dir(core, instance_id)?;
+    let mut result = Vec::new();
+    let Ok(entries) = fs::read_dir(&dir) else {
+        return Ok(result);
+    };
+    for entry in entries {
+        let entry = entry?;
+        if !entry.file_type()?.is_file() {
+            continue;
+        }
+        let file_name = entry.file_name().to_string_lossy().to_string();
+        let lower = file_name.to_ascii_lowercase();
+        if !(lower.ends_with(".jar") || lower.ends_with(".jar.disabled")) {
+            continue;
+        }
+        let Ok(bytes) = fs::read(entry.path()) else {
+            continue;
+        };
+        result.push(JarHash {
+            file_name,
+            sha1: hex::encode(Sha1::digest(&bytes)),
+            murmur: curseforge_murmur2(&bytes),
+        });
+    }
+    Ok(result)
+}
+
+/// MurmurHash2, 32 bit, as used by CurseForge fingerprints.
+fn murmur2(data: &[u8]) -> u32 {
+    const M: u32 = 0x5bd1_e995;
+    const R: u32 = 24;
+    let mut hash = 1u32 ^ (data.len() as u32);
+    let mut index = 0;
+    while index + 4 <= data.len() {
+        let mut value = u32::from_le_bytes([
+            data[index],
+            data[index + 1],
+            data[index + 2],
+            data[index + 3],
+        ]);
+        value = value.wrapping_mul(M);
+        value ^= value >> R;
+        value = value.wrapping_mul(M);
+        hash = hash.wrapping_mul(M);
+        hash ^= value;
+        index += 4;
+    }
+    let remainder = data.len() - index;
+    if remainder >= 3 {
+        hash ^= (data[index + 2] as u32) << 16;
+    }
+    if remainder >= 2 {
+        hash ^= (data[index + 1] as u32) << 8;
+    }
+    if remainder >= 1 {
+        hash ^= data[index] as u32;
+        hash = hash.wrapping_mul(M);
+    }
+    hash ^= hash >> 13;
+    hash = hash.wrapping_mul(M);
+    hash ^= hash >> 15;
+    hash
+}
+
+fn curseforge_murmur2(data: &[u8]) -> u32 {
+    // CurseForge fingerprints ignore ASCII whitespace.
+    let filtered: Vec<u8> = data
+        .iter()
+        .copied()
+        .filter(|byte| !matches!(*byte, b'\t' | b'\n' | b'\r' | b' '))
+        .collect();
+    murmur2(&filtered)
+}
+
+fn curseforge_key(core: &Core) -> Option<String> {
+    core.settings_snapshot()
+        .curseforge_api_key
+        .filter(|key| !key.trim().is_empty())
+}
+
+fn modrinth_versions_for_hashes(
+    core: &Core,
+    hashes: &[String],
+) -> HashMap<String, ferinth::structures::version::Version> {
+    let mut result = HashMap::new();
+    if hashes.is_empty() {
+        return result;
+    }
+    let client = ferinth();
+    for chunk in hashes.chunks(100) {
+        if let Ok(versions) =
+            core.runtime
+                .block_on(client.version_get_from_multiple_hashes(chunk.to_vec()))
+        {
+            result.extend(versions);
+        }
+    }
+    result
+}
+
+fn curseforge_matches_for_hashes(core: &Core, hashes: &[u32]) -> HashMap<u32, Value> {
+    let mut result = HashMap::new();
+    let Some(key) = curseforge_key(core) else {
+        return result;
+    };
+    if hashes.is_empty() {
+        return result;
+    }
+    for chunk in hashes.chunks(100) {
+        let body = serde_json::json!({ "fingerprints": chunk });
+        let response = core.runtime.block_on(async {
+            core.http
+                .post(format!("{CURSEFORGE_BASE}/fingerprints"))
+                .header("x-api-key", &key)
+                .json(&body)
+                .send()
+                .await?
+                .json::<Value>()
+                .await
+        });
+        let Ok(value) = response else {
+            continue;
+        };
+        let Some(matches) = value
+            .get("data")
+            .and_then(|data| data.get("exactMatches"))
+            .and_then(Value::as_array)
+        else {
+            continue;
+        };
+        for item in matches {
+            let Some(file) = item.get("file") else {
+                continue;
+            };
+            let Some(fingerprint) = file
+                .get("fileFingerprint")
+                .and_then(|value| value.as_u64().or_else(|| value.as_i64().map(|v| v as u64)))
+            else {
+                continue;
+            };
+            result.insert(fingerprint as u32, file.clone());
+        }
+    }
+    result
+}
+
+fn collect_installed_mods(
+    hashes: &[JarHash],
+    modrinth_versions: &HashMap<String, ferinth::structures::version::Version>,
+    curseforge_files: &HashMap<u32, Value>,
+) -> InstalledMods {
+    let mut installed = InstalledMods::default();
+    let by_sha1: HashMap<&str, &JarHash> = hashes
+        .iter()
+        .map(|hash| (hash.sha1.as_str(), hash))
+        .collect();
+    for (sha1, version) in modrinth_versions {
+        let Some(hash) = by_sha1.get(sha1.as_str()) else {
+            continue;
+        };
+        installed
+            .modrinth
+            .entry(version.project_id.clone())
+            .or_insert(InstalledVersion {
+                version_id: version.id.clone(),
+                version_number: version.version_number.clone(),
+                file_name: hash.file_name.clone(),
+            });
+    }
+    for (fingerprint, file) in curseforge_files {
+        let Some(hash) = hashes.iter().find(|hash| hash.murmur == *fingerprint) else {
+            continue;
+        };
+        let Some(mod_id) = file.get("modId").and_then(Value::as_i64) else {
+            continue;
+        };
+        installed
+            .curseforge
+            .entry(mod_id)
+            .or_insert(InstalledVersion {
+                version_id: file
+                    .get("id")
+                    .and_then(Value::as_i64)
+                    .map(|id| id.to_string())
+                    .unwrap_or_default(),
+                version_number: file
+                    .get("displayName")
+                    .and_then(Value::as_str)
+                    .or_else(|| file.get("fileName").and_then(Value::as_str))
+                    .unwrap_or_default()
+                    .to_owned(),
+                file_name: hash.file_name.clone(),
+            });
+    }
+    installed
+}
+
+fn build_mod_index(core: &Core, instance_id: &str) -> Result<ModIndex> {
+    let hashes = hash_installed_jars(core, instance_id)?;
+    let sha1s: Vec<String> = hashes.iter().map(|hash| hash.sha1.clone()).collect();
+    let fingerprints: Vec<u32> = hashes.iter().map(|hash| hash.murmur).collect();
+    let modrinth_versions = modrinth_versions_for_hashes(core, &sha1s);
+    let curseforge_files = curseforge_matches_for_hashes(core, &fingerprints);
+    let installed = collect_installed_mods(&hashes, &modrinth_versions, &curseforge_files);
+    Ok(ModIndex {
+        hashes,
+        modrinth_versions,
+        curseforge_files,
+        installed,
+    })
+}
+
+fn resolve_modrinth_version(
+    core: &Core,
+    dependency: &ContentDependency,
+    context: &InstanceContext,
+) -> Option<ferinth::structures::version::Version> {
+    let client = ferinth();
+    if let Some(version_id) = dependency
+        .version_id
+        .as_deref()
+        .filter(|id| !id.is_empty())
+    {
+        if let Ok(version) = core.runtime.block_on(client.version_get(version_id)) {
+            return Some(version);
+        }
+    }
+    let project_id = dependency
+        .project_id
+        .as_deref()
+        .filter(|id| !id.is_empty())?;
+    let loaders: Option<Vec<&str>> = context.loader.as_deref().map(|loader| vec![loader]);
+    let games: Option<Vec<&str>> = context
+        .game_version
+        .as_deref()
+        .map(|version| vec![version]);
+    if let Ok(mut versions) = core.runtime.block_on(client.version_list_filtered(
+        project_id,
+        loaders.as_deref(),
+        games.as_deref(),
+        None,
+    )) {
+        versions.sort_by(|a, b| b.date_published.cmp(&a.date_published));
+        if let Some(version) = versions.into_iter().next() {
+            return Some(version);
+        }
+    }
+    if loaders.is_some() || games.is_some() {
+        return None;
+    }
+    let mut versions = core.runtime.block_on(client.version_list(project_id)).ok()?;
+    versions.sort_by(|a, b| b.date_published.cmp(&a.date_published));
+    versions.into_iter().next()
+}
+
+fn resolve_modrinth_dependency(
+    core: &Core,
+    dependency: &ContentDependency,
+    context: &InstanceContext,
+    installed: &InstalledMods,
+) -> (DependencyInfo, Vec<ContentDependency>) {
+    let project_id = dependency.project_id.clone().unwrap_or_default();
+    let base = DependencyInfo {
+        source: "modrinth".to_owned(),
+        project_id: project_id.clone(),
+        version_id: dependency.version_id.clone().unwrap_or_default(),
+        dependency_type: dependency.dependency_type.clone(),
+        name: if project_id.is_empty() {
+            "Unknown prerequisite".to_owned()
+        } else {
+            project_id.clone()
+        },
+        ..DependencyInfo::default()
+    };
+    let Some(version) = resolve_modrinth_version(core, dependency, context) else {
+        return (base, Vec::new());
+    };
+    let children: Vec<ContentDependency> = version
+        .dependencies
+        .iter()
+        .filter(|child| {
+            child.dependency_type == ferinth::structures::version::DependencyType::Required
+        })
+        .map(|child| dependency_to_content(child.clone()))
+        .collect();
+    let Some(file) = version
+        .files
+        .iter()
+        .find(|file| file.primary)
+        .or_else(|| version.files.first())
+    else {
+        return (base, children);
+    };
+    let name = core
+        .runtime
+        .block_on(ferinth().project_get(&version.project_id))
+        .map(|project| project.title)
+        .unwrap_or_else(|_| version.name.clone());
+    let installed_version = installed.modrinth.get(&version.project_id);
+    (
+        DependencyInfo {
+            source: "modrinth".to_owned(),
+            project_id: version.project_id.clone(),
+            version_id: version.id.clone(),
+            name,
+            version_number: version.version_number.clone(),
+            file_name: file.filename.clone(),
+            download_url: file.url.to_string(),
+            sha1: file.hashes.sha1.clone(),
+            file_size: file.size as i64,
+            dependency_type: dependency.dependency_type.clone(),
+            installed: installed_version.is_some(),
+            installed_version: installed_version
+                .map(|value| value.version_number.clone())
+                .unwrap_or_default(),
+            installed_version_id: installed_version
+                .map(|value| value.version_id.clone())
+                .unwrap_or_default(),
+            installed_file_name: installed_version
+                .map(|value| value.file_name.clone())
+                .unwrap_or_default(),
+            installable: true,
+        },
+        children,
+    )
+}
+
+fn curseforge_file_candidates(
+    core: &Core,
+    mod_id: i64,
+    context: &InstanceContext,
+    key: &str,
+    include_all: bool,
+) -> Vec<Value> {
+    let mut url = format!("{CURSEFORGE_BASE}/mods/{mod_id}/files?pageSize=50");
+    if !include_all {
+        if let Some(version) = context.game_version.as_deref().filter(|value| !value.is_empty()) {
+            url.push_str(&format!("&gameVersion={}", urlencoding(version)));
+        }
+        if let Some(loader) = context
+            .loader
+            .as_deref()
+            .and_then(curseforge_loader_id)
+        {
+            url.push_str(&format!("&modLoaderType={loader}"));
+        }
+    }
+    let Some(value) = core.runtime.block_on(async {
+        core.http
+            .get(url)
+            .header("x-api-key", key)
+            .send()
+            .await
+            .ok()?
+            .json::<Value>()
+            .await
+            .ok()
+    }) else {
+        return Vec::new();
+    };
+    let Some(items) = value.get("data").and_then(Value::as_array) else {
+        return Vec::new();
+    };
+    let game_version = if include_all {
+        None
+    } else {
+        context.game_version.as_deref()
+    };
+    let mut candidates: Vec<&Value> = items
+        .iter()
+        .filter(|file| {
+            game_version
+                .map(|version| {
+                    file.get("gameVersions")
+                        .and_then(Value::as_array)
+                        .map(|versions| {
+                            versions
+                                .iter()
+                                .any(|item| item.as_str() == Some(version))
+                        })
+                        .unwrap_or(false)
+                })
+                .unwrap_or(true)
+        })
+        .collect();
+    if candidates.is_empty() {
+        candidates = items.iter().collect();
+    }
+    candidates.sort_by(|a, b| {
+        let left = a.get("fileDate").and_then(Value::as_str).unwrap_or("");
+        let right = b.get("fileDate").and_then(Value::as_str).unwrap_or("");
+        right.cmp(left)
+    });
+    candidates.into_iter().cloned().collect()
+}
+
+fn resolve_curseforge_file(
+    core: &Core,
+    mod_id: i64,
+    context: &InstanceContext,
+    key: &str,
+) -> Option<Value> {
+    curseforge_file_candidates(core, mod_id, context, key, false)
+        .into_iter()
+        .next()
+}
+
+fn resolve_curseforge_dependency(
+    core: &Core,
+    dependency: &ContentDependency,
+    context: &InstanceContext,
+    installed: &InstalledMods,
+) -> (DependencyInfo, Vec<ContentDependency>) {
+    let project_id = dependency.project_id.clone().unwrap_or_default();
+    let base = DependencyInfo {
+        source: "curseforge".to_owned(),
+        project_id: project_id.clone(),
+        version_id: dependency.version_id.clone().unwrap_or_default(),
+        dependency_type: dependency.dependency_type.clone(),
+        name: if project_id.is_empty() {
+            "Unknown prerequisite".to_owned()
+        } else {
+            project_id.clone()
+        },
+        ..DependencyInfo::default()
+    };
+    let Ok(mod_id) = project_id.parse::<i64>() else {
+        return (base, Vec::new());
+    };
+    let Some(key) = curseforge_key(core) else {
+        return (base, Vec::new());
+    };
+    let name = core
+        .runtime
+        .block_on(async {
+            let response = core
+                .http
+                .get(format!("{CURSEFORGE_BASE}/mods/{mod_id}"))
+                .header("x-api-key", &key)
+                .send()
+                .await
+                .ok()?;
+            let value: Value = response.json().await.ok()?;
+            value
+                .get("data")
+                .and_then(|data| data.get("name"))
+                .and_then(Value::as_str)
+                .map(str::to_owned)
+        })
+        .unwrap_or_else(|| project_id.clone());
+    let Some(file) = resolve_curseforge_file(core, mod_id, context, &key) else {
+        return (DependencyInfo { name, ..base }, Vec::new());
+    };
+    let children: Vec<ContentDependency> = curseforge_dependencies(&file)
+        .into_iter()
+        .filter(|child| child.dependency_type == "required")
+        .collect();
+    let file_name = file
+        .get("fileName")
+        .and_then(Value::as_str)
+        .unwrap_or_default()
+        .to_owned();
+    let installed_version = installed.curseforge.get(&mod_id);
+    (
+        DependencyInfo {
+            source: "curseforge".to_owned(),
+            project_id: project_id.clone(),
+            version_id: file
+                .get("id")
+                .and_then(Value::as_i64)
+                .map(|id| id.to_string())
+                .unwrap_or_default(),
+            name,
+            version_number: file
+                .get("displayName")
+                .and_then(Value::as_str)
+                .unwrap_or(&file_name)
+                .to_owned(),
+            file_name,
+            download_url: file
+                .get("downloadUrl")
+                .and_then(Value::as_str)
+                .unwrap_or_default()
+                .to_owned(),
+            sha1: file
+                .get("hashes")
+                .and_then(Value::as_array)
+                .and_then(|hashes| {
+                    hashes
+                        .iter()
+                        .find(|hash| hash.get("algo").and_then(Value::as_i64) == Some(1))
+                })
+                .and_then(|hash| hash.get("value"))
+                .and_then(Value::as_str)
+                .unwrap_or_default()
+                .to_owned(),
+            file_size: file.get("fileLength").and_then(Value::as_i64).unwrap_or(0),
+            dependency_type: dependency.dependency_type.clone(),
+            installed: installed_version.is_some(),
+            installed_version: installed_version
+                .map(|value| value.version_number.clone())
+                .unwrap_or_default(),
+            installed_version_id: installed_version
+                .map(|value| value.version_id.clone())
+                .unwrap_or_default(),
+            installed_file_name: installed_version
+                .map(|value| value.file_name.clone())
+                .unwrap_or_default(),
+            installable: true,
+        },
+        children,
+    )
+}
+
+fn curseforge_dependencies(file: &Value) -> Vec<ContentDependency> {
+    file.get("dependencies")
+        .and_then(Value::as_array)
+        .map(|items| {
+            items
+                .iter()
+                .filter_map(|item| {
+                    let mod_id = item.get("modId").and_then(Value::as_i64)?;
+                    let relation = item
+                        .get("relationType")
+                        .and_then(Value::as_i64)
+                        .unwrap_or(0);
+                    let dependency_type = match relation {
+                        1 => "embedded",
+                        2 => "optional",
+                        3 => "required",
+                        4 => "tool",
+                        5 => "incompatible",
+                        6 => "include",
+                        _ => "unknown",
+                    };
+                    Some(ContentDependency {
+                        project_id: Some(mod_id.to_string()),
+                        version_id: None,
+                        dependency_type: dependency_type.to_owned(),
+                    })
+                })
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+fn modrinth_candidate(
+    version: &ferinth::structures::version::Version,
+    name: &str,
+    dependency_type: &str,
+    installed: Option<&InstalledVersion>,
+) -> Option<DependencyInfo> {
+    let file = version
+        .files
+        .iter()
+        .find(|file| file.primary)
+        .or_else(|| version.files.first())?;
+    Some(DependencyInfo {
+        source: "modrinth".to_owned(),
+        project_id: version.project_id.clone(),
+        version_id: version.id.clone(),
+        name: name.to_owned(),
+        version_number: version.version_number.clone(),
+        file_name: file.filename.clone(),
+        download_url: file.url.to_string(),
+        sha1: file.hashes.sha1.clone(),
+        file_size: file.size as i64,
+        dependency_type: dependency_type.to_owned(),
+        installed: installed.is_some(),
+        installed_version: installed
+            .map(|value| value.version_number.clone())
+            .unwrap_or_default(),
+        installed_version_id: installed
+            .map(|value| value.version_id.clone())
+            .unwrap_or_default(),
+        installed_file_name: installed
+            .map(|value| value.file_name.clone())
+            .unwrap_or_default(),
+        installable: true,
+    })
+}
+
+fn modrinth_version_candidates(
+    core: &Core,
+    context: &InstanceContext,
+    info: &DependencyInfo,
+    installed: &InstalledMods,
+    include_all: bool,
+) -> Vec<DependencyInfo> {
+    if !info.installable || info.project_id.is_empty() {
+        return vec![info.clone()];
+    }
+    let loaders: Option<Vec<&str>> = context.loader.as_deref().map(|loader| vec![loader]);
+    let games: Option<Vec<&str>> = context
+        .game_version
+        .as_deref()
+        .map(|version| vec![version]);
+    let mut versions = if include_all {
+        core.runtime
+            .block_on(ferinth().version_list(&info.project_id))
+            .unwrap_or_default()
+    } else {
+        core.runtime
+            .block_on(ferinth().version_list_filtered(
+                &info.project_id,
+                loaders.as_deref(),
+                games.as_deref(),
+                None,
+            ))
+            .unwrap_or_default()
+    };
+    versions.sort_by(|a, b| b.date_published.cmp(&a.date_published));
+    let installed_version = installed.modrinth.get(&info.project_id);
+    let mut candidates: Vec<DependencyInfo> = versions
+        .iter()
+        .filter_map(|version| {
+            modrinth_candidate(
+                version,
+                &info.name,
+                &info.dependency_type,
+                installed_version,
+            )
+        })
+        .collect();
+    let mut result = Vec::new();
+    if let Some(default) = candidates
+        .iter()
+        .find(|candidate| candidate.version_id == info.version_id)
+    {
+        result.push(default.clone());
+    } else {
+        result.push(info.clone());
+    }
+    if let Some(installed_version) = installed_version {
+        if !installed_version.version_id.is_empty()
+            && !result
+                .iter()
+                .any(|candidate| candidate.version_id == installed_version.version_id)
+        {
+            result.push(DependencyInfo {
+                source: "modrinth".to_owned(),
+                project_id: info.project_id.clone(),
+                version_id: installed_version.version_id.clone(),
+                name: info.name.clone(),
+                version_number: installed_version.version_number.clone(),
+                file_name: installed_version.file_name.clone(),
+                dependency_type: info.dependency_type.clone(),
+                installed: true,
+                installed_version: installed_version.version_number.clone(),
+                installed_version_id: installed_version.version_id.clone(),
+                installed_file_name: installed_version.file_name.clone(),
+                installable: true,
+                ..DependencyInfo::default()
+            });
+        }
+    }
+    for candidate in candidates.drain(..) {
+        if candidate.version_id != info.version_id
+            && !result
+                .iter()
+                .any(|existing| existing.version_id == candidate.version_id)
+        {
+            result.push(candidate);
+        }
+    }
+    result.truncate(50);
+    result
+}
+
+fn curseforge_candidate(
+    file: &Value,
+    project_id: &str,
+    name: &str,
+    dependency_type: &str,
+    installed: Option<&InstalledVersion>,
+) -> Option<DependencyInfo> {
+    let file_name = file
+        .get("fileName")
+        .and_then(Value::as_str)
+        .unwrap_or_default()
+        .to_owned();
+    Some(DependencyInfo {
+        source: "curseforge".to_owned(),
+        project_id: project_id.to_owned(),
+        version_id: file
+            .get("id")
+            .and_then(Value::as_i64)
+            .map(|id| id.to_string())
+            .unwrap_or_default(),
+        name: name.to_owned(),
+        version_number: file
+            .get("displayName")
+            .and_then(Value::as_str)
+            .unwrap_or(&file_name)
+            .to_owned(),
+        file_name,
+        download_url: file
+            .get("downloadUrl")
+            .and_then(Value::as_str)
+            .unwrap_or_default()
+            .to_owned(),
+        sha1: file
+            .get("hashes")
+            .and_then(Value::as_array)
+            .and_then(|hashes| {
+                hashes
+                    .iter()
+                    .find(|hash| hash.get("algo").and_then(Value::as_i64) == Some(1))
+            })
+            .and_then(|hash| hash.get("value"))
+            .and_then(Value::as_str)
+            .unwrap_or_default()
+            .to_owned(),
+        file_size: file.get("fileLength").and_then(Value::as_i64).unwrap_or(0),
+        dependency_type: dependency_type.to_owned(),
+        installed: installed.is_some(),
+        installed_version: installed
+            .map(|value| value.version_number.clone())
+            .unwrap_or_default(),
+        installed_version_id: installed
+            .map(|value| value.version_id.clone())
+            .unwrap_or_default(),
+        installed_file_name: installed
+            .map(|value| value.file_name.clone())
+            .unwrap_or_default(),
+        installable: true,
+    })
+}
+
+fn curseforge_version_candidates(
+    core: &Core,
+    context: &InstanceContext,
+    info: &DependencyInfo,
+    installed: &InstalledMods,
+    include_all: bool,
+) -> Vec<DependencyInfo> {
+    if !info.installable {
+        return vec![info.clone()];
+    }
+    let Ok(mod_id) = info.project_id.parse::<i64>() else {
+        return vec![info.clone()];
+    };
+    let Some(key) = curseforge_key(core) else {
+        return vec![info.clone()];
+    };
+    let installed_version = installed.curseforge.get(&mod_id);
+    let mut candidates: Vec<DependencyInfo> =
+        curseforge_file_candidates(core, mod_id, context, &key, include_all)
+            .iter()
+            .filter_map(|file| {
+                curseforge_candidate(
+                    file,
+                    &info.project_id,
+                    &info.name,
+                    &info.dependency_type,
+                    installed_version,
+                )
+            })
+            .collect();
+    let mut result = Vec::new();
+    if let Some(default) = candidates
+        .iter()
+        .find(|candidate| candidate.version_id == info.version_id)
+    {
+        result.push(default.clone());
+    } else {
+        result.push(info.clone());
+    }
+    if let Some(installed_version) = installed_version {
+        if !installed_version.version_id.is_empty()
+            && !result
+                .iter()
+                .any(|candidate| candidate.version_id == installed_version.version_id)
+        {
+            result.push(DependencyInfo {
+                source: "curseforge".to_owned(),
+                project_id: info.project_id.clone(),
+                version_id: installed_version.version_id.clone(),
+                name: info.name.clone(),
+                version_number: installed_version.version_number.clone(),
+                file_name: installed_version.file_name.clone(),
+                dependency_type: info.dependency_type.clone(),
+                installed: true,
+                installed_version: installed_version.version_number.clone(),
+                installed_version_id: installed_version.version_id.clone(),
+                installed_file_name: installed_version.file_name.clone(),
+                installable: true,
+                ..DependencyInfo::default()
+            });
+        }
+    }
+    for candidate in candidates.drain(..) {
+        if candidate.version_id != info.version_id
+            && !result
+                .iter()
+                .any(|existing| existing.version_id == candidate.version_id)
+        {
+            result.push(candidate);
+        }
+    }
+    result.truncate(50);
+    result
+}
+
+fn dependency_groups(
+    core: &Core,
+    context: &InstanceContext,
+    installed: &InstalledMods,
+    infos: Vec<DependencyInfo>,
+) -> Vec<DependencyGroup> {
+    infos
+        .into_iter()
+        .map(|info| {
+            let versions = if info.source == "curseforge" {
+                curseforge_version_candidates(core, context, &info, installed, false)
+            } else {
+                modrinth_version_candidates(core, context, &info, installed, false)
+            };
+            DependencyGroup {
+                dependency: info,
+                versions,
+            }
+        })
+        .collect()
+}
+
+/// Lists the selectable versions for each prerequisite. `include_all` bypasses
+/// the instance's game-version/loader filter for the "Show all versions"
+/// toggle; the recommended and installed versions are always included.
+pub fn list_dependency_versions(
+    core: &Core,
+    instance_id: &str,
+    dependencies: Vec<DependencyInfo>,
+    include_all: bool,
+) -> Result<Vec<Vec<DependencyInfo>>> {
+    let context = instance_context(core, instance_id);
+    let index = build_mod_index(core, instance_id)?;
+    Ok(dependencies
+        .into_iter()
+        .map(|dependency| {
+            if dependency.source == "curseforge" {
+                curseforge_version_candidates(
+                    core,
+                    &context,
+                    &dependency,
+                    &index.installed,
+                    include_all,
+                )
+            } else {
+                modrinth_version_candidates(
+                    core,
+                    &context,
+                    &dependency,
+                    &index.installed,
+                    include_all,
+                )
+            }
+        })
+        .collect())
+}
+
+fn unresolved_dependency(name: &str, source: &str) -> DependencyInfo {
+    DependencyInfo {
+        source: source.to_owned(),
+        name: name.to_owned(),
+        dependency_type: "required".to_owned(),
+        installable: false,
+        ..DependencyInfo::default()
+    }
+}
+
+/// Resolves the required dependencies of a content version against the mods
+/// that are already installed in `instance_id`.
+fn expand_dependencies(
+    core: &Core,
+    context: &InstanceContext,
+    installed: &InstalledMods,
+    initial: Vec<(ContentDependency, String)>,
+) -> Vec<DependencyInfo> {
+    let mut result = Vec::new();
+    let mut seen = HashSet::new();
+    let mut queue: VecDeque<(ContentDependency, String)> = initial
+        .into_iter()
+        .filter(|(dependency, _)| dependency.dependency_type == "required")
+        .collect();
+    while let Some((dependency, source)) = queue.pop_front() {
+        let key = format!(
+            "{}:{}",
+            source,
+            dependency
+                .project_id
+                .clone()
+                .or_else(|| dependency.version_id.clone())
+                .unwrap_or_default()
+        );
+        if !seen.insert(key) {
+            continue;
+        }
+        let (info, children) = if source == "curseforge" {
+            resolve_curseforge_dependency(core, &dependency, context, installed)
+        } else {
+            resolve_modrinth_dependency(core, &dependency, context, installed)
+        };
+        result.push(info);
+        for child in children {
+            queue.push_back((child, source.clone()));
+        }
+    }
+    result.sort_by_key(|dependency| dependency.installed);
+    result
+}
+
+pub fn check_dependencies(
+    core: &Core,
+    instance_id: &str,
+    dependencies: Vec<ContentDependency>,
+    source: &str,
+) -> Result<Vec<DependencyGroup>> {
+    if dependencies
+        .iter()
+        .all(|dependency| dependency.dependency_type != "required")
+    {
+        return Ok(Vec::new());
+    }
+    let context = instance_context(core, instance_id);
+    let index = build_mod_index(core, instance_id)?;
+    let initial = dependencies
+        .into_iter()
+        .filter(|dependency| dependency.dependency_type == "required")
+        .map(|dependency| (dependency, source.to_owned()))
+        .collect();
+    let infos = expand_dependencies(core, &context, &index.installed, initial);
+    Ok(dependency_groups(
+        core,
+        &context,
+        &index.installed,
+        infos,
+    ))
+}
+
+/// Resolves the required dependencies introduced by locally imported jars.
+/// Modrinth jars are matched by SHA1, CurseForge jars by fingerprint, and
+/// anything else falls back to loader metadata (shown as not installable).
+pub fn check_local_mod_dependencies(
+    core: &Core,
+    instance_id: &str,
+    file_names: Vec<String>,
+) -> Result<Vec<DependencyGroup>> {
+    let context = instance_context(core, instance_id);
+    let index = build_mod_index(core, instance_id)?;
+    let targets: HashSet<String> = file_names.into_iter().collect();
+    let mut initial = Vec::new();
+    let mut unresolved = Vec::new();
+    let mut unresolved_seen = HashSet::new();
+    for hash in index
+        .hashes
+        .iter()
+        .filter(|hash| targets.contains(&hash.file_name))
+    {
+        if let Some(version) = index.modrinth_versions.get(&hash.sha1) {
+            for dependency in version.dependencies.iter().filter(|dependency| {
+                dependency.dependency_type
+                    == ferinth::structures::version::DependencyType::Required
+            }) {
+                initial.push((
+                    dependency_to_content(dependency.clone()),
+                    "modrinth".to_owned(),
+                ));
+            }
+        } else if let Some(file) = index.curseforge_files.get(&hash.murmur) {
+            for dependency in curseforge_dependencies(file)
+                .into_iter()
+                .filter(|dependency| dependency.dependency_type == "required")
+            {
+                initial.push((dependency, "curseforge".to_owned()));
+            }
+        } else {
+            let path = mods::mods_dir(core, instance_id)?.join(&hash.file_name);
+            for mod_id in mods::metadata_dependencies(&path) {
+                if unresolved_seen.insert(mod_id.clone()) {
+                    unresolved.push(unresolved_dependency(&mod_id, "local"));
+                }
+            }
+        }
+    }
+    let mut infos = expand_dependencies(core, &context, &index.installed, initial);
+    infos.extend(unresolved);
+    infos.sort_by_key(|dependency| dependency.installed);
+    Ok(dependency_groups(
+        core,
+        &context,
+        &index.installed,
+        infos,
+    ))
+}
+
+pub fn install_dependency(
+    core: &Arc<Core>,
+    instance_id: &str,
+    dependency: DependencyInfo,
+) -> Result<String> {
+    let replace_file = (!dependency.installed_file_name.is_empty())
+        .then(|| dependency.installed_file_name.clone());
+    if dependency.source == "curseforge" {
+        let project_id: i64 = dependency
+            .project_id
+            .parse()
+            .context("Invalid CurseForge project id")?;
+        let file_id: i64 = dependency
+            .version_id
+            .parse()
+            .context("Invalid CurseForge file id")?;
+        return install_curseforge_file_replacing(
+            core,
+            instance_id,
+            project_id,
+            file_id,
+            dependency.file_name,
+            "mod",
+            replace_file,
+        );
+    }
+    if !dependency.installable || dependency.download_url.is_empty() {
+        bail!("This prerequisite cannot be installed automatically");
+    }
+    let version = ContentVersion {
+        id: dependency.version_id,
+        project_id: dependency.project_id,
+        name: dependency.name,
+        version_number: dependency.version_number,
+        game_versions: Vec::new(),
+        loaders: Vec::new(),
+        download_url: dependency.download_url,
+        file_name: dependency.file_name,
+        sha1: dependency.sha1,
+        file_size: dependency.file_size,
+        dependencies: Vec::new(),
+    };
+    install_modrinth_version_replacing(core, instance_id, version, "mod", replace_file)
 }
 
 pub fn install_modrinth_version(
@@ -140,7 +1247,21 @@ pub fn install_modrinth_version(
     version: ContentVersion,
     kind: &str,
 ) -> Result<String> {
-    let task = core.task_start("download", format!("Downloading {}", version.name));
+    install_modrinth_version_replacing(core, instance_id, version, kind, None)
+}
+
+fn install_modrinth_version_replacing(
+    core: &Arc<Core>,
+    instance_id: &str,
+    version: ContentVersion,
+    kind: &str,
+    replace_file: Option<String>,
+) -> Result<String> {
+    let task = core.task_start_for(
+        "download",
+        format!("Downloading {}", version.name),
+        (!instance_id.trim().is_empty()).then_some(instance_id),
+    );
     let task_for_task = task.clone();
     let core_for_task = Arc::clone(core);
     let instance_id = instance_id.to_owned();
@@ -165,7 +1286,17 @@ pub fn install_modrinth_version(
                 &version,
                 &kind,
             )
-            .await
+            .await?;
+            if let Some(old_file) = replace_file {
+                remove_replaced_file(
+                    &core_for_task,
+                    &instance_id,
+                    &kind,
+                    &old_file,
+                    &version.file_name,
+                );
+            }
+            Ok::<_, anyhow::Error>(())
         }
         .await;
         match result {
@@ -174,6 +1305,34 @@ pub fn install_modrinth_version(
         }
     });
     Ok(task)
+}
+
+fn remove_replaced_file(
+    core: &Core,
+    instance_id: &str,
+    kind: &str,
+    old_file: &str,
+    new_file: &str,
+) {
+    if old_file.is_empty() {
+        return;
+    }
+    let Ok(dir) = target_directory(core, instance_id, kind) else {
+        return;
+    };
+    let old_name = safe_file_name(old_file);
+    if old_name == safe_file_name(new_file) {
+        return;
+    }
+    let old_path = dir.join(old_name);
+    if old_path.is_file() {
+        let _ = std::fs::remove_file(old_path);
+        core.log(
+            instance_id,
+            "info",
+            format!("Replaced old prerequisite {}", old_file),
+        );
+    }
 }
 
 async fn install_pack_archive(
@@ -222,61 +1381,18 @@ async fn download_content(
     let total = version.file_size.max(0) as u64;
     download_to_file(core, task_id, &version.download_url, &target, total, &version.sha1).await?;
     core.log(instance_id, "info", format!("Installed {}", file_name));
-
-    // Install required dependencies (one level deep) so Modrinth installs work
-    // like they do in dedicated launchers.
-    for dependency in version
-        .dependencies
-        .iter()
-        .filter(|dependency| dependency.dependency_type == "required")
-    {
-        let Some(version_id) = dependency
-            .version_id
-            .as_deref()
-            .filter(|value| !value.is_empty())
-        else {
-            continue;
-        };
-        let Ok(dep_version) = ferinth().version_get(version_id).await else {
-            continue;
-        };
-        let Some(dep_file) = dep_version
-            .files
-            .iter()
-            .find(|file| file.primary)
-            .or_else(|| dep_version.files.first())
-        else {
-            continue;
-        };
-        let dep_target = target_dir.join(safe_file_name(&dep_file.filename));
-        if dep_target.exists() {
-            continue;
-        }
-        if let Err(error) = download_to_file(
-            core,
-            task_id,
-            dep_file.url.as_str(),
-            &dep_target,
-            dep_file.size as u64,
-            &dep_file.hashes.sha1,
-        )
-        .await
-        {
-            core.log(
-                instance_id,
-                "warning",
-                format!("Failed to download dependency {}: {error}", dep_file.filename),
-            );
-        }
-    }
-
     core.toast("success", format!("Installed {}", file_name));
+    core.notify_instances();
     Ok(())
 }
 
 pub fn apply_mod_update(core: &Arc<Core>, instance_id: &str, update: ModUpdate) -> Result<String> {
     let name = update.name.clone();
-    let task = core.task_start("download", format!("Updating {name}"));
+    let task = core.task_start_for(
+        "download",
+        format!("Updating {name}"),
+        (!instance_id.trim().is_empty()).then_some(instance_id),
+    );
     let task_for_task = task.clone();
     let core_for_task = Arc::clone(core);
     let instance_id = instance_id.to_owned();
@@ -463,7 +1579,31 @@ pub fn install_curseforge_file(
     file_name: String,
     kind: &str,
 ) -> Result<String> {
-    let task = core.task_start("download", format!("Downloading {file_name}"));
+    install_curseforge_file_replacing(
+        core,
+        instance_id,
+        project_id,
+        file_id,
+        file_name,
+        kind,
+        None,
+    )
+}
+
+fn install_curseforge_file_replacing(
+    core: &Arc<Core>,
+    instance_id: &str,
+    project_id: i64,
+    file_id: i64,
+    file_name: String,
+    kind: &str,
+    replace_file: Option<String>,
+) -> Result<String> {
+    let task = core.task_start_for(
+        "download",
+        format!("Downloading {file_name}"),
+        (!instance_id.trim().is_empty()).then_some(instance_id),
+    );
     let task_for_task = task.clone();
     let core_for_task = Arc::clone(core);
     let instance_id = instance_id.to_owned();
@@ -488,7 +1628,17 @@ pub fn install_curseforge_file(
             std::fs::create_dir_all(&dir)?;
             let target = unique_download_path(&dir, &safe_file_name(&file_name));
             download_to_file(&core_for_task, &task_for_task, &url, &target, 0, "").await?;
+            if let Some(old_file) = replace_file {
+                remove_replaced_file(
+                    &core_for_task,
+                    &instance_id,
+                    &kind,
+                    &old_file,
+                    &file_name,
+                );
+            }
             core_for_task.toast("success", format!("Installed {file_name}"));
+            core_for_task.notify_instances();
             Ok::<_, anyhow::Error>(())
         }
         .await;
@@ -708,7 +1858,7 @@ pub fn list_curseforge_files(
                             .get("fileLength")
                             .and_then(Value::as_i64)
                             .unwrap_or(0),
-                        dependencies: Vec::new(),
+                        dependencies: curseforge_dependencies(file),
                     })
                 })
                 .collect()
@@ -718,6 +1868,9 @@ pub fn list_curseforge_files(
 
 pub fn check_mod_updates(core: &Core, instance_id: &str) -> Result<Vec<ModUpdate>> {
     let mods = mods::list_mods(core, instance_id)?;
+    let context = instance_context(core, instance_id);
+    let loaders: Vec<String> = context.loader.into_iter().collect();
+    let game_versions: Vec<String> = context.game_version.into_iter().collect();
     let ferinth = ferinth();
     let mut updates = Vec::new();
     for item in mods {
@@ -726,9 +1879,22 @@ pub fn check_mod_updates(core: &Core, instance_id: &str) -> Result<Vec<ModUpdate
             continue;
         };
         let hash = hex::encode(Sha1::digest(&bytes));
-        let Ok(version) = core.runtime.block_on(ferinth.version_get_from_hash(&hash)) else {
+        let Ok(current) = core.runtime.block_on(ferinth.version_get_from_hash(&hash)) else {
             continue;
         };
+        let filters = ferinth::structures::version::LatestVersionBody {
+            loaders: loaders.clone(),
+            game_versions: game_versions.clone(),
+        };
+        let Ok(version) = core
+            .runtime
+            .block_on(ferinth.version_get_latest_from_hash(&hash, &filters))
+        else {
+            continue;
+        };
+        if version.id == current.id || version.date_published <= current.date_published {
+            continue;
+        }
         let Some(file) = version
             .files
             .iter()
@@ -737,9 +1903,6 @@ pub fn check_mod_updates(core: &Core, instance_id: &str) -> Result<Vec<ModUpdate
         else {
             continue;
         };
-        if file.hashes.sha1.eq_ignore_ascii_case(&hash) {
-            continue;
-        }
         updates.push(ModUpdate {
             file_name: item.file_name,
             name: item.name,
@@ -748,6 +1911,11 @@ pub fn check_mod_updates(core: &Core, instance_id: &str) -> Result<Vec<ModUpdate
             download_url: file.url.to_string(),
             sha1: file.hashes.sha1.clone(),
             project_id: version.project_id,
+            dependencies: version
+                .dependencies
+                .into_iter()
+                .map(dependency_to_content)
+                .collect(),
         });
     }
     Ok(updates)
@@ -810,7 +1978,7 @@ pub fn export_modpack(
     instance_id: &str,
     destination: String,
 ) -> Result<String> {
-    let task = core.task_start("export", "Exporting modpack");
+    let task = core.task_start_for("export", "Exporting modpack", Some(instance_id));
     let core_for_task = Arc::clone(core);
     let id = instance_id.to_owned();
     let task_for_task = task.clone();

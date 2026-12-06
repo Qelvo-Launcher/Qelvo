@@ -36,6 +36,7 @@ class _SettingsPageState extends State<SettingsPage> {
   String? _javaPath;
   List<JavaVm> _javas = const [];
   bool _loadingJava = false;
+  final Set<int> _installingJava = {};
 
   Timer? _debounce;
   bool _saving = false;
@@ -166,6 +167,20 @@ class _SettingsPageState extends State<SettingsPage> {
     }
   }
 
+  Future<void> _installJava(int major) async {
+    if (_installingJava.contains(major)) return;
+    setState(() => _installingJava.add(major));
+    try {
+      await widget.controller.installJava(major);
+      await _loadJava();
+      if (mounted) showToast(context, 'Java $major is ready');
+    } catch (exception) {
+      if (mounted) showToast(context, exception.toString(), error: true);
+    } finally {
+      if (mounted) setState(() => _installingJava.remove(major));
+    }
+  }
+
   Future<void> _pickRoot() async {
     final path = await getDirectoryPath();
     if (path != null && mounted) {
@@ -250,7 +265,10 @@ class _SettingsPageState extends State<SettingsPage> {
                           value: _themeMode,
                           isExpanded: true,
                           items: const [
-                            ComboBoxItem(value: 'system', child: Text('System')),
+                            ComboBoxItem(
+                              value: 'system',
+                              child: Text('System'),
+                            ),
                             ComboBoxItem(value: 'light', child: Text('Light')),
                             ComboBoxItem(value: 'dark', child: Text('Dark')),
                           ],
@@ -304,7 +322,8 @@ class _SettingsPageState extends State<SettingsPage> {
                   children: [
                     _Row(
                       label: 'Game directory',
-                      subtitle: 'Location of versions, assets, instances and Java',
+                      subtitle:
+                          'Location of versions, assets, instances and Java',
                       control: Row(
                         mainAxisSize: MainAxisSize.min,
                         children: [
@@ -394,7 +413,8 @@ class _SettingsPageState extends State<SettingsPage> {
                   children: [
                     _Row(
                       label: 'Default Java',
-                      subtitle: 'Empty selects a matching runtime automatically',
+                      subtitle:
+                          'Empty selects a matching runtime automatically',
                       control: SizedBox(
                         width: 360,
                         child: ComboBox<String?>(
@@ -434,11 +454,27 @@ class _SettingsPageState extends State<SettingsPage> {
                           ),
                           for (final major in [8, 17, 21])
                             Button(
-                              onPressed: () async {
-                                await widget.controller.installJava(major);
-                                await _loadJava();
-                              },
-                              child: Text('Install Java $major'),
+                              onPressed: _installingJava.contains(major)
+                                  ? null
+                                  : () => _installJava(major),
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  if (_installingJava.contains(major)) ...[
+                                    const SizedBox(
+                                      width: 12,
+                                      height: 12,
+                                      child: ProgressRing(strokeWidth: 2),
+                                    ),
+                                    const SizedBox(width: 6),
+                                  ],
+                                  Text(
+                                    _installingJava.contains(major)
+                                        ? 'Installing Java $major…'
+                                        : 'Install Java $major',
+                                  ),
+                                ],
+                              ),
                             ),
                         ],
                       ),
@@ -457,7 +493,10 @@ class _SettingsPageState extends State<SettingsPage> {
                           value: _downloadMirror,
                           isExpanded: true,
                           items: const [
-                            ComboBoxItem(value: 'auto', child: Text('Automatic')),
+                            ComboBoxItem(
+                              value: 'auto',
+                              child: Text('Automatic'),
+                            ),
                             ComboBoxItem(
                               value: 'official',
                               child: Text('Mojang Official'),
@@ -487,9 +526,8 @@ class _SettingsPageState extends State<SettingsPage> {
                               min: 1,
                               max: 30,
                               divisions: 29,
-                              onChanged: (value) => setState(
-                                () => _concurrency = value.round(),
-                              ),
+                              onChanged: (value) =>
+                                  setState(() => _concurrency = value.round()),
                               onChangeEnd: (_) => _persist(),
                             ),
                           ),
@@ -584,10 +622,7 @@ class _Section extends StatelessWidget {
             padding: const EdgeInsets.only(left: 2, bottom: 6),
             child: Row(
               children: [
-                if (leading != null) ...[
-                  leading!,
-                  const SizedBox(width: 6),
-                ],
+                if (leading != null) ...[leading!, const SizedBox(width: 6)],
                 Text(
                   title,
                   style: theme.typography.bodyStrong?.copyWith(
@@ -621,11 +656,7 @@ class _Section extends StatelessWidget {
 }
 
 class _Row extends StatelessWidget {
-  const _Row({
-    required this.label,
-    this.subtitle,
-    required this.control,
-  });
+  const _Row({required this.label, this.subtitle, required this.control});
 
   final String label;
   final String? subtitle;
@@ -660,4 +691,3 @@ class _Row extends StatelessWidget {
     );
   }
 }
-

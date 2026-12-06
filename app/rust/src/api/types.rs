@@ -220,6 +220,41 @@ pub struct ContentDependency {
     pub dependency_type: String,
 }
 
+/// A required prerequisite resolved against a specific instance. The UI uses
+/// this to show which prerequisites are already installed and to install the
+/// missing ones directly, without sending the user back to search.
+#[derive(Clone, Debug, Default)]
+pub struct DependencyInfo {
+    pub source: String,
+    pub project_id: String,
+    pub version_id: String,
+    pub name: String,
+    pub version_number: String,
+    pub file_name: String,
+    pub download_url: String,
+    pub sha1: String,
+    pub file_size: i64,
+    pub dependency_type: String,
+    pub installed: bool,
+    pub installed_version: String,
+    pub installed_version_id: String,
+    pub installed_file_name: String,
+    pub installable: bool,
+}
+
+/// One prerequisite project and the versions the user can choose from.
+#[derive(Clone, Debug, Default)]
+pub struct DependencyGroup {
+    pub dependency: DependencyInfo,
+    pub versions: Vec<DependencyInfo>,
+}
+
+#[derive(Clone, Debug, Default)]
+pub struct ImportedMods {
+    pub count: u32,
+    pub file_names: Vec<String>,
+}
+
 #[derive(Clone, Debug, Default)]
 pub struct ContentVersion {
     pub id: String,
@@ -244,6 +279,7 @@ pub struct ModUpdate {
     pub download_url: String,
     pub sha1: String,
     pub project_id: String,
+    pub dependencies: Vec<ContentDependency>,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -300,6 +336,8 @@ pub struct TaskFileInfo {
 pub struct TaskInfo {
     pub id: String,
     pub kind: String,
+    /// Instance this task belongs to, when the task is instance-scoped.
+    pub instance_id: Option<String>,
     pub title: String,
     pub status: String,
     pub current: i64,

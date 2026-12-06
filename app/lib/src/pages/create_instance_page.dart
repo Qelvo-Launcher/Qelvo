@@ -56,6 +56,11 @@ class _CreateInstancePageState extends State<CreateInstancePage> {
 
   String? get _version => widget.initialVersion;
 
+  bool get _loaderReady =>
+      _loaderKind.isEmpty || (!_loadingBuilds && _loaderBuild.isNotEmpty);
+
+  bool get _canInstall => !_submitting && _version != null && _loaderReady;
+
   @override
   void initState() {
     super.initState();
@@ -112,7 +117,11 @@ class _CreateInstancePageState extends State<CreateInstancePage> {
         _loadingBuilds = false;
         _builds = const [];
       });
-      showToast(context, 'Failed to load loader versions: $exception', error: true);
+      showToast(
+        context,
+        'Failed to load loader versions: $exception',
+        error: true,
+      );
     }
   }
 
@@ -138,8 +147,12 @@ class _CreateInstancePageState extends State<CreateInstancePage> {
       setState(() => _error = 'Enter an instance name');
       return;
     }
-    if (_loaderKind.isNotEmpty && _loaderBuild.isEmpty && !_loadingBuilds) {
-      setState(() => _error = 'Select a loader version');
+    if (!_loaderReady) {
+      setState(
+        () => _error = _loadingBuilds
+            ? 'Wait for the loader versions to finish loading'
+            : 'Select a loader version',
+      );
       return;
     }
     setState(() {
@@ -271,12 +284,8 @@ class _CreateInstancePageState extends State<CreateInstancePage> {
                         const SizedBox(height: 14),
                         Row(
                           children: [
-                            SizedBox(
-                              width: 90,
-                              child: Text('Loader version'),
-                            ),
-                            SizedBox(
-                              width: 260,
+                            SizedBox(width: 90, child: Text('Loader version')),
+                            Expanded(
                               child: ComboBox<String>(
                                 value: _loaderBuild.isEmpty
                                     ? null
@@ -298,21 +307,31 @@ class _CreateInstancePageState extends State<CreateInstancePage> {
                             ),
                             const SizedBox(width: 12),
                             Text(
-                              '${_builds.length} versions',
+                              _builds.isEmpty
+                                  ? 'No builds found'
+                                  : '${_builds.length} versions',
                               style: theme.typography.caption?.copyWith(
-                                color: theme.resources.textFillColorTertiary,
+                                color: _builds.isEmpty
+                                    ? Colors.red.normal
+                                    : theme.resources.textFillColorTertiary,
                               ),
                             ),
                           ],
                         ),
+                        if (_builds.isEmpty) ...[
+                          const SizedBox(height: 6),
+                          Text(
+                            'This loader has no build for Minecraft $version. Choose another loader or game version.',
+                            style: theme.typography.caption?.copyWith(
+                              color: theme.resources.textFillColorSecondary,
+                            ),
+                          ),
+                        ],
                       ],
                       const SizedBox(height: 18),
                       Row(
                         children: [
-                          SizedBox(
-                            width: 90,
-                            child: Text('Max memory'),
-                          ),
+                          SizedBox(width: 90, child: Text('Max memory')),
                           Expanded(
                             child: Slider(
                               value: _memory.toDouble(),
@@ -372,14 +391,14 @@ class _CreateInstancePageState extends State<CreateInstancePage> {
                 ),
                 const Spacer(),
                 SizedBox(
-                  width: 180,
+                  width: 200,
                   height: 36,
                   child: FilledButton(
-                    onPressed: _submitting ? null : _install,
+                    onPressed: _canInstall ? _install : null,
                     child: Row(
                       mainAxisAlignment: MainAxisAlignment.center,
                       children: [
-                        if (_submitting)
+                        if (_submitting || _loadingBuilds)
                           const SizedBox(
                             width: 14,
                             height: 14,
@@ -388,7 +407,13 @@ class _CreateInstancePageState extends State<CreateInstancePage> {
                         else
                           const Icon(Symbols.download, size: 15),
                         const SizedBox(width: 8),
-                        Text(_submitting ? 'Creating…' : 'Install'),
+                        Text(
+                          _submitting
+                              ? 'Creating…'
+                              : _loadingBuilds
+                              ? 'Loading versions…'
+                              : 'Install',
+                        ),
                       ],
                     ),
                   ),
@@ -427,49 +452,52 @@ class _LoaderCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = FluentTheme.of(context);
-    return GestureDetector(
-      onTap: onTap,
-      child: AnimatedContainer(
-        duration: const Duration(milliseconds: 120),
-        decoration: BoxDecoration(
-          color: selected
-              ? theme.accentColor.lightest.withValues(
-                  alpha: theme.brightness == Brightness.light ? 0.55 : 0.18,
-                )
-              : theme.cardColor,
-          borderRadius: BorderRadius.circular(4),
-          border: Border.all(
+    return Opacity(
+      opacity: enabled ? 1 : 0.55,
+      child: GestureDetector(
+        onTap: enabled ? onTap : null,
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 120),
+          decoration: BoxDecoration(
             color: selected
-                ? theme.accentColor.normal
-                : theme.resources.controlStrokeColorDefault,
-            width: selected ? 1.5 : 1,
+                ? theme.accentColor.lightest.withValues(
+                    alpha: theme.brightness == Brightness.light ? 0.55 : 0.18,
+                  )
+                : theme.cardColor,
+            borderRadius: BorderRadius.circular(4),
+            border: Border.all(
+              color: selected
+                  ? theme.accentColor.normal
+                  : theme.resources.controlStrokeColorDefault,
+              width: selected ? 1.5 : 1,
+            ),
           ),
-        ),
-        padding: const EdgeInsets.all(14),
-        child: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            BrandIcon(option.asset, size: 32, radius: 4),
-            const SizedBox(height: 8),
-            Text(
-              option.label,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: theme.typography.body?.copyWith(
-                fontWeight: FontWeight.w600,
+          padding: const EdgeInsets.all(14),
+          child: Column(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              BrandIcon(option.asset, size: 32, radius: 4),
+              const SizedBox(height: 8),
+              Text(
+                option.label,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: theme.typography.body?.copyWith(
+                  fontWeight: FontWeight.w600,
+                ),
               ),
-            ),
-            const SizedBox(height: 2),
-            Text(
-              subtitle,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: theme.typography.caption?.copyWith(
-                fontSize: 10.5,
-                color: theme.resources.textFillColorSecondary,
+              const SizedBox(height: 2),
+              Text(
+                subtitle,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: theme.typography.caption?.copyWith(
+                  fontSize: 10.5,
+                  color: theme.resources.textFillColorSecondary,
+                ),
               ),
-            ),
-          ],
+            ],
+          ),
         ),
       ),
     );

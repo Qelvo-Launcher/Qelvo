@@ -22,9 +22,10 @@ class AccountsPage extends StatelessWidget {
     final result = await showDialog<String>(
       context: context,
       builder: (context) => ContentDialog(
+        constraints: dialogConstraints(context, maxWidth: 420),
         title: const Text('Add offline account'),
         content: SizedBox(
-          width: 360,
+          width: double.infinity,
           child: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -222,9 +223,7 @@ class _YggdrasilDialogState extends State<_YggdrasilDialog> {
       final uri = Uri.tryParse(root);
       final path = (uri?.path ?? '').trim();
       setState(() {
-        _apiRoot = (path.isEmpty || path == '/')
-            ? '$root/api/yggdrasil'
-            : root;
+        _apiRoot = (path.isEmpty || path == '/') ? '$root/api/yggdrasil' : root;
         _serverName = null;
         _step = 2;
         _error = null;
@@ -255,8 +254,8 @@ class _YggdrasilDialogState extends State<_YggdrasilDialog> {
           if (json is Map) {
             final meta = json['meta'];
             if (meta is Map) {
-              name =
-                  (meta['serverName'] ?? meta['implementationName'])?.toString();
+              name = (meta['serverName'] ?? meta['implementationName'])
+                  ?.toString();
             }
             name ??= json['serverName']?.toString();
           }
@@ -275,7 +274,8 @@ class _YggdrasilDialogState extends State<_YggdrasilDialog> {
       if (!mounted) return;
       setState(() {
         _probing = false;
-        _error = 'Could not read server metadata: ${lastError ?? 'unknown error'}';
+        _error =
+            'Could not read server metadata: ${lastError ?? 'unknown error'}';
       });
     } finally {
       client.close(force: true);
@@ -310,15 +310,18 @@ class _YggdrasilDialogState extends State<_YggdrasilDialog> {
   Widget build(BuildContext context) {
     final theme = FluentTheme.of(context);
     return ContentDialog(
+      constraints: dialogConstraints(context, maxWidth: 520),
       title: const Text('External Login'),
       content: SizedBox(
-        width: 460,
+        width: double.infinity,
         child: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Text(
-              _step == 1 ? 'Step 1 of 2 · Server address' : 'Step 2 of 2 · Account',
+              _step == 1
+                  ? 'Step 1 of 2 · Server address'
+                  : 'Step 2 of 2 · Account',
               style: theme.typography.caption?.copyWith(
                 color: theme.resources.textFillColorSecondary,
               ),
@@ -343,7 +346,10 @@ class _YggdrasilDialogState extends State<_YggdrasilDialog> {
               ),
             ] else ...[
               Container(
-                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 10,
+                  vertical: 8,
+                ),
                 decoration: BoxDecoration(
                   color: theme.resources.subtleFillColorSecondary,
                   borderRadius: BorderRadius.circular(4),
@@ -388,11 +394,19 @@ class _YggdrasilDialogState extends State<_YggdrasilDialog> {
               const SizedBox(height: 12),
               const Text('Username or email'),
               const SizedBox(height: 4),
-              TextBox(controller: _username, autofocus: true, enabled: !_signingIn),
+              TextBox(
+                controller: _username,
+                autofocus: true,
+                enabled: !_signingIn,
+              ),
               const SizedBox(height: 10),
               const Text('Password'),
               const SizedBox(height: 4),
-              TextBox(controller: _password, obscureText: true, enabled: !_signingIn),
+              TextBox(
+                controller: _password,
+                obscureText: true,
+                enabled: !_signingIn,
+              ),
             ],
             if (_error != null) ...[
               const SizedBox(height: 10),
@@ -408,7 +422,9 @@ class _YggdrasilDialogState extends State<_YggdrasilDialog> {
       ),
       actions: [
         Button(
-          onPressed: _probing || _signingIn ? null : () => Navigator.pop(context),
+          onPressed: _probing || _signingIn
+              ? null
+              : () => Navigator.pop(context),
           child: const Text('Cancel'),
         ),
         if (_step == 1) ...[
@@ -450,14 +466,35 @@ class _YggdrasilDialogState extends State<_YggdrasilDialog> {
   }
 }
 
-class _AccountCard extends StatelessWidget {
+class _AccountCard extends StatefulWidget {
   const _AccountCard({required this.account, required this.controller});
 
   final AccountVm account;
   final AppController controller;
 
   @override
+  State<_AccountCard> createState() => _AccountCardState();
+}
+
+class _AccountCardState extends State<_AccountCard> {
+  final Set<String> _busy = {};
+
+  Future<void> _run(String key, Future<void> Function() action) async {
+    if (_busy.contains(key)) return;
+    setState(() => _busy.add(key));
+    try {
+      await action();
+    } catch (exception) {
+      if (mounted) showToast(context, exception.toString(), error: true);
+    } finally {
+      if (mounted) setState(() => _busy.remove(key));
+    }
+  }
+
+  @override
   Widget build(BuildContext context) {
+    final account = widget.account;
+    final controller = widget.controller;
     final theme = FluentTheme.of(context);
     final skin = playerHeadUrl(account);
     return Card(
@@ -550,25 +587,49 @@ class _AccountCard extends StatelessWidget {
           ),
           if (!account.active)
             Button(
-              onPressed: () => controller.setActiveAccount(account.id),
+              onPressed: _busy.isNotEmpty
+                  ? null
+                  : () => _run(
+                      'active',
+                      () => controller.setActiveAccount(account.id),
+                    ),
               child: const Text('Use this account'),
             ),
           if (account.kind != 'offline')
             IconButton(
-              onPressed: () => controller.refreshAccount(account.id),
-              icon: const Icon(Symbols.sync, size: 16),
+              onPressed: _busy.isNotEmpty
+                  ? null
+                  : () => _run(
+                      'refresh',
+                      () => controller.refreshAccount(account.id),
+                    ),
+              icon: _busy.contains('refresh')
+                  ? const SizedBox(
+                      width: 14,
+                      height: 14,
+                      child: ProgressRing(strokeWidth: 2),
+                    )
+                  : const Icon(Symbols.sync, size: 16),
             ),
           IconButton(
-            onPressed: () async {
-              final confirmed = await confirmDialog(
-                context,
-                title: 'Remove account',
-                message: 'The locally stored login token will be deleted.',
-                confirmLabel: 'Remove',
-                destructive: true,
-              );
-              if (confirmed) await controller.removeAccount(account.id);
-            },
+            onPressed: _busy.isNotEmpty
+                ? null
+                : () async {
+                    final confirmed = await confirmDialog(
+                      context,
+                      title: 'Remove account',
+                      message:
+                          'The locally stored login token will be deleted.',
+                      confirmLabel: 'Remove',
+                      destructive: true,
+                    );
+                    if (confirmed) {
+                      await _run(
+                        'remove',
+                        () => controller.removeAccount(account.id),
+                      );
+                    }
+                  },
             icon: const Icon(Symbols.delete_outline, size: 16),
           ),
         ],
@@ -622,9 +683,10 @@ class _MicrosoftDialogState extends State<_MicrosoftDialog> {
   Widget build(BuildContext context) {
     final theme = FluentTheme.of(context);
     return ContentDialog(
+      constraints: dialogConstraints(context, maxWidth: 520),
       title: const Text('Sign in with Microsoft'),
       content: SizedBox(
-        width: 460,
+        width: double.infinity,
         child: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,

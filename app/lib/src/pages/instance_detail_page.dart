@@ -9,9 +9,19 @@ import '../controller.dart';
 import '../model.dart';
 import '../rust/api/types.dart' as rt;
 import '../ui/brand_icons.dart';
+import '../ui/dependency_dialog.dart';
 import '../ui/widgets.dart';
 
-enum _Section { settings, mods, resourcePacks, shaders, worlds, screenshots, logs, network }
+enum _Section {
+  settings,
+  mods,
+  resourcePacks,
+  shaders,
+  worlds,
+  screenshots,
+  logs,
+  network,
+}
 
 class InstanceDetailPage extends StatefulWidget {
   const InstanceDetailPage({
@@ -19,11 +29,13 @@ class InstanceDetailPage extends StatefulWidget {
     required this.controller,
     required this.instanceId,
     required this.initialName,
+    this.onOpenTasks,
   });
 
   final AppController controller;
   final String instanceId;
   final String initialName;
+  final VoidCallback? onOpenTasks;
 
   @override
   State<InstanceDetailPage> createState() => _InstanceDetailPageState();
@@ -51,6 +63,26 @@ class _InstanceDetailPageState extends State<InstanceDetailPage> {
   int _memory = 4096;
   String? _javaPath;
   List<JavaVm> _javas = const [];
+  final Set<String> _busyKeys = {};
+
+  bool _busy(String key) => _busyKeys.contains(key);
+
+  Future<void> _runBusy(
+    String key,
+    Future<void> Function() action, {
+    bool reloadFiles = false,
+  }) async {
+    if (_busyKeys.contains(key)) return;
+    setState(() => _busyKeys.add(key));
+    try {
+      await action();
+      if (reloadFiles) await _load(files: true);
+    } catch (exception) {
+      if (mounted) showToast(context, exception.toString(), error: true);
+    } finally {
+      if (mounted) setState(() => _busyKeys.remove(key));
+    }
+  }
 
   @override
   void initState() {
@@ -198,7 +230,7 @@ class _InstanceDetailPageState extends State<InstanceDetailPage> {
       ),
     );
     if (choice == null || !mounted) return;
-    try {
+    await _runBusy('version', () async {
       await widget.controller.updateInstance(
         rt.UpdateInstanceRequest(
           id: widget.instanceId,
@@ -213,25 +245,37 @@ class _InstanceDetailPageState extends State<InstanceDetailPage> {
       if (!mounted) return;
       showToast(context, 'Installing the new game version and loader');
       await _load(files: false);
-    } catch (exception) {
-      if (mounted) showToast(context, exception.toString(), error: true);
-    }
+    });
   }
 
   Future<void> _export() async {
     final location = await getSaveLocation(
-      suggestedName:
-          '${_detail?.instance.name ?? widget.initialName}.mrpack',
+      suggestedName: '${_detail?.instance.name ?? widget.initialName}.mrpack',
       acceptedTypeGroups: const [
         XTypeGroup(label: 'Modrinth modpack', extensions: ['mrpack']),
       ],
     );
     if (location == null || !mounted) return;
-    try {
+    await _runBusy('export', () async {
       await widget.controller.exportModpack(widget.instanceId, location.path);
       if (mounted) showToast(context, 'Exporting modpack…');
-    } catch (exception) {
-      if (mounted) showToast(context, exception.toString(), error: true);
+    });
+  }
+
+  Future<void> _repair() => _runBusy(
+    'repair',
+    () => widget.controller.repairInstance(widget.instanceId),
+  );
+
+  Future<void> _toggleLaunch() async {
+    final current = widget.controller.instances
+        .where((item) => item.id == widget.instanceId)
+        .firstOrNull;
+    final running = current?.running ?? _detail?.instance.running ?? false;
+    if (running) {
+      await widget.controller.stop(widget.instanceId);
+    } else {
+      await widget.controller.launch(widget.instanceId);
     }
   }
 
@@ -247,15 +291,16 @@ class _InstanceDetailPageState extends State<InstanceDetailPage> {
           icon: Symbols.error,
           title: 'Failed to load',
           message: _error!,
-          action: FilledButton(
-            onPressed: _load,
-            child: const Text('Retry'),
-          ),
+          action: FilledButton(onPressed: _load, child: const Text('Retry')),
         ),
       );
     }
     final detail = _detail!;
-    final instance = detail.instance;
+    final instance =
+        widget.controller.instances
+            .where((item) => item.id == widget.instanceId)
+            .firstOrNull ??
+        detail.instance;
     return ScaffoldPage(
       padding: EdgeInsets.zero,
       content: Column(
@@ -317,57 +362,56 @@ class _InstanceDetailPageState extends State<InstanceDetailPage> {
                     ],
                   ),
                 ),
-                DropDownButton(
-                  buttonBuilder: (context, open) => IconButton(
-                    onPressed: open,
-                    icon: const Icon(Symbols.more_horiz, size: 17),
-                  ),
-                  items: [
-                    MenuFlyoutItem(
-                      text: const Text('Change game version'),
-                      onPressed: _changeVersion,
-                    ),
-                    MenuFlyoutItem(
-                      text: const Text('Export modpack'),
-                      onPressed: _export,
-                    ),
-                    MenuFlyoutItem(
-                      text: const Text('Open game directory'),
-                      onPressed: () => widget.controller.openInstanceDir(
-                        widget.instanceId,
+                ListenableBuilder(
+                  listenable: widget.controller.tasksListenable,
+                  builder: (context, _) {
+                    final busy =
+                        instance.running ||
+                        widget.controller.operationFor(widget.instanceId) !=
+                            null;
+                    return DropDownButton(
+                      buttonBuilder: (context, open) => IconButton(
+                        onPressed: open,
+                        icon: const Icon(Symbols.more_horiz, size: 17),
                       ),
-                    ),
-                    MenuFlyoutItem(
-                      text: const Text('Verify game files'),
-                      onPressed: () =>
-                          widget.controller.repairInstance(widget.instanceId),
-                    ),
-                  ],
+                      items: [
+                        MenuFlyoutItem(
+                          text: const Text('Change game version'),
+                          onPressed: busy ? null : _changeVersion,
+                        ),
+                        MenuFlyoutItem(
+                          text: const Text('Export modpack'),
+                          onPressed: busy || _busyKeys.isNotEmpty
+                              ? null
+                              : _export,
+                        ),
+                        MenuFlyoutItem(
+                          text: const Text('Open game directory'),
+                          onPressed: () => widget.controller.openInstanceDir(
+                            widget.instanceId,
+                          ),
+                        ),
+                        MenuFlyoutItem(
+                          text: const Text('Verify game files'),
+                          onPressed: busy ? null : _repair,
+                        ),
+                      ],
+                    );
+                  },
                 ),
                 const SizedBox(width: 8),
-                SizedBox(
-                  height: 34,
-                  child: FilledButton(
-                    onPressed: () => instance.running
-                        ? widget.controller.stop(instance.id)
-                        : widget.controller.launch(instance.id),
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Icon(
-                          instance.running
-                              ? Symbols.stop_circle
-                              : Symbols.play_arrow,
-                          size: 15,
-                        ),
-                        const SizedBox(width: 6),
-                        Text(instance.running ? 'Stop game' : 'Launch game'),
-                      ],
-                    ),
-                  ),
+                InstanceLaunchButton(
+                  controller: widget.controller,
+                  instance: instance,
+                  onLaunch: _toggleLaunch,
                 ),
               ],
             ),
+          ),
+          InstanceOperationBanner(
+            controller: widget.controller,
+            instanceId: widget.instanceId,
+            onOpenTasks: widget.onOpenTasks,
           ),
           Container(
             padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
@@ -379,31 +423,34 @@ class _InstanceDetailPageState extends State<InstanceDetailPage> {
                 ),
               ),
             ),
-            child: Row(
+            child: Wrap(
+              spacing: 4,
+              runSpacing: 4,
               children: [
                 for (final entry in const [
                   (_Section.settings, 'Settings', Symbols.tune),
                   (_Section.mods, 'Mods', Symbols.extension),
-                  (_Section.resourcePacks, 'Resource Packs', Symbols.photo_library),
+                  (
+                    _Section.resourcePacks,
+                    'Resource Packs',
+                    Symbols.photo_library,
+                  ),
                   (_Section.shaders, 'Shaders', Symbols.wb_sunny),
                   (_Section.worlds, 'Worlds', Symbols.public),
                   (_Section.screenshots, 'Screenshots', Symbols.photo_camera),
                   (_Section.logs, 'Logs', Symbols.terminal),
                   (_Section.network, 'Server', Symbols.dns),
                 ])
-                  Padding(
-                    padding: const EdgeInsets.only(right: 4),
-                    child: ToggleButton(
-                      checked: _section == entry.$1,
-                      onChanged: (_) => setState(() => _section = entry.$1),
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Icon(entry.$3, size: 13),
-                          const SizedBox(width: 5),
-                          Text(entry.$2),
-                        ],
-                      ),
+                  ToggleButton(
+                    checked: _section == entry.$1,
+                    onChanged: (_) => setState(() => _section = entry.$1),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(entry.$3, size: 13),
+                        const SizedBox(width: 5),
+                        Text(entry.$2),
+                      ],
                     ),
                   ),
               ],
@@ -486,7 +533,10 @@ class _InstanceDetailPageState extends State<InstanceDetailPage> {
               const SizedBox(height: 12),
               _FieldRow(
                 label: 'Instance name',
-                child: TextBox(controller: _name, onChanged: (_) => _scheduleSave()),
+                child: TextBox(
+                  controller: _name,
+                  onChanged: (_) => _scheduleSave(),
+                ),
               ),
               _FieldRow(
                 label: 'Join server automatically',
@@ -599,7 +649,11 @@ class _InstanceDetailPageState extends State<InstanceDetailPage> {
               ),
               _FieldRow(
                 label: 'Notes',
-                child: TextBox(controller: _notes, maxLines: 3),
+                child: TextBox(
+                  controller: _notes,
+                  maxLines: 3,
+                  onChanged: (_) => _scheduleSave(),
+                ),
               ),
               const SizedBox(height: 8),
               Text(
@@ -624,12 +678,25 @@ class _InstanceDetailPageState extends State<InstanceDetailPage> {
           title: '${mods.length} mods',
           actions: [
             Button(
-              onPressed: () => _importMods(),
-              child: const Text('Import mods'),
+              onPressed: _busy('importMods') ? null : _importMods,
+              child: _busy('importMods')
+                  ? const Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        SizedBox(
+                          width: 12,
+                          height: 12,
+                          child: ProgressRing(strokeWidth: 2),
+                        ),
+                        SizedBox(width: 6),
+                        Text('Importing…'),
+                      ],
+                    )
+                  : const Text('Import mods'),
             ),
             Button(
-              onPressed: () => _checkUpdates(),
-              child: const Text('Check updates'),
+              onPressed: _busy('updates') ? null : _checkUpdates,
+              child: Text(_busy('updates') ? 'Checking…' : 'Check updates'),
             ),
           ],
         ),
@@ -687,22 +754,54 @@ class _InstanceDetailPageState extends State<InstanceDetailPage> {
     const group = XTypeGroup(label: 'Mod', extensions: ['jar']);
     final selections = await openFiles(acceptedTypeGroups: const [group]);
     if (selections.isEmpty) return;
-    try {
-      final count = await widget.controller.importMods(
+    await _runBusy('importMods', () async {
+      final result = await widget.controller.importMods(
         widget.instanceId,
         selections.map((file) => file.path).toList(),
       );
       if (!mounted) return;
-      showToast(context, 'Imported $count mods');
+      showToast(context, 'Imported ${result.count} mods');
       await _load(files: true);
-    } catch (exception) {
-      if (mounted) showToast(context, exception.toString(), error: true);
-    }
+      if (!mounted || result.fileNames.isEmpty) return;
+      List<DependencyGroupVm> groups = const [];
+      try {
+        groups = await widget.controller.checkLocalModDependencies(
+          widget.instanceId,
+          result.fileNames,
+        );
+      } catch (exception) {
+        if (mounted) {
+          showToast(
+            context,
+            'Could not check prerequisites: $exception',
+            error: true,
+          );
+        }
+        return;
+      }
+      if (!mounted) return;
+      if (groups.any((group) => group.dependency.needsAttention)) {
+        await showDependencyDialog(
+          context,
+          controller: widget.controller,
+          instanceId: widget.instanceId,
+          title: 'Imported mods need prerequisites',
+          groups: groups,
+          message:
+              'These prerequisites are required by the mods you just '
+              'imported. Choose a version for each one and install the '
+              'missing ones directly here.',
+        );
+        if (mounted) await _load(files: true);
+      }
+    });
   }
 
   Future<void> _checkUpdates() async {
-    try {
-      final updates = await widget.controller.checkModUpdates(widget.instanceId);
+    await _runBusy('updates', () async {
+      final updates = await widget.controller.checkModUpdates(
+        widget.instanceId,
+      );
       if (!mounted) return;
       if (updates.isEmpty) {
         showToast(context, 'All mods are up to date');
@@ -717,9 +816,7 @@ class _InstanceDetailPageState extends State<InstanceDetailPage> {
           onApplied: () => _load(files: true),
         ),
       );
-    } catch (exception) {
-      if (mounted) showToast(context, exception.toString(), error: true);
-    }
+    });
   }
 
   Widget _buildPacks(
@@ -737,13 +834,20 @@ class _InstanceDetailPageState extends State<InstanceDetailPage> {
           title: '${packs.length} ${shader ? 'Shaders' : 'Resource Packs'}',
           actions: [
             Button(
-              onPressed: () => _importPacks(kind),
-              child: Text(shader ? 'Import shaders' : 'Import resource packs'),
+              onPressed: _busy('importPacks:$kind')
+                  ? null
+                  : () => _importPacks(kind),
+              child: Text(
+                _busy('importPacks:$kind')
+                    ? 'Importing…'
+                    : shader
+                    ? 'Import shaders'
+                    : 'Import resource packs',
+              ),
             ),
             Button(
-              onPressed: () => widget.controller.openInstanceDir(
-                widget.instanceId,
-              ),
+              onPressed: () =>
+                  widget.controller.openInstanceDir(widget.instanceId),
               child: const Text('Open folder'),
             ),
           ],
@@ -795,7 +899,7 @@ class _InstanceDetailPageState extends State<InstanceDetailPage> {
     );
     final selections = await openFiles(acceptedTypeGroups: const [group]);
     if (selections.isEmpty) return;
-    try {
+    await _runBusy('importPacks:$kind', () async {
       final count = await widget.controller.importPacks(
         widget.instanceId,
         kind,
@@ -804,9 +908,7 @@ class _InstanceDetailPageState extends State<InstanceDetailPage> {
       if (!mounted) return;
       showToast(context, 'Imported $count files');
       await _load(files: true);
-    } catch (exception) {
-      if (mounted) showToast(context, exception.toString(), error: true);
-    }
+    });
   }
 
   Widget _buildWorlds(BuildContext context) {
@@ -818,13 +920,14 @@ class _InstanceDetailPageState extends State<InstanceDetailPage> {
           title: '${worlds.length} worlds',
           actions: [
             Button(
-              onPressed: _importWorlds,
-              child: const Text('Import world'),
+              onPressed: _busy('importWorlds') ? null : _importWorlds,
+              child: Text(
+                _busy('importWorlds') ? 'Importing…' : 'Import world',
+              ),
             ),
             Button(
-              onPressed: () => widget.controller.openInstanceDir(
-                widget.instanceId,
-              ),
+              onPressed: () =>
+                  widget.controller.openInstanceDir(widget.instanceId),
               child: const Text('Open saves folder'),
             ),
           ],
@@ -866,7 +969,8 @@ class _InstanceDetailPageState extends State<InstanceDetailPage> {
                             final confirmed = await confirmDialog(
                               context,
                               title: 'Delete world',
-                              message: 'World files will be permanently deleted.',
+                              message:
+                                  'World files will be permanently deleted.',
                               confirmLabel: 'Delete',
                               destructive: true,
                             );
@@ -893,7 +997,7 @@ class _InstanceDetailPageState extends State<InstanceDetailPage> {
     const group = XTypeGroup(label: 'World archive', extensions: ['zip']);
     final selections = await openFiles(acceptedTypeGroups: const [group]);
     if (selections.isEmpty) return;
-    try {
+    await _runBusy('importWorlds', () async {
       final count = await widget.controller.importWorlds(
         widget.instanceId,
         selections.map((file) => file.path).toList(),
@@ -901,9 +1005,7 @@ class _InstanceDetailPageState extends State<InstanceDetailPage> {
       if (!mounted) return;
       showToast(context, 'Imported $count worlds');
       await _load(files: true);
-    } catch (exception) {
-      if (mounted) showToast(context, exception.toString(), error: true);
-    }
+    });
   }
 
   Widget _buildScreenshots(BuildContext context, InstanceDetailVm detail) {
@@ -915,9 +1017,8 @@ class _InstanceDetailPageState extends State<InstanceDetailPage> {
           title: '${shots.length} screenshots',
           actions: [
             Button(
-              onPressed: () => widget.controller.openPath(
-                '${detail.gameDir}/screenshots',
-              ),
+              onPressed: () =>
+                  widget.controller.openPath('${detail.gameDir}/screenshots'),
               child: const Text('Open screenshots folder'),
             ),
           ],
@@ -931,13 +1032,12 @@ class _InstanceDetailPageState extends State<InstanceDetailPage> {
                 )
               : GridView.builder(
                   padding: const EdgeInsets.fromLTRB(16, 0, 16, 20),
-                  gridDelegate:
-                      const SliverGridDelegateWithMaxCrossAxisExtent(
-                        maxCrossAxisExtent: 260,
-                        mainAxisExtent: 170,
-                        crossAxisSpacing: 8,
-                        mainAxisSpacing: 8,
-                      ),
+                  gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
+                    maxCrossAxisExtent: 260,
+                    mainAxisExtent: 170,
+                    crossAxisSpacing: 8,
+                    mainAxisSpacing: 8,
+                  ),
                   itemCount: shots.length,
                   itemBuilder: (context, index) {
                     final shot = shots[index];
@@ -987,7 +1087,10 @@ class _InstanceDetailPageState extends State<InstanceDetailPage> {
 
   Widget _buildLogs(BuildContext context, InstanceDetailVm detail) {
     return AnimatedBuilder(
-      animation: widget.controller,
+      animation: Listenable.merge([
+        widget.controller,
+        widget.controller.logsListenable,
+      ]),
       builder: (context, _) {
         final lines =
             widget.controller.logs[widget.instanceId] ?? const <String>[];
@@ -1009,19 +1112,17 @@ class _InstanceDetailPageState extends State<InstanceDetailPage> {
                   child: const Text('Open file'),
                 ),
                 Button(
-                  onPressed: () async {
-                    try {
-                      final url = await widget.controller.uploadLog(
-                        widget.instanceId,
-                      );
-                      if (context.mounted) showToast(context, 'Log uploaded: $url');
-                    } catch (exception) {
-                      if (context.mounted) {
-                        showToast(context, exception.toString(), error: true);
-                      }
-                    }
-                  },
-                  child: const Text('Upload log'),
+                  onPressed: _busy('uploadLog')
+                      ? null
+                      : () => _runBusy('uploadLog', () async {
+                          final url = await widget.controller.uploadLog(
+                            widget.instanceId,
+                          );
+                          if (context.mounted) {
+                            showToast(context, 'Log uploaded: $url');
+                          }
+                        }),
+                  child: Text(_busy('uploadLog') ? 'Uploading…' : 'Upload log'),
                 ),
                 IconButton(
                   onPressed: () =>
@@ -1050,7 +1151,8 @@ class _InstanceDetailPageState extends State<InstanceDetailPage> {
                         itemBuilder: (context, index) {
                           final line = lines[index];
                           final lower = line.toLowerCase();
-                          final color = lower.contains('error') ||
+                          final color =
+                              lower.contains('error') ||
                                   lower.contains('exception')
                               ? const Color(0xFFFF7B72)
                               : lower.contains('warn')
@@ -1076,7 +1178,10 @@ class _InstanceDetailPageState extends State<InstanceDetailPage> {
   }
 
   Widget _buildNetwork(BuildContext context) {
-    return _ServerPingPanel(controller: widget.controller, initialHost: _server);
+    return _ServerPingPanel(
+      controller: widget.controller,
+      initialHost: _server,
+    );
   }
 }
 
@@ -1093,19 +1198,27 @@ class _SectionToolbar extends StatelessWidget {
       padding: const EdgeInsets.fromLTRB(16, 10, 16, 8),
       child: Row(
         children: [
-          Text(
-            title,
-            style: theme.typography.caption?.copyWith(
-              fontWeight: FontWeight.w600,
-              color: theme.resources.textFillColorSecondary,
+          Flexible(
+            child: Text(
+              title,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: theme.typography.caption?.copyWith(
+                fontWeight: FontWeight.w600,
+                color: theme.resources.textFillColorSecondary,
+              ),
             ),
           ),
-          const Spacer(),
-          for (final action in actions)
-            Padding(
-              padding: const EdgeInsets.only(left: 6),
-              child: action,
+          const SizedBox(width: 10),
+          Flexible(
+            child: Wrap(
+              alignment: WrapAlignment.end,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              spacing: 6,
+              runSpacing: 6,
+              children: actions,
             ),
+          ),
         ],
       ),
     );
@@ -1268,19 +1381,13 @@ class _Tag extends StatelessWidget {
         color: tint.withValues(alpha: 0.12),
         borderRadius: BorderRadius.circular(3),
       ),
-      child: Text(
-        label,
-        style: TextStyle(fontSize: 9.5, color: tint),
-      ),
+      child: Text(label, style: TextStyle(fontSize: 9.5, color: tint)),
     );
   }
 }
 
 class _ServerPingPanel extends StatefulWidget {
-  const _ServerPingPanel({
-    required this.controller,
-    required this.initialHost,
-  });
+  const _ServerPingPanel({required this.controller, required this.initialHost});
 
   final AppController controller;
   final TextEditingController initialHost;
@@ -1444,14 +1551,66 @@ class _UpdatesDialogState extends State<_UpdatesDialog> {
   late final List<ModUpdateVm> _updates = [...widget.updates];
   final Set<String> _applying = {};
 
+  int _step = 1;
+  ModUpdateVm? _pendingUpdate;
+  List<DependencyGroupVm> _dependencyGroups = const [];
+  bool _loadingDependencies = false;
+  String? _dependencyError;
+  bool _hasMissingPrereqs = false;
+  bool _prereqInstalling = false;
+
   Future<void> _apply(ModUpdateVm update) async {
+    if (update.requiredDependencyCount == 0) {
+      await _applyNow(update);
+      return;
+    }
+    setState(() => _applying.add(update.fileName));
+    try {
+      final groups = await widget.controller.checkDependencies(
+        widget.instanceId,
+        update.dependencies,
+        source: 'modrinth',
+      );
+      if (!mounted) return;
+      if (groups.any((group) => group.dependency.needsAttention)) {
+        setState(() {
+          _step = 2;
+          _pendingUpdate = update;
+          _loadingDependencies = false;
+          _dependencyError = null;
+          _dependencyGroups = groups;
+          _hasMissingPrereqs = true;
+          _prereqInstalling = false;
+        });
+      } else {
+        await _applyNow(update);
+      }
+    } catch (exception) {
+      if (mounted) {
+        showToast(
+          context,
+          'Could not check prerequisites: $exception',
+          error: true,
+        );
+        await _applyNow(update);
+      }
+    } finally {
+      if (mounted) setState(() => _applying.remove(update.fileName));
+    }
+  }
+
+  Future<void> _applyNow(ModUpdateVm update) async {
     setState(() => _applying.add(update.fileName));
     try {
       await widget.controller.applyModUpdate(widget.instanceId, update);
       if (!mounted) return;
-      setState(
-        () => _updates.removeWhere((item) => item.fileName == update.fileName),
-      );
+      setState(() {
+        _updates.removeWhere((item) => item.fileName == update.fileName);
+        _step = 1;
+        _pendingUpdate = null;
+        _dependencyGroups = const [];
+        _hasMissingPrereqs = false;
+      });
       await widget.onApplied();
     } catch (exception) {
       if (mounted) showToast(context, exception.toString(), error: true);
@@ -1460,76 +1619,177 @@ class _UpdatesDialogState extends State<_UpdatesDialog> {
     }
   }
 
+  void _backToUpdates() {
+    setState(() {
+      _step = 1;
+      _pendingUpdate = null;
+      _dependencyGroups = const [];
+      _dependencyError = null;
+      _loadingDependencies = false;
+      _hasMissingPrereqs = false;
+      _prereqInstalling = false;
+    });
+  }
+
   @override
   Widget build(BuildContext context) {
+    final stepTwo = _step == 2;
     return ContentDialog(
-      title: Text('${_updates.length} mods can be updated'),
-      content: SizedBox(
-        width: 560,
-        height: 380,
-        child: _updates.isEmpty
-            ? const Center(child: Text('All mods are up to date'))
-            : ListView.separated(
-                itemCount: _updates.length,
-                separatorBuilder: (_, __) => const SizedBox(height: 4),
-                itemBuilder: (context, index) {
-                  final update = _updates[index];
-                  final applying = _applying.contains(update.fileName);
-                  return Card(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 12,
-                      vertical: 8,
-                    ),
-                    child: Row(
-                      children: [
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(update.name),
-                              Text(
-                                '${update.currentVersion} → ${update.latestVersion}',
-                                style: FluentTheme.of(context)
-                                    .typography
-                                    .caption
-                                    ?.copyWith(
-                                      color: FluentTheme.of(
-                                        context,
-                                      ).resources.textFillColorSecondary,
-                                    ),
-                              ),
-                            ],
-                          ),
-                        ),
-                        SizedBox(
-                          width: 76,
-                          height: 30,
-                          child: FilledButton(
-                            onPressed: applying
-                                ? null
-                                : () => _apply(update),
-                            child: applying
-                                ? const SizedBox(
-                                    width: 12,
-                                    height: 12,
-                                    child: ProgressRing(strokeWidth: 2),
-                                  )
-                                : const Text('Update'),
-                          ),
-                        ),
-                      ],
-                    ),
-                  );
-                },
-              ),
+      constraints: dialogConstraints(context, maxWidth: 700, maxHeight: 620),
+      title: Text(
+        stepTwo ? 'Prerequisites' : '${_updates.length} mods can be updated',
       ),
-      actions: [
-        Button(
-          onPressed: () => Navigator.pop(context),
-          child: const Text('Close'),
+      content: SizedBox(
+        width: double.infinity,
+        height: 380,
+        child: stepTwo
+            ? _buildPrerequisiteStep(context)
+            : _buildUpdates(context),
+      ),
+      actions: stepTwo
+          ? _buildPrerequisiteActions()
+          : [
+              Button(
+                onPressed: () => Navigator.pop(context),
+                child: const Text('Close'),
+              ),
+            ],
+    );
+  }
+
+  Widget _buildUpdates(BuildContext context) {
+    if (_updates.isEmpty) {
+      return const Center(child: Text('All mods are up to date'));
+    }
+    return ListView.separated(
+      itemCount: _updates.length,
+      separatorBuilder: (_, _) => const SizedBox(height: 4),
+      itemBuilder: (context, index) {
+        final update = _updates[index];
+        final applying = _applying.contains(update.fileName);
+        return Card(
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+          child: Row(
+            children: [
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(update.name),
+                    Text(
+                      '${update.currentVersion} → ${update.latestVersion}',
+                      style: FluentTheme.of(context).typography.caption
+                          ?.copyWith(
+                            color: FluentTheme.of(context)
+                                .resources
+                                .textFillColorSecondary,
+                          ),
+                    ),
+                    if (update.requiredDependencyCount > 0)
+                      Text(
+                        '${update.requiredDependencyCount} prerequisite${update.requiredDependencyCount == 1 ? '' : 's'}',
+                        style: FluentTheme.of(context).typography.caption
+                            ?.copyWith(
+                              color: Colors.orange.normal,
+                              fontSize: 11,
+                            ),
+                      ),
+                  ],
+                ),
+              ),
+              SizedBox(
+                width: 76,
+                height: 30,
+                child: FilledButton(
+                  onPressed: applying ? null : () => _apply(update),
+                  child: applying
+                      ? const SizedBox(
+                          width: 12,
+                          height: 12,
+                          child: ProgressRing(strokeWidth: 2),
+                        )
+                      : const Text('Update'),
+                ),
+              ),
+            ],
+          ),
+        );
+      },
+    );
+  }
+
+  Widget _buildPrerequisiteStep(BuildContext context) {
+    final theme = FluentTheme.of(context);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          'Step 2 of 2 · Prerequisites for ${_pendingUpdate?.name ?? ''} ${_pendingUpdate?.latestVersion ?? ''}',
+          style: theme.typography.caption?.copyWith(
+            color: theme.resources.textFillColorSecondary,
+          ),
+        ),
+        const SizedBox(height: 6),
+        Text(
+          'This update adds or changes prerequisites. Choose a version for '
+          'each one and install the missing ones below.',
+          style: theme.typography.caption?.copyWith(
+            color: theme.resources.textFillColorTertiary,
+            height: 1.4,
+          ),
+        ),
+        const SizedBox(height: 10),
+        Expanded(
+          child: _loadingDependencies
+              ? const Center(child: ProgressRing())
+              : _dependencyError != null
+              ? Center(child: ErrorBanner(message: _dependencyError!))
+              : DependencyEditor(
+                  controller: widget.controller,
+                  instanceId: widget.instanceId,
+                  groups: _dependencyGroups,
+                  onMissingChanged: (value) {
+                    if (value != _hasMissingPrereqs) {
+                      setState(() => _hasMissingPrereqs = value);
+                    }
+                  },
+                  onBusyChanged: (value) {
+                    if (value != _prereqInstalling) {
+                      setState(() => _prereqInstalling = value);
+                    }
+                  },
+                ),
         ),
       ],
     );
+  }
+
+  List<Widget> _buildPrerequisiteActions() {
+    final update = _pendingUpdate;
+    final busy =
+        _loadingDependencies ||
+        _prereqInstalling ||
+        (update != null && _applying.contains(update.fileName));
+    return [
+      Button(
+        onPressed: () => Navigator.pop(context),
+        child: const Text('Close'),
+      ),
+      Button(
+        onPressed: busy ? null : _backToUpdates,
+        child: const Text('Back'),
+      ),
+      FilledButton(
+        onPressed: busy || update == null ? null : () => _applyNow(update),
+        child: update != null && _applying.contains(update.fileName)
+            ? const SizedBox(
+                width: 12,
+                height: 12,
+                child: ProgressRing(strokeWidth: 2),
+              )
+            : Text(_hasMissingPrereqs ? 'Update anyway' : 'Update'),
+      ),
+    ];
   }
 }
 
@@ -1579,6 +1839,7 @@ class _VersionDialogState extends State<_VersionDialog> {
   String _build = '';
   bool _loading = true;
   bool _loadingBuilds = false;
+  int _buildRequest = 0;
 
   @override
   void initState() {
@@ -1611,11 +1872,13 @@ class _VersionDialogState extends State<_VersionDialog> {
   }
 
   Future<void> _loadBuilds({String? initial}) async {
+    final request = ++_buildRequest;
     final version = _version;
     if (version == null || _loader.isEmpty) {
       setState(() {
         _builds = const [];
         _build = '';
+        _loadingBuilds = false;
       });
       return;
     }
@@ -1626,7 +1889,7 @@ class _VersionDialogState extends State<_VersionDialog> {
     });
     try {
       final builds = await widget.controller.loaderBuilds(_loader, version);
-      if (!mounted) return;
+      if (!mounted || request != _buildRequest) return;
       setState(() {
         _builds = builds;
         _loadingBuilds = false;
@@ -1635,21 +1898,26 @@ class _VersionDialogState extends State<_VersionDialog> {
             : (builds.firstOrNull?.version ?? '');
       });
     } catch (_) {
-      if (mounted) {
-        setState(() {
-          _loadingBuilds = false;
-          _builds = const [];
-        });
-      }
+      if (!mounted || request != _buildRequest) return;
+      setState(() {
+        _loadingBuilds = false;
+        _builds = const [];
+      });
     }
   }
 
   @override
   Widget build(BuildContext context) {
+    final ready =
+        !_loading &&
+        !_loadingBuilds &&
+        _version != null &&
+        (_loader.isEmpty || _build.isNotEmpty);
     return ContentDialog(
+      constraints: dialogConstraints(context, maxWidth: 520),
       title: const Text('Change game version'),
       content: SizedBox(
-        width: 460,
+        width: double.infinity,
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
@@ -1687,10 +1955,7 @@ class _VersionDialogState extends State<_VersionDialog> {
                     isExpanded: true,
                     items: [
                       for (final loader in _loaders)
-                        ComboBoxItem(
-                          value: loader.$1,
-                          child: Text(loader.$2),
-                        ),
+                        ComboBoxItem(value: loader.$1, child: Text(loader.$2)),
                     ],
                     onChanged: (value) {
                       setState(() => _loader = value ?? '');
@@ -1707,10 +1972,7 @@ class _VersionDialogState extends State<_VersionDialog> {
                   const SizedBox(width: 80, child: Text('Loader version')),
                   Expanded(
                     child: _loadingBuilds
-                        ? const SizedBox(
-                            height: 28,
-                            child: ProgressBar(),
-                          )
+                        ? const SizedBox(height: 28, child: ProgressBar())
                         : ComboBox<String>(
                             value: _build.isEmpty ? null : _build,
                             isExpanded: true,
@@ -1727,6 +1989,15 @@ class _VersionDialogState extends State<_VersionDialog> {
                   ),
                 ],
               ),
+              if (!_loadingBuilds && _builds.isEmpty)
+                Padding(
+                  padding: const EdgeInsets.only(top: 6, left: 80),
+                  child: Text(
+                    'No builds found for this loader and game version.',
+                    style: FluentTheme.of(context).typography.caption
+                        ?.copyWith(color: Colors.red.normal),
+                  ),
+                ),
             ],
           ],
         ),
@@ -1737,23 +2008,21 @@ class _VersionDialogState extends State<_VersionDialog> {
           child: const Text('Cancel'),
         ),
         FilledButton(
-          onPressed: () {
-            final version = _version;
-            if (version == null) return;
-            if (_loader.isNotEmpty && _build.isEmpty) {
-              showToast(context, 'Select a loader version', error: true);
-              return;
-            }
-            Navigator.pop(
-              context,
-              _VersionChoice(
-                version: version,
-                loaderKind: _loader,
-                loaderBuild: _build,
-              ),
-            );
-          },
-          child: const Text('Apply and install'),
+          onPressed: ready
+              ? () {
+                  Navigator.pop(
+                    context,
+                    _VersionChoice(
+                      version: _version!,
+                      loaderKind: _loader,
+                      loaderBuild: _build,
+                    ),
+                  );
+                }
+              : null,
+          child: Text(
+            _loadingBuilds ? 'Loading versions…' : 'Apply and install',
+          ),
         ),
       ],
     );

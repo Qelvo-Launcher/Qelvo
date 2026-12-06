@@ -1,4 +1,3 @@
-use std::collections::BTreeSet;
 use std::fs::{self, File};
 use std::io::Read;
 use std::path::{Path, PathBuf};
@@ -128,7 +127,7 @@ fn parse_mod(path: &Path) -> Result<ParsedMod> {
         if let Ok(mut entry) = archive.by_name(candidate) {
             let mut text = String::new();
             entry.read_to_string(&mut text)?;
-            if let Ok(value) = text.parse::<toml::Value>() {
+            if let Ok(value) = toml::from_str::<toml::Value>(&text) {
                 return Ok(parse_forge(&value));
             }
         }
@@ -166,7 +165,13 @@ fn parse_fabric(value: &Value) -> ParsedMod {
     let dependencies = value
         .get("depends")
         .and_then(Value::as_object)
-        .map(|object| object.keys().cloned().collect())
+        .map(|object| {
+            object
+                .keys()
+                .filter(|id| !is_system_dependency(id))
+                .cloned()
+                .collect()
+        })
         .unwrap_or_default();
     ParsedMod {
         name,
@@ -215,12 +220,70 @@ fn parse_quilt(value: &Value) -> ParsedMod {
                 items
                     .iter()
                     .filter_map(|item| item.get("id").and_then(Value::as_str))
+                    .filter(|id| !is_system_dependency(id))
                     .map(str::to_owned)
                     .collect()
             })
             .unwrap_or_default(),
         mod_id: loader.get("id").and_then(Value::as_str).map(str::to_owned),
     }
+}
+
+fn is_system_dependency(id: &str) -> bool {
+    matches!(
+        id.to_ascii_lowercase().as_str(),
+        "minecraft"
+            | "java"
+            | "fabric"
+            | "fabricloader"
+            | "fabric-loader"
+            | "quilt_loader"
+            | "quilt-loader"
+            | "forge"
+            | "neoforge"
+            | "fml"
+    )
+}
+
+/// Forge and NeoForge declare dependencies as `[[dependencies.<modid>]]`
+/// tables (which becomes a map of arrays in TOML) or, in some templates, as a
+/// plain array. Only mandatory/required entries are returned.
+fn parse_forge_dependencies(value: &toml::Value) -> Vec<String> {
+    let Some(dependencies) = value.get("dependencies") else {
+        return Vec::new();
+    };
+    let mut entries: Vec<&toml::Value> = Vec::new();
+    if let Some(items) = dependencies.as_array() {
+        entries.extend(items);
+    }
+    if let Some(table) = dependencies.as_table() {
+        for items in table.values().filter_map(toml::Value::as_array) {
+            entries.extend(items);
+        }
+    }
+    let mut result = Vec::new();
+    for entry in entries {
+        let Some(mod_id) = entry.get("modId").and_then(toml::Value::as_str) else {
+            continue;
+        };
+        if is_system_dependency(mod_id) {
+            continue;
+        }
+        let required = entry
+            .get("mandatory")
+            .and_then(toml::Value::as_bool)
+            .or_else(|| {
+                entry
+                    .get("type")
+                    .and_then(toml::Value::as_str)
+                    .map(|kind| kind.eq_ignore_ascii_case("required"))
+            })
+            .unwrap_or(false);
+        if required && !result.iter().any(|id| id == mod_id) {
+            result.push(mod_id.to_owned());
+        }
+    }
+    result
 }
 
 fn parse_forge(value: &toml::Value) -> ParsedMod {
@@ -259,7 +322,7 @@ fn parse_forge(value: &toml::Value) -> ParsedMod {
         loader: "forge".to_owned(),
         description: get("description"),
         authors,
-        dependencies: Vec::new(),
+        dependencies: parse_forge_dependencies(value),
         mod_id: {
             let id = get("modId");
             (!id.is_empty()).then_some(id)
@@ -301,7 +364,18 @@ fn parse_mcmod_info(value: &Value) -> ParsedMod {
             .unwrap_or_default()
             .to_owned(),
         authors,
-        dependencies: Vec::new(),
+        dependencies: first
+            .get("dependencies")
+            .and_then(Value::as_array)
+            .map(|items| {
+                items
+                    .iter()
+                    .filter_map(Value::as_str)
+                    .filter(|id| !is_system_dependency(id))
+                    .map(str::to_owned)
+                    .collect()
+            })
+            .unwrap_or_default(),
         mod_id: first
             .get("modid")
             .and_then(Value::as_str)
@@ -379,10 +453,10 @@ pub fn delete(core: &Core, instance_id: &str, file_name: &str) -> Result<()> {
     Ok(())
 }
 
-pub fn import(core: &Core, instance_id: &str, paths: Vec<String>) -> Result<u32> {
+pub fn import(core: &Core, instance_id: &str, paths: Vec<String>) -> Result<Vec<String>> {
     let dir = mods_dir(core, instance_id)?;
     fs::create_dir_all(&dir)?;
-    let mut count = 0;
+    let mut imported = Vec::new();
     for source in paths {
         let source = PathBuf::from(source);
         if !source.is_file() {
@@ -394,9 +468,22 @@ pub fn import(core: &Core, instance_id: &str, paths: Vec<String>) -> Result<u32>
             .unwrap_or_else(|| "mod.jar".to_owned());
         let target = unique_path(&dir, &file_name);
         fs::copy(&source, &target)?;
-        count += 1;
+        imported.push(
+            target
+                .file_name()
+                .map(|name| name.to_string_lossy().to_string())
+                .unwrap_or(file_name),
+        );
     }
-    Ok(count)
+    Ok(imported)
+}
+
+/// Reads the loader metadata dependencies (mod ids) from a jar. Used as a
+/// fallback when the jar cannot be matched to Modrinth or CurseForge.
+pub fn metadata_dependencies(path: &Path) -> Vec<String> {
+    parse_mod(path)
+        .map(|parsed| parsed.dependencies)
+        .unwrap_or_default()
 }
 
 fn unique_path(dir: &Path, file_name: &str) -> PathBuf {
@@ -676,13 +763,6 @@ fn dir_size(path: &Path) -> i64 {
     total
 }
 
-pub fn dependency_ids(mods: &[ModItem]) -> BTreeSet<String> {
-    mods.iter()
-        .filter_map(|item| item.mod_id.clone())
-        .collect()
-}
-
-
 pub fn import_worlds(core: &Core, instance_id: &str, paths: Vec<String>) -> Result<u32> {
     let root = core.game_root();
     let instance = core.store.instance_dir(&root, instance_id)?;
@@ -774,4 +854,46 @@ fn unique_world_dir(saves: &Path, stem: &str) -> PathBuf {
         index += 1;
     }
     candidate
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn forge_dependencies_only_keep_required_entries() {
+        let value: toml::Value = toml::from_str(
+            r#"
+[[dependencies.example]]
+modId = "forge"
+mandatory = true
+[[dependencies.example]]
+modId = "fabric-api"
+mandatory = true
+[[dependencies.example]]
+modId = "optional-lib"
+mandatory = false
+[[dependencies.example]]
+modId = "neoforge"
+type = "required"
+"#,
+        )
+        .unwrap();
+        assert_eq!(parse_forge_dependencies(&value), vec!["fabric-api"]);
+    }
+
+    #[test]
+    fn fabric_dependencies_hide_loader_entries() {
+        let value = serde_json::json!({
+            "id": "example",
+            "name": "Example",
+            "depends": {
+                "minecraft": "*",
+                "fabricloader": ">=0.14",
+                "fabric-api": "*"
+            }
+        });
+        let parsed = parse_fabric(&value);
+        assert_eq!(parsed.dependencies, vec!["fabric-api"]);
+    }
 }
