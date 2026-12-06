@@ -33,6 +33,23 @@ class InstanceVm {
   final String notes;
 
   bool get hasLoader => loaderKind.isNotEmpty;
+
+  /// Cheap structural comparison used to avoid rebuilding the UI when a
+  /// snapshot did not actually change any visible field.
+  bool sameAs(InstanceVm other) =>
+      id == other.id &&
+      name == other.name &&
+      version == other.version &&
+      loaderKind == other.loaderKind &&
+      loaderBuild == other.loaderBuild &&
+      icon == other.icon &&
+      running == other.running &&
+      modCount == other.modCount &&
+      memoryMaxMb == other.memoryMaxMb &&
+      createdAt == other.createdAt &&
+      lastPlayedAt == other.lastPlayedAt &&
+      notes == other.notes;
+
   String get loaderLabel {
     if (!hasLoader) return 'Vanilla';
     final name = switch (loaderKind) {
@@ -103,6 +120,15 @@ class AccountVm {
     'offline' => tr('Offline'),
     _ => kind,
   };
+
+  bool sameAs(AccountVm other) =>
+      id == other.id &&
+      name == other.name &&
+      uuid == other.uuid &&
+      kind == other.kind &&
+      active == other.active &&
+      skinUrl == other.skinUrl &&
+      apiRoot == other.apiRoot;
 }
 
 @immutable
@@ -138,6 +164,22 @@ class SettingsVm {
   final bool showOldVersions;
   final String downloadMirror;
   final int maxConcurrentTasks;
+
+  bool sameAs(SettingsVm other) =>
+      gameRoot == other.gameRoot &&
+      language == other.language &&
+      themeMode == other.themeMode &&
+      seedColor == other.seedColor &&
+      downloadConcurrency == other.downloadConcurrency &&
+      defaultMemoryMb == other.defaultMemoryMb &&
+      defaultJava == other.defaultJava &&
+      listEquals(defaultJvmArgs, other.defaultJvmArgs) &&
+      closeOnLaunch == other.closeOnLaunch &&
+      curseforgeApiKey == other.curseforgeApiKey &&
+      showSnapshots == other.showSnapshots &&
+      showOldVersions == other.showOldVersions &&
+      downloadMirror == other.downloadMirror &&
+      maxConcurrentTasks == other.maxConcurrentTasks;
 }
 
 @immutable
@@ -158,6 +200,13 @@ class TaskFileVm {
 
   double? get progress =>
       total > 0 ? (current / total).clamp(0.0, 1.0) : (done ? 1.0 : null);
+
+  bool sameAs(TaskFileVm other) =>
+      name == other.name &&
+      path == other.path &&
+      current == other.current &&
+      total == other.total &&
+      done == other.done;
 }
 
 @immutable
@@ -196,6 +245,29 @@ class TaskVm {
   bool get running => status == 'running';
   double? get progress => total > 0 ? (current / total).clamp(0.0, 1.0) : null;
   int get filesDone => files.where((file) => file.done).length;
+
+  bool sameAs(TaskVm other) {
+    if (identical(this, other)) return true;
+    if (id != other.id ||
+        kind != other.kind ||
+        instanceId != other.instanceId ||
+        title != other.title ||
+        status != other.status ||
+        current != other.current ||
+        total != other.total ||
+        message != other.message ||
+        speed != other.speed ||
+        error != other.error ||
+        startedAt != other.startedAt ||
+        finishedAt != other.finishedAt ||
+        files.length != other.files.length) {
+      return false;
+    }
+    for (var index = 0; index < files.length; index++) {
+      if (!files[index].sameAs(other.files[index])) return false;
+    }
+    return true;
+  }
 }
 
 enum InstanceOperationKind {

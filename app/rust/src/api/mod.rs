@@ -316,7 +316,7 @@ pub fn detect_java() -> Result<Vec<JavaInfo>, String> {
 }
 
 pub fn inspect_java(path: String) -> Result<JavaInfo, String> {
-    java::inspect(&path).map_err(failure)
+    java::inspect(core()?, &path).map_err(failure)
 }
 
 pub fn install_java(major: u32, package_type: String) -> Result<String, String> {

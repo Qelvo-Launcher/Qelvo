@@ -1,6 +1,9 @@
 use std::fs::{self, File};
 use std::io::Read;
 use std::path::{Path, PathBuf};
+use std::sync::Mutex;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::time::{Instant, UNIX_EPOCH};
 
 use anyhow::{Result, bail};
 use serde_json::Value;
@@ -9,6 +12,38 @@ use zip::ZipArchive;
 
 use crate::api::types::{InstanceFiles, ModItem, PackItem, ScreenshotItem, WorldItem};
 use crate::core::{Core, now_millis};
+
+/// A parsed jar and its extracted icon, keyed by path, size and modification
+/// time. Reparsing every jar on each visit to the Mods tab is the single most
+/// expensive part of opening an instance, so results are kept in memory.
+#[derive(Clone)]
+pub(crate) struct CachedModMeta {
+    parsed: ParsedMod,
+    icon_path: Option<String>,
+}
+
+const MOD_META_CACHE_LIMIT: usize = 20_000;
+const ICON_NAMES: [&str; 3] = ["icon.png", "logo.png", "pack.png"];
+
+fn modified_millis(metadata: &fs::Metadata) -> i64 {
+    metadata
+        .modified()
+        .ok()
+        .and_then(|time| time.duration_since(UNIX_EPOCH).ok())
+        .map(|duration| duration.as_millis() as i64)
+        .unwrap_or(0)
+}
+
+fn mod_cache_key(path: &Path, size: u64, modified: i64) -> String {
+    format!("{}\u{1f}{size}\u{1f}{modified}", path.display())
+}
+
+fn worker_count() -> usize {
+    std::thread::available_parallelism()
+        .map(|value| value.get())
+        .unwrap_or(2)
+        .min(8)
+}
 
 pub fn mods_dir(core: &Core, id: &str) -> Result<PathBuf> {
     let root = core.game_root();
@@ -29,12 +64,23 @@ pub fn count_mods(root: &Path, id: &str) -> u32 {
         .count() as u32
 }
 
+struct ModEntry {
+    file_name: String,
+    path: PathBuf,
+    enabled: bool,
+    size: i64,
+    size_u64: u64,
+    modified: i64,
+    key: String,
+}
+
 pub fn list_mods(core: &Core, id: &str) -> Result<Vec<ModItem>> {
     let dir = mods_dir(core, id)?;
-    let mut mods = Vec::new();
     if !dir.exists() {
-        return Ok(mods);
+        return Ok(Vec::new());
     }
+
+    let mut entries = Vec::new();
     for entry in fs::read_dir(&dir)? {
         let entry = entry?;
         if !entry.file_type()?.is_file() {
@@ -45,39 +91,149 @@ pub fn list_mods(core: &Core, id: &str) -> Result<Vec<ModItem>> {
         if !(lower.ends_with(".jar") || lower.ends_with(".jar.disabled")) {
             continue;
         }
-        let enabled = !lower.ends_with(".disabled");
-        let path = entry.path();
         let metadata = entry.metadata().ok();
-        let size = metadata.as_ref().map(|m| m.len() as i64).unwrap_or(0);
-        let icon_path = extract_mod_icon(core, id, &path).ok().flatten();
-        let parsed = parse_mod(&path).unwrap_or_else(|_| ParsedMod {
-            name: file_name
-                .trim_end_matches(".disabled")
-                .trim_end_matches(".jar")
-                .to_owned(),
-            version: String::new(),
-            loader: "unknown".to_owned(),
-            description: String::new(),
-            authors: Vec::new(),
-            dependencies: Vec::new(),
-            mod_id: None,
-        });
-        mods.push(ModItem {
+        let size_u64 = metadata.as_ref().map(|value| value.len()).unwrap_or(0);
+        let modified = metadata.as_ref().map(modified_millis).unwrap_or(0);
+        let path = entry.path();
+        entries.push(ModEntry {
             file_name,
-            name: parsed.name,
-            version: parsed.version,
-            loader: parsed.loader,
-            description: parsed.description,
-            enabled,
-            size,
-            icon_path,
-            mod_id: parsed.mod_id,
-            authors: parsed.authors,
-            dependencies: parsed.dependencies,
+            enabled: !lower.ends_with(".disabled"),
+            size: size_u64 as i64,
+            size_u64,
+            modified,
+            key: mod_cache_key(&path, size_u64, modified),
+            path,
+        });
+    }
+
+    // Serve everything we have already parsed, then parse the remaining jars
+    // in parallel. Hashing/opening a jar is IO-bound, so a handful of workers
+    // shortens the first visit to a large modpack dramatically.
+    let mut results: Vec<Option<CachedModMeta>> = vec![None; entries.len()];
+    {
+        let cache = core.mod_meta_cache.lock();
+        for (index, entry) in entries.iter().enumerate() {
+            if let Some(meta) = cache.get(&entry.key) {
+                results[index] = Some(meta.clone());
+            }
+        }
+    }
+    let missing: Vec<usize> = (0..entries.len())
+        .filter(|index| results[*index].is_none())
+        .collect();
+
+    if !missing.is_empty() {
+        let parsed: Vec<Option<CachedModMeta>> = if missing.len() < 3 || worker_count() <= 1 {
+            missing
+                .iter()
+                .map(|index| Some(load_mod_meta(core, id, &entries[*index])))
+                .collect()
+        } else {
+            let next = AtomicUsize::new(0);
+            let output: Mutex<Vec<Option<CachedModMeta>>> =
+                Mutex::new((0..missing.len()).map(|_| None).collect());
+            let workers = worker_count().min(missing.len());
+            std::thread::scope(|scope| {
+                for _ in 0..workers {
+                    scope.spawn(|| loop {
+                        let index = next.fetch_add(1, Ordering::Relaxed);
+                        if index >= missing.len() {
+                            break;
+                        }
+                        let meta = load_mod_meta(core, id, &entries[missing[index]]);
+                        if let Ok(mut values) = output.lock() {
+                            values[index] = Some(meta);
+                        }
+                    });
+                }
+            });
+            output.into_inner().unwrap_or_default()
+        };
+        for (index, value) in missing.iter().zip(parsed) {
+            results[*index] = value;
+        }
+    }
+
+    {
+        let mut cache = core.mod_meta_cache.lock();
+        if cache.len() > MOD_META_CACHE_LIMIT {
+            cache.clear();
+        }
+        for (index, entry) in entries.iter().enumerate() {
+            if let Some(meta) = &results[index] {
+                cache.insert(entry.key.clone(), meta.clone());
+            }
+        }
+    }
+
+    let mut mods = Vec::with_capacity(entries.len());
+    for (entry, meta) in entries.into_iter().zip(results) {
+        let Some(meta) = meta else { continue };
+        mods.push(ModItem {
+            file_name: entry.file_name,
+            name: meta.parsed.name,
+            version: meta.parsed.version,
+            loader: meta.parsed.loader,
+            description: meta.parsed.description,
+            enabled: entry.enabled,
+            size: entry.size,
+            icon_path: meta.icon_path,
+            mod_id: meta.parsed.mod_id,
+            authors: meta.parsed.authors,
+            dependencies: meta.parsed.dependencies,
         });
     }
     mods.sort_by(|a, b| a.name.to_lowercase().cmp(&b.name.to_lowercase()));
     Ok(mods)
+}
+
+fn fallback_parsed(file_name: &str) -> ParsedMod {
+    ParsedMod {
+        name: file_name
+            .trim_end_matches(".disabled")
+            .trim_end_matches(".jar")
+            .to_owned(),
+        loader: "unknown".to_owned(),
+        ..ParsedMod::default()
+    }
+}
+
+fn load_mod_meta(core: &Core, instance_id: &str, entry: &ModEntry) -> CachedModMeta {
+    let (parsed, icon_bytes) = parse_mod_with_icon(&entry.path, &entry.file_name);
+    let icon_path = icon_bytes.and_then(|bytes| {
+        write_cached_icon(
+            core,
+            instance_id,
+            &entry.file_name,
+            entry.size_u64,
+            entry.modified,
+            &bytes,
+        )
+        .ok()
+    });
+    CachedModMeta { parsed, icon_path }
+}
+
+fn write_cached_icon(
+    core: &Core,
+    instance_id: &str,
+    file_name: &str,
+    size: u64,
+    modified: i64,
+    bytes: &[u8],
+) -> Result<String> {
+    let cache_key = format!("{instance_id}-{file_name}-{size}-{modified}");
+    let hash = Sha1::digest(cache_key.as_bytes())
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect::<String>();
+    let cache_dir = core.store.cache_dir().join("icons");
+    fs::create_dir_all(&cache_dir)?;
+    let cached = cache_dir.join(format!("{hash}.png"));
+    if !cached.exists() {
+        fs::write(&cached, bytes)?;
+    }
+    Ok(cached.to_string_lossy().to_string())
 }
 
 pub fn list_instance_files(core: &Core, id: &str) -> Result<InstanceFiles> {
@@ -90,7 +246,7 @@ pub fn list_instance_files(core: &Core, id: &str) -> Result<InstanceFiles> {
     })
 }
 
-#[derive(Default)]
+#[derive(Default, Clone)]
 struct ParsedMod {
     name: String,
     version: String,
@@ -104,19 +260,27 @@ struct ParsedMod {
 fn parse_mod(path: &Path) -> Result<ParsedMod> {
     let file = File::open(path)?;
     let mut archive = ZipArchive::new(file)?;
+    match parse_mod_archive(&mut archive) {
+        Some(parsed) => Ok(parsed),
+        None => bail!("no recognised mod metadata"),
+    }
+}
 
+fn parse_mod_archive(archive: &mut ZipArchive<File>) -> Option<ParsedMod> {
     if let Ok(mut entry) = archive.by_name("fabric.mod.json") {
         let mut text = String::new();
-        entry.read_to_string(&mut text)?;
-        if let Ok(value) = serde_json::from_str::<Value>(&text) {
-            return Ok(parse_fabric(&value));
+        if entry.read_to_string(&mut text).is_ok() {
+            if let Ok(value) = serde_json::from_str::<Value>(&text) {
+                return Some(parse_fabric(&value));
+            }
         }
     }
     if let Ok(mut entry) = archive.by_name("quilt.mod.json") {
         let mut text = String::new();
-        entry.read_to_string(&mut text)?;
-        if let Ok(value) = serde_json::from_str::<Value>(&text) {
-            return Ok(parse_quilt(&value));
+        if entry.read_to_string(&mut text).is_ok() {
+            if let Ok(value) = serde_json::from_str::<Value>(&text) {
+                return Some(parse_quilt(&value));
+            }
         }
     }
     for candidate in [
@@ -126,20 +290,46 @@ fn parse_mod(path: &Path) -> Result<ParsedMod> {
     ] {
         if let Ok(mut entry) = archive.by_name(candidate) {
             let mut text = String::new();
-            entry.read_to_string(&mut text)?;
-            if let Ok(value) = toml::from_str::<toml::Value>(&text) {
-                return Ok(parse_forge(&value));
+            if entry.read_to_string(&mut text).is_ok() {
+                if let Ok(value) = toml::from_str::<toml::Value>(&text) {
+                    return Some(parse_forge(&value));
+                }
             }
         }
     }
     if let Ok(mut entry) = archive.by_name("mcmod.info") {
         let mut text = String::new();
-        entry.read_to_string(&mut text)?;
-        if let Ok(value) = serde_json::from_str::<Value>(&text) {
-            return Ok(parse_mcmod_info(&value));
+        if entry.read_to_string(&mut text).is_ok() {
+            if let Ok(value) = serde_json::from_str::<Value>(&text) {
+                return Some(parse_mcmod_info(&value));
+            }
         }
     }
-    bail!("no recognised mod metadata")
+    None
+}
+
+/// Reads the mod metadata and icon with a single archive open. The previous
+/// implementation opened every jar twice (once for metadata and once for the
+/// icon), which doubled the cost of listing a large modpack.
+fn parse_mod_with_icon(path: &Path, fallback_name: &str) -> (ParsedMod, Option<Vec<u8>>) {
+    let Some(mut archive) = File::open(path)
+        .ok()
+        .and_then(|file| ZipArchive::new(file).ok())
+    else {
+        return (fallback_parsed(fallback_name), None);
+    };
+    let parsed = parse_mod_archive(&mut archive).unwrap_or_else(|| fallback_parsed(fallback_name));
+    let mut icon = None;
+    for name in ICON_NAMES {
+        if let Ok(mut entry) = archive.by_name(name) {
+            let mut bytes = Vec::new();
+            if entry.read_to_end(&mut bytes).is_ok() && !bytes.is_empty() {
+                icon = Some(bytes);
+                break;
+            }
+        }
+    }
+    (parsed, icon)
 }
 
 fn parse_fabric(value: &Value) -> ParsedMod {
@@ -383,39 +573,6 @@ fn parse_mcmod_info(value: &Value) -> ParsedMod {
     }
 }
 
-fn extract_mod_icon(core: &Core, instance_id: &str, path: &Path) -> Result<Option<String>> {
-    let file = File::open(path)?;
-    let mut archive = ZipArchive::new(file)?;
-    let metadata = fs::metadata(path)?;
-    let cache_key = format!(
-        "{}-{}-{}",
-        instance_id,
-        path.file_name().unwrap_or_default().to_string_lossy(),
-        metadata.len()
-    );
-    let hash = Sha1::digest(cache_key.as_bytes())
-        .iter()
-        .map(|byte| format!("{byte:02x}"))
-        .collect::<String>();
-    let cache_dir = core.store.cache_dir().join("icons");
-    fs::create_dir_all(&cache_dir)?;
-    let cached = cache_dir.join(format!("{hash}.png"));
-    if cached.exists() {
-        return Ok(Some(cached.to_string_lossy().to_string()));
-    }
-    for name in ["icon.png", "logo.png", "pack.png"] {
-        if let Ok(mut entry) = archive.by_name(name) {
-            let mut bytes = Vec::new();
-            entry.read_to_end(&mut bytes)?;
-            if !bytes.is_empty() {
-                fs::write(&cached, bytes)?;
-                return Ok(Some(cached.to_string_lossy().to_string()));
-            }
-        }
-    }
-    Ok(None)
-}
-
 pub fn set_enabled(core: &Core, instance_id: &str, file_name: &str, enabled: bool) -> Result<()> {
     let dir = mods_dir(core, instance_id)?;
     let source = safe_child(&dir, file_name)?;
@@ -542,7 +699,7 @@ pub fn list_packs(core: &Core, instance_id: &str, kind: &str) -> Result<Vec<Pack
         let size = if path.is_file() {
             entry.metadata().map(|m| m.len() as i64).unwrap_or(0)
         } else {
-            dir_size(&path)
+            dir_size_cached(core, &path)
         };
         let icon = path.join("pack.png");
         let icon_path = if icon.is_file() {
@@ -598,10 +755,10 @@ fn read_pack_meta_zip(path: &Path) -> Option<(String, String)> {
 pub fn list_worlds(core: &Core, instance_id: &str) -> Result<Vec<WorldItem>> {
     let root = core.game_root();
     let saves = core.store.instance_dir(&root, instance_id)?.join("saves");
-    let mut worlds = Vec::new();
     if !saves.exists() {
-        return Ok(worlds);
+        return Ok(Vec::new());
     }
+    let mut entries = Vec::new();
     for entry in fs::read_dir(&saves)? {
         let entry = entry?;
         if !entry.file_type()?.is_dir() {
@@ -617,14 +774,29 @@ pub fn list_worlds(core: &Core, instance_id: &str) -> Result<Vec<WorldItem>> {
             .map(|duration| duration.as_millis() as i64)
             .unwrap_or(0);
         let icon = path.join("icon.png");
-        worlds.push(WorldItem {
+        entries.push((
+            folder,
+            path,
+            last_modified,
+            icon.is_file().then(|| icon.to_string_lossy().to_string()),
+        ));
+    }
+
+    // World sizes are recursive; compute them concurrently on a cold cache.
+    let paths: Vec<PathBuf> = entries.iter().map(|entry| entry.1.clone()).collect();
+    let sizes = parallel_dir_sizes(core, &paths);
+
+    let mut worlds: Vec<WorldItem> = entries
+        .into_iter()
+        .zip(sizes)
+        .map(|((folder, _path, last_modified, icon_path), size)| WorldItem {
             folder: folder.clone(),
             name: folder,
-            size: dir_size(&path),
+            size,
             last_modified,
-            icon_path: icon.is_file().then(|| icon.to_string_lossy().to_string()),
-        });
-    }
+            icon_path,
+        })
+        .collect();
     worlds.sort_by(|a, b| b.last_modified.cmp(&a.last_modified));
     Ok(worlds)
 }
@@ -761,6 +933,49 @@ fn dir_size(path: &Path) -> i64 {
         }
     }
     total
+}
+
+fn dir_size_cached(core: &Core, path: &Path) -> i64 {
+    if let Some((at, size)) = core.dir_size_cache.lock().get(path) {
+        if at.elapsed() < crate::core::DIR_SIZE_TTL {
+            return *size;
+        }
+    }
+    let size = dir_size(path);
+    core.dir_size_cache
+        .lock()
+        .insert(path.to_path_buf(), (Instant::now(), size));
+    size
+}
+
+fn parallel_dir_sizes(core: &Core, paths: &[PathBuf]) -> Vec<i64> {
+    if paths.is_empty() {
+        return Vec::new();
+    }
+    let workers = worker_count().min(paths.len());
+    if workers <= 1 || paths.len() < 2 {
+        return paths
+            .iter()
+            .map(|path| dir_size_cached(core, path))
+            .collect();
+    }
+    let next = AtomicUsize::new(0);
+    let output = Mutex::new(vec![0i64; paths.len()]);
+    std::thread::scope(|scope| {
+        for _ in 0..workers {
+            scope.spawn(|| loop {
+                let index = next.fetch_add(1, Ordering::Relaxed);
+                if index >= paths.len() {
+                    break;
+                }
+                let size = dir_size_cached(core, &paths[index]);
+                if let Ok(mut values) = output.lock() {
+                    values[index] = size;
+                }
+            });
+        }
+    });
+    output.into_inner().unwrap_or_else(|poison| poison.into_inner())
 }
 
 pub fn import_worlds(core: &Core, instance_id: &str, paths: Vec<String>) -> Result<u32> {

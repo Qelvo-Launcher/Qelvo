@@ -609,7 +609,7 @@ class _Sidebar extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return ListenableBuilder(
-      listenable: Listenable.merge([controller, controller.tasksListenable]),
+      listenable: controller,
       builder: (context, _) => _build(context),
     );
   }
@@ -620,7 +620,6 @@ class _Sidebar extends StatelessWidget {
     final account = controller.accounts
         .where((item) => item.active)
         .firstOrNull;
-    final runningTasks = controller.runningTaskCount;
     final homeActive = page == AppPage.home || page == AppPage.manage;
     return Container(
       width: 200,
@@ -652,11 +651,10 @@ class _Sidebar extends StatelessWidget {
                     selected: page == AppPage.download,
                     onTap: () => onNavigate(AppPage.download),
                   ),
-                  _NavTile(
-                    icon: Symbols.sync,
+                  _TasksNavTile(
+                    controller: controller,
                     label: l.tasks,
                     selected: page == AppPage.tasks,
-                    badge: runningTasks > 0 ? '$runningTasks' : null,
                     onTap: () => onNavigate(AppPage.tasks),
                   ),
                   _NavTile(
@@ -806,6 +804,39 @@ class _NavTile extends StatelessWidget {
   }
 }
 
+class _TasksNavTile extends StatelessWidget {
+  const _TasksNavTile({
+    required this.controller,
+    required this.label,
+    required this.selected,
+    required this.onTap,
+  });
+
+  final AppController controller;
+  final String label;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    // Only this leaf rebuilds as tasks tick, keeping the rest of the sidebar
+    // (and the window shell) completely static.
+    return ListenableBuilder(
+      listenable: controller.tasksListenable,
+      builder: (context, _) {
+        final running = controller.runningTaskCount;
+        return _NavTile(
+          icon: Symbols.sync,
+          label: label,
+          selected: selected,
+          badge: running > 0 ? '$running' : null,
+          onTap: onTap,
+        );
+      },
+    );
+  }
+}
+
 class _WindowTitleBar extends StatelessWidget {
   const _WindowTitleBar({
     required this.controller,
@@ -831,16 +862,11 @@ class _WindowTitleBar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return ListenableBuilder(
-      listenable: controller.tasksListenable,
-      builder: (context, _) => _build(context),
-    );
+    return _build(context);
   }
 
   Widget _build(BuildContext context) {
     final theme = FluentTheme.of(context);
-    final running = controller.runningTaskCount;
-    final progress = controller.runningTaskProgress;
     return Container(
       height: 34,
       decoration: BoxDecoration(
@@ -894,42 +920,7 @@ class _WindowTitleBar extends StatelessWidget {
               child: const SizedBox.expand(),
             ),
           ),
-          if (running > 0)
-            Padding(
-              padding: const EdgeInsets.only(right: 4),
-              child: Tooltip(
-                message: controller.tasks
-                    .where((task) => task.running)
-                    .map((task) => trTaskTitle(task.title))
-                    .join('\n'),
-                child: Button(
-                  onPressed: onTasks,
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      SizedBox(
-                        width: 12,
-                        height: 12,
-                        child: ProgressRing(
-                          value: progress == null ? null : progress * 100,
-                          strokeWidth: 2,
-                        ),
-                      ),
-                      const SizedBox(width: 6),
-                      Text(
-                        progress == null
-                            ? tr(
-                                running == 1 ? '{count} task' : '{count} tasks',
-                                {'count': running},
-                              )
-                            : '$running · ${(progress * 100).round()}%',
-                        style: const TextStyle(fontSize: 11),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-            ),
+          _TaskIndicator(controller: controller, onTasks: onTasks),
           _WindowButton(
             icon: Symbols.remove,
             tooltip: tr('Minimize'),
@@ -948,6 +939,69 @@ class _WindowTitleBar extends StatelessWidget {
           ),
         ],
       ),
+    );
+  }
+}
+
+class _TaskIndicator extends StatelessWidget {
+  const _TaskIndicator({required this.controller, required this.onTasks});
+
+  final AppController controller;
+  final VoidCallback onTasks;
+
+  @override
+  Widget build(BuildContext context) {
+    // Isolated leaf listener: task progress repaints only this small badge.
+    return ListenableBuilder(
+      listenable: controller.tasksListenable,
+      builder: (context, _) {
+        final running = controller.runningTaskCount;
+        final progress = controller.runningTaskProgress;
+        return AnimatedSize(
+          duration: const Duration(milliseconds: 150),
+          curve: Curves.easeOutCubic,
+          child: running == 0
+              ? const SizedBox.shrink()
+              : Padding(
+                  padding: const EdgeInsets.only(right: 4),
+                  child: Tooltip(
+                    message: controller.tasks
+                        .where((task) => task.running)
+                        .map((task) => trTaskTitle(task.title))
+                        .join('\n'),
+                    child: Button(
+                      onPressed: onTasks,
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          SizedBox(
+                            width: 12,
+                            height: 12,
+                            child: ProgressRing(
+                              value: progress == null ? null : progress * 100,
+                              strokeWidth: 2,
+                            ),
+                          ),
+                          const SizedBox(width: 6),
+                          Text(
+                            progress == null
+                                ? tr(
+                                    running == 1
+                                        ? '{count} task'
+                                        : '{count} tasks',
+                                    {'count': running},
+                                  )
+                                : '$running · '
+                                      '${(progress * 100).round()}%',
+                            style: const TextStyle(fontSize: 11),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+        );
+      },
     );
   }
 }
@@ -1535,6 +1589,7 @@ class _AccountAvatar extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = FluentTheme.of(context);
     final skin = playerHeadUrl(account);
+    final cacheSize = (size * MediaQuery.devicePixelRatioOf(context)).round();
     return ClipRRect(
       borderRadius: BorderRadius.circular(4),
       child: SizedBox(
@@ -1551,6 +1606,8 @@ class _AccountAvatar extends StatelessWidget {
               )
             : Image.network(
                 skin,
+                cacheWidth: cacheSize,
+                cacheHeight: cacheSize,
                 fit: BoxFit.cover,
                 errorBuilder: (_, __, ___) => ColoredBox(
                   color: theme.resources.subtleFillColorSecondary,
@@ -1575,6 +1632,7 @@ class _InstanceIcon extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final icon = instance.icon;
+    final cacheSize = (size * MediaQuery.devicePixelRatioOf(context)).round();
     return ClipRRect(
       borderRadius: BorderRadius.circular(6),
       child: SizedBox(
@@ -1584,6 +1642,8 @@ class _InstanceIcon extends StatelessWidget {
             ? BrandIcon('minecraft', size: size)
             : Image.file(
                 File(icon),
+                cacheWidth: cacheSize,
+                cacheHeight: cacheSize,
                 fit: BoxFit.cover,
                 errorBuilder: (_, __, ___) =>
                     BrandIcon('minecraft', size: size),

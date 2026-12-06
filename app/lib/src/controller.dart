@@ -76,6 +76,7 @@ class AppController extends ChangeNotifier {
 
   Timer? _refreshDebounce;
   Timer? _taskDebounce;
+  Timer? _logPingTimer;
   bool _refreshing = false;
   bool _refreshPending = false;
   bool _tasksRefreshing = false;
@@ -217,10 +218,13 @@ class AppController extends ChangeNotifier {
   Future<void> init() async {
     if (initialized) return;
     try {
+      // Resolve the bundle version in parallel with the heavier Rust bootstrap
+      // instead of serialising two independent platform round-trips.
+      final packageVersion = _platformVersion();
       await RustLib.init();
       final snapshot = await rust.bootstrap();
       _applySnapshot(snapshot);
-      version = await _resolveVersion(snapshot.version);
+      version = (await packageVersion) ?? snapshot.version;
       _events = rust.eventStream().listen(_onEvent);
       initialized = true;
       _publishAppearance();
@@ -235,9 +239,9 @@ class AppController extends ChangeNotifier {
 
   /// Prefer the version embedded in the platform bundle (pubspec `version` or
   /// `flutter build --build-name`) so release tags control the displayed
-  /// version. Fall back to the Rust core's version if the platform has no
-  /// package metadata available.
-  Future<String> _resolveVersion(String fallback) async {
+  /// version. Falls back to the Rust core's version when platform metadata is
+  /// unavailable. Returns `null` when the plugin cannot provide a version.
+  Future<String?> _platformVersion() async {
     try {
       final info = await PackageInfo.fromPlatform();
       final version = info.version.trim();
@@ -245,7 +249,7 @@ class AppController extends ChangeNotifier {
     } catch (_) {
       // The plugin is best-effort; never let it block startup.
     }
-    return fallback;
+    return null;
   }
 
   Future<void> retryInit() async {
@@ -269,15 +273,31 @@ class AppController extends ChangeNotifier {
     _appearanceSignal.ping();
   }
 
-  void _applySnapshot(rt.AppSnapshot snapshot) {
+  bool _applySnapshot(rt.AppSnapshot snapshot) {
+    final nextInstances = snapshot.instances
+        .map(_instance)
+        .toList(growable: false);
+    final nextAccounts = snapshot.accounts
+        .map(_account)
+        .toList(growable: false);
+    final nextSettings = _settings(snapshot.settings);
+    final changed =
+        os != snapshot.os ||
+        arch != snapshot.arch ||
+        dataDir != snapshot.dataDir ||
+        gameRoot != snapshot.gameRoot ||
+        !_sameList(instances, nextInstances, (a, b) => a.sameAs(b)) ||
+        !_sameList(accounts, nextAccounts, (a, b) => a.sameAs(b)) ||
+        !settings.sameAs(nextSettings);
+
     os = snapshot.os;
     arch = snapshot.arch;
     dataDir = snapshot.dataDir;
     gameRoot = snapshot.gameRoot;
-    instances = snapshot.instances.map(_instance).toList(growable: false);
-    accounts = snapshot.accounts.map(_account).toList(growable: false);
+    instances = nextInstances;
+    accounts = nextAccounts;
     _rawSettings = snapshot.settings;
-    settings = _settings(snapshot.settings);
+    settings = nextSettings;
 
     final running = snapshot.runningInstances.toSet();
     final startedNew = running.difference(_lastRunning);
@@ -298,6 +318,7 @@ class AppController extends ChangeNotifier {
     }
     _snapshotSeen = true;
     _publishAppearance();
+    return changed;
   }
 
   InstanceVm _instance(rt.InstanceSummary value) => InstanceVm(
@@ -395,13 +416,14 @@ class AppController extends ChangeNotifier {
         if (id != null) {
           final buffer = logs.putIfAbsent(id, () => <String>[]);
           buffer.add(event.message);
-          if (buffer.length > 3000) {
+          // Trim in batches rather than shifting the whole list on every line.
+          if (buffer.length > 3500) {
             buffer.removeRange(0, buffer.length - 3000);
           }
           _logRevision++;
-          // Log lines can arrive hundreds of times per second. Only the log
-          // views listen to this signal, so the rest of the UI stays calm.
-          _logSignal.ping();
+          // Log lines can arrive hundreds of times per second. Coalesce the
+          // notifications and leave the rest of the UI untouched.
+          _pingLogs();
         }
         break;
       case 'task':
@@ -434,19 +456,35 @@ class AppController extends ChangeNotifier {
     });
   }
 
-  void _setTasks(List<TaskVm> value) {
-    tasks = List<TaskVm>.unmodifiable(value);
+  /// Coalesces high-frequency log pings into a single notification per frame
+  /// budget. The first line schedules a trailing ping instead of notifying on
+  /// every event.
+  void _pingLogs() {
+    if (_disposed || _logPingTimer != null) return;
+    _logPingTimer = Timer(const Duration(milliseconds: 80), () {
+      _logPingTimer = null;
+      if (!_disposed) _logSignal.ping();
+    });
+  }
+
+  bool _setTasks(List<TaskVm> value) {
+    final next = List<TaskVm>.unmodifiable(value);
+    final changed = !_sameList(tasks, next, (a, b) => a.sameAs(b));
+    tasks = next;
     final runningIds = instances
         .where((instance) => instance.running)
         .map((instance) => instance.id)
         .toSet();
+    final pendingBefore = _pendingLaunchTasks.length;
     _pendingLaunchTasks.removeWhere((instanceId, taskId) {
       if (runningIds.contains(instanceId)) return true;
       if (taskId.isEmpty) return false;
       final task = tasks.where((entry) => entry.id == taskId).firstOrNull;
       return task != null && !task.running;
     });
-    if (!_disposed) _tasksSignal.ping();
+    final pendingChanged = _pendingLaunchTasks.length != pendingBefore;
+    if (!_disposed && (changed || pendingChanged)) _tasksSignal.ping();
+    return changed;
   }
 
   Future<void> refresh() async {
@@ -456,22 +494,30 @@ class AppController extends ChangeNotifier {
       return;
     }
     _refreshing = true;
+    var changed = false;
     try {
       final snapshot = await rust.getSnapshot();
-      _applySnapshot(snapshot);
+      changed = _applySnapshot(snapshot);
+      final errorBefore = error;
       final remoteTasks = await rust.listTasks();
-      _setTasks(remoteTasks.map(_task).toList(growable: false));
+      changed =
+          _setTasks(remoteTasks.map(_task).toList(growable: false)) || changed;
       error = null;
+      if (errorBefore != null) changed = true;
     } catch (exception) {
-      error = exception.toString();
-      _publishAppearance();
+      final message = exception.toString();
+      if (error != message) {
+        error = message;
+        _publishAppearance();
+        changed = true;
+      }
     } finally {
       _refreshing = false;
       if (_refreshPending && !_disposed) {
         _refreshPending = false;
         _scheduleRefresh();
       }
-      if (!_disposed) notifyListeners();
+      if (!_disposed && changed) notifyListeners();
     }
   }
 
@@ -1320,6 +1366,7 @@ class AppController extends ChangeNotifier {
     _disposed = true;
     _refreshDebounce?.cancel();
     _taskDebounce?.cancel();
+    _logPingTimer?.cancel();
     _events?.cancel();
     _toasts.close();
     _tasksSignal.dispose();
@@ -1355,4 +1402,15 @@ class ImportVm {
   final String instanceId;
   final String taskId;
   final String name;
+}
+
+/// Structural list comparison with a per-item equality callback. Used to skip
+/// spurious notifications when the Rust core returns equivalent data.
+bool _sameList<T>(List<T> a, List<T> b, bool Function(T a, T b) same) {
+  if (identical(a, b)) return true;
+  if (a.length != b.length) return false;
+  for (var index = 0; index < a.length; index++) {
+    if (!same(a[index], b[index])) return false;
+  }
+  return true;
 }

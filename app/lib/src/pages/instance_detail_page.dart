@@ -49,8 +49,10 @@ class _InstanceDetailPageState extends State<InstanceDetailPage> {
   bool _saving = false;
   bool _saved = false;
   bool _pendingSave = false;
+  bool _logsLoaded = false;
   Timer? _saveTimer;
   String? _error;
+  String? _filesError;
   _Section _section = _Section.settings;
   int _sectionDirection = 1;
 
@@ -78,7 +80,7 @@ class _InstanceDetailPageState extends State<InstanceDetailPage> {
     setState(() => _busyKeys.add(key));
     try {
       await action();
-      if (reloadFiles) await _load(files: true);
+      if (reloadFiles) await _reloadFiles();
     } catch (exception) {
       if (mounted) showToast(context, exception.toString(), error: true);
     } finally {
@@ -107,6 +109,16 @@ class _InstanceDetailPageState extends State<InstanceDetailPage> {
   }
 
   Future<void> _load({bool files = true}) async {
+    // Load the settings and the file lists in parallel: the page only waits
+    // for the detail so the settings tab is interactive as soon as possible.
+    if (files) {
+      await Future.wait([_loadDetail(), _reloadFiles()]);
+    } else {
+      await _loadDetail();
+    }
+  }
+
+  Future<void> _loadDetail() async {
     try {
       final detail = await widget.controller.detail(widget.instanceId);
       if (!mounted) return;
@@ -125,14 +137,6 @@ class _InstanceDetailPageState extends State<InstanceDetailPage> {
         _loading = false;
         _error = null;
       });
-      if (files) {
-        final instanceFiles = await widget.controller.instanceFiles(
-          widget.instanceId,
-        );
-        if (!mounted) return;
-        setState(() => _files = instanceFiles);
-        await widget.controller.loadLogs(widget.instanceId);
-      }
     } catch (exception) {
       if (!mounted) return;
       setState(() {
@@ -140,6 +144,54 @@ class _InstanceDetailPageState extends State<InstanceDetailPage> {
         _error = exception.toString();
       });
     }
+  }
+
+  /// Reloads the instance file lists without re-fetching the instance detail
+  /// or the game log. File operations only change mods/packs/worlds, so the
+  /// rest of the page keeps its current state.
+  Future<void> _reloadFiles() async {
+    if (!mounted) return;
+    setState(() => _filesError = null);
+    try {
+      final instanceFiles = await widget.controller.instanceFiles(
+        widget.instanceId,
+      );
+      if (!mounted) return;
+      setState(() => _files = instanceFiles);
+    } catch (exception) {
+      if (!mounted) return;
+      setState(() => _filesError = exception.toString());
+      return;
+    }
+    if (_logsLoaded) return;
+    try {
+      await widget.controller.loadLogs(widget.instanceId);
+      _logsLoaded = true;
+    } catch (_) {
+      // Logs are loaded best-effort; the files themselves are still usable.
+    }
+  }
+
+  /// Returns a placeholder while the file lists have not arrived yet (or a
+  /// retry view if they failed). Keeps detail settings usable even when the
+  /// file scan is slow or errors out.
+  Widget? _filesGuard() {
+    if (_files != null) return null;
+    final error = _filesError;
+    if (error != null) {
+      return Center(
+        child: EmptyState(
+          icon: Symbols.error,
+          title: tr('Failed to load files'),
+          message: error,
+          action: FilledButton(
+            onPressed: _reloadFiles,
+            child: Text(tr('Retry')),
+          ),
+        ),
+      );
+    }
+    return const Center(child: ProgressRing());
   }
 
   Future<void> _loadJava() async {
@@ -692,6 +744,8 @@ class _InstanceDetailPageState extends State<InstanceDetailPage> {
   }
 
   Widget _buildMods(BuildContext context) {
+    final guard = _filesGuard();
+    if (guard != null) return guard;
     final mods = _files?.mods ?? const <ModVm>[];
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -752,7 +806,7 @@ class _InstanceDetailPageState extends State<InstanceDetailPage> {
                               mod.fileName,
                               value,
                             );
-                            await _load(files: true);
+                            await _reloadFiles();
                           },
                         ),
                         IconButton(
@@ -761,7 +815,7 @@ class _InstanceDetailPageState extends State<InstanceDetailPage> {
                               widget.instanceId,
                               mod.fileName,
                             );
-                            await _load(files: true);
+                            await _reloadFiles();
                           },
                           icon: const Icon(Symbols.delete_outline, size: 15),
                         ),
@@ -785,7 +839,7 @@ class _InstanceDetailPageState extends State<InstanceDetailPage> {
       );
       if (!mounted) return;
       showToast(context, tr('Imported {count} mods', {'count': result.count}));
-      await _load(files: true);
+      await _reloadFiles();
       if (!mounted || result.fileNames.isEmpty) return;
       List<DependencyGroupVm> groups = const [];
       try {
@@ -817,7 +871,7 @@ class _InstanceDetailPageState extends State<InstanceDetailPage> {
             'missing ones directly here.',
           ),
         );
-        if (mounted) await _load(files: true);
+        if (mounted) await _reloadFiles();
       }
     });
   }
@@ -838,7 +892,7 @@ class _InstanceDetailPageState extends State<InstanceDetailPage> {
           controller: widget.controller,
           instanceId: widget.instanceId,
           updates: updates,
-          onApplied: () => _load(files: true),
+          onApplied: () => _reloadFiles(),
         ),
       );
     });
@@ -849,6 +903,8 @@ class _InstanceDetailPageState extends State<InstanceDetailPage> {
     required String kind,
     required bool shader,
   }) {
+    final guard = _filesGuard();
+    if (guard != null) return guard;
     final packs = shader
         ? (_files?.shaderPacks ?? const <PackVm>[])
         : (_files?.resourcePacks ?? const <PackVm>[]);
@@ -906,7 +962,7 @@ class _InstanceDetailPageState extends State<InstanceDetailPage> {
                               kind,
                               pack.fileName,
                             );
-                            await _load(files: true);
+                            await _reloadFiles();
                           },
                           icon: const Icon(Symbols.delete_outline, size: 15),
                         ),
@@ -934,11 +990,13 @@ class _InstanceDetailPageState extends State<InstanceDetailPage> {
       );
       if (!mounted) return;
       showToast(context, tr('Imported {count} files', {'count': count}));
-      await _load(files: true);
+      await _reloadFiles();
     });
   }
 
   Widget _buildWorlds(BuildContext context) {
+    final guard = _filesGuard();
+    if (guard != null) return guard;
     final worlds = _files?.worlds ?? const <WorldVm>[];
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -1010,7 +1068,7 @@ class _InstanceDetailPageState extends State<InstanceDetailPage> {
                                 widget.instanceId,
                                 world.folder,
                               );
-                              await _load(files: true);
+                              await _reloadFiles();
                             }
                           },
                           icon: const Icon(Symbols.delete_outline, size: 15),
@@ -1038,11 +1096,13 @@ class _InstanceDetailPageState extends State<InstanceDetailPage> {
       );
       if (!mounted) return;
       showToast(context, tr('Imported {count} worlds', {'count': count}));
-      await _load(files: true);
+      await _reloadFiles();
     });
   }
 
   Widget _buildScreenshots(BuildContext context, InstanceDetailVm detail) {
+    final guard = _filesGuard();
+    if (guard != null) return guard;
     final shots = _files?.screenshots ?? const <ScreenshotVm>[];
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -1100,7 +1160,7 @@ class _InstanceDetailPageState extends State<InstanceDetailPage> {
                                     widget.instanceId,
                                     shot.fileName,
                                   );
-                                  await _load(files: true);
+                                  await _reloadFiles();
                                 },
                                 icon: const Icon(
                                   Symbols.delete_outline,
@@ -1121,10 +1181,7 @@ class _InstanceDetailPageState extends State<InstanceDetailPage> {
 
   Widget _buildLogs(BuildContext context, InstanceDetailVm detail) {
     return AnimatedBuilder(
-      animation: Listenable.merge([
-        widget.controller,
-        widget.controller.logsListenable,
-      ]),
+      animation: widget.controller.logsListenable,
       builder: (context, _) {
         final lines =
             widget.controller.logs[widget.instanceId] ?? const <String>[];
@@ -1282,6 +1339,7 @@ class _FileRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = FluentTheme.of(context);
+    final cacheSize = (34 * MediaQuery.devicePixelRatioOf(context)).round();
     return Card(
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
       child: Row(
@@ -1303,6 +1361,8 @@ class _FileRow extends StatelessWidget {
                   : Image.file(
                       File(imagePath!),
                       fit: BoxFit.cover,
+                      cacheWidth: cacheSize,
+                      cacheHeight: cacheSize,
                       errorBuilder: (_, __, ___) => ColoredBox(
                         color: theme.resources.subtleFillColorSecondary,
                         child: Icon(
@@ -1386,6 +1446,7 @@ class _InstanceAvatar extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final icon = instance.icon;
+    final cacheSize = (size * MediaQuery.devicePixelRatioOf(context)).round();
     return ClipRRect(
       borderRadius: BorderRadius.circular(6),
       child: SizedBox(
@@ -1396,6 +1457,8 @@ class _InstanceAvatar extends StatelessWidget {
             : Image.file(
                 File(icon),
                 fit: BoxFit.cover,
+                cacheWidth: cacheSize,
+                cacheHeight: cacheSize,
                 errorBuilder: (_, __, ___) =>
                     BrandIcon('minecraft', size: size),
               ),

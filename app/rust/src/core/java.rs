@@ -1,11 +1,33 @@
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::sync::Mutex;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::time::UNIX_EPOCH;
 
 use anyhow::{Context, Result, bail};
 
 use crate::api::types::JavaInfo;
 use crate::core::Core;
+
+/// Result of running `java -version` for one executable. JVM startup takes
+/// 50-200 ms, so probing the same runtime on every settings/instance page
+/// would add up quickly. Entries are invalidated by file size + mtime.
+#[derive(Clone)]
+pub(crate) struct CachedJava {
+    modified: i64,
+    len: u64,
+    info: JavaInfo,
+}
+
+fn modified_millis(metadata: &std::fs::Metadata) -> i64 {
+    metadata
+        .modified()
+        .ok()
+        .and_then(|time| time.duration_since(UNIX_EPOCH).ok())
+        .map(|duration| duration.as_millis() as i64)
+        .unwrap_or(0)
+}
 
 pub fn detect(core: &Core) -> Vec<JavaInfo> {
     let mut candidates = BTreeSet::new();
@@ -35,15 +57,16 @@ pub fn detect(core: &Core) -> Vec<JavaInfo> {
     if runtime.is_dir() {
         collect_java(&runtime, 5, &mut candidates);
     }
+
+    let paths: Vec<PathBuf> = candidates
+        .into_iter()
+        .filter(|path| path.is_file())
+        .collect();
+    let inspected = parallel_inspect(core, &paths);
+
     let mut result = Vec::new();
     let mut seen = BTreeSet::new();
-    for candidate in candidates {
-        if !candidate.is_file() {
-            continue;
-        }
-        let Ok(info) = inspect_path(&candidate) else {
-            continue;
-        };
+    for info in inspected.into_iter().flatten() {
         let key = format!("{}:{}", info.version, info.path);
         if seen.insert(key) {
             result.push(info);
@@ -53,15 +76,71 @@ pub fn detect(core: &Core) -> Vec<JavaInfo> {
     result
 }
 
-pub fn inspect(path: &str) -> Result<JavaInfo> {
+fn parallel_inspect(core: &Core, paths: &[PathBuf]) -> Vec<Option<JavaInfo>> {
+    if paths.is_empty() {
+        return Vec::new();
+    }
+    let workers = std::thread::available_parallelism()
+        .map(|value| value.get())
+        .unwrap_or(2)
+        .min(4)
+        .min(paths.len());
+    if workers <= 1 || paths.len() < 2 {
+        return paths
+            .iter()
+            .map(|path| inspect_path(core, path).ok())
+            .collect();
+    }
+    let next = AtomicUsize::new(0);
+    let output = Mutex::new((0..paths.len()).map(|_| None).collect::<Vec<_>>());
+    std::thread::scope(|scope| {
+        for _ in 0..workers {
+            scope.spawn(|| loop {
+                let index = next.fetch_add(1, Ordering::Relaxed);
+                if index >= paths.len() {
+                    break;
+                }
+                let info = inspect_path(core, &paths[index]).ok();
+                if let Ok(mut values) = output.lock() {
+                    values[index] = info;
+                }
+            });
+        }
+    });
+    output.into_inner().unwrap_or_else(|poison| poison.into_inner())
+}
+
+pub fn inspect(core: &Core, path: &str) -> Result<JavaInfo> {
     let path = PathBuf::from(path);
     if !path.is_file() {
         bail!("Java executable not found: {}", path.display());
     }
-    inspect_path(&path)
+    inspect_path(core, &path)
 }
 
-fn inspect_path(path: &Path) -> Result<JavaInfo> {
+fn inspect_path(core: &Core, path: &Path) -> Result<JavaInfo> {
+    let metadata = std::fs::metadata(path).ok();
+    let modified = metadata.as_ref().map(modified_millis).unwrap_or(0);
+    let len = metadata.as_ref().map(|value| value.len()).unwrap_or(0);
+    if let Some(cached) = core.java_cache.lock().get(path) {
+        if cached.modified == modified && cached.len == len {
+            return Ok(cached.info.clone());
+        }
+    }
+
+    let info = probe(path)?;
+    core.java_cache.lock().insert(
+        path.to_path_buf(),
+        CachedJava {
+            modified,
+            len,
+            info: info.clone(),
+        },
+    );
+    Ok(info)
+}
+
+fn probe(path: &Path) -> Result<JavaInfo> {
     let output = Command::new(path)
         .arg("-XshowSettings:properties")
         .arg("-version")

@@ -507,6 +507,7 @@ class _AccountCardState extends State<_AccountCard> {
     final controller = widget.controller;
     final theme = FluentTheme.of(context);
     final skin = playerHeadUrl(account);
+    final cacheSize = (44 * MediaQuery.devicePixelRatioOf(context)).round();
     return Card(
       padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
       borderColor: account.active ? theme.accentColor.normal : null,
@@ -529,6 +530,8 @@ class _AccountCardState extends State<_AccountCard> {
                   : Image.network(
                       skin,
                       fit: BoxFit.cover,
+                      cacheWidth: cacheSize,
+                      cacheHeight: cacheSize,
                       errorBuilder: (_, __, ___) => ColoredBox(
                         color: theme.resources.subtleFillColorSecondary,
                         child: Icon(

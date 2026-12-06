@@ -191,6 +191,26 @@ struct JarHash {
     murmur: u32,
 }
 
+/// Hashes of an installed jar, reused until the file changes.
+#[derive(Clone)]
+pub(crate) struct CachedJarHash {
+    sha1: String,
+    murmur: u32,
+}
+
+fn jar_cache_key(path: &Path, size: u64, modified: i64) -> String {
+    format!("{}\u{1f}{size}\u{1f}{modified}", path.display())
+}
+
+fn modified_millis(metadata: &fs::Metadata) -> i64 {
+    metadata
+        .modified()
+        .ok()
+        .and_then(|time| time.duration_since(std::time::UNIX_EPOCH).ok())
+        .map(|duration| duration.as_millis() as i64)
+        .unwrap_or(0)
+}
+
 #[derive(Default)]
 struct ModIndex {
     hashes: Vec<JarHash>,
@@ -215,13 +235,32 @@ fn hash_installed_jars(core: &Core, instance_id: &str) -> Result<Vec<JarHash>> {
         if !(lower.ends_with(".jar") || lower.ends_with(".jar.disabled")) {
             continue;
         }
-        let Ok(bytes) = fs::read(entry.path()) else {
-            continue;
+        let path = entry.path();
+        let metadata = entry.metadata().ok();
+        let size = metadata.as_ref().map(|value| value.len()).unwrap_or(0);
+        let modified = metadata.as_ref().map(modified_millis).unwrap_or(0);
+        let key = jar_cache_key(&path, size, modified);
+        let cached = core.jar_hash_cache.lock().get(&key).cloned();
+        let (sha1, murmur) = match cached {
+            Some(value) => (value.sha1, value.murmur),
+            None => {
+                let Ok(bytes) = fs::read(&path) else {
+                    continue;
+                };
+                let value = CachedJarHash {
+                    sha1: hex::encode(Sha1::digest(&bytes)),
+                    murmur: curseforge_murmur2(&bytes),
+                };
+                core.jar_hash_cache
+                    .lock()
+                    .insert(key, value.clone());
+                (value.sha1, value.murmur)
+            }
         };
         result.push(JarHash {
             file_name,
-            sha1: hex::encode(Sha1::digest(&bytes)),
-            murmur: curseforge_murmur2(&bytes),
+            sha1,
+            murmur,
         });
     }
     Ok(result)
@@ -1867,19 +1906,25 @@ pub fn list_curseforge_files(
 }
 
 pub fn check_mod_updates(core: &Core, instance_id: &str) -> Result<Vec<ModUpdate>> {
-    let mods = mods::list_mods(core, instance_id)?;
+    let items = mods::list_mods(core, instance_id)?;
+    // Reuse the hashes computed for dependency matching instead of reading
+    // every jar a second time.
+    let hashes = hash_installed_jars(core, instance_id)?;
+    let hashes_by_name: HashMap<&str, &JarHash> = hashes
+        .iter()
+        .map(|hash| (hash.file_name.as_str(), hash))
+        .collect();
     let context = instance_context(core, instance_id);
     let loaders: Vec<String> = context.loader.into_iter().collect();
     let game_versions: Vec<String> = context.game_version.into_iter().collect();
     let ferinth = ferinth();
     let mut updates = Vec::new();
-    for item in mods {
-        let path = mods::mods_dir(core, instance_id)?.join(&item.file_name);
-        let Ok(bytes) = std::fs::read(&path) else {
+    for item in items {
+        let Some(hash) = hashes_by_name.get(item.file_name.as_str()) else {
             continue;
         };
-        let hash = hex::encode(Sha1::digest(&bytes));
-        let Ok(current) = core.runtime.block_on(ferinth.version_get_from_hash(&hash)) else {
+        let hash = &hash.sha1;
+        let Ok(current) = core.runtime.block_on(ferinth.version_get_from_hash(hash)) else {
             continue;
         };
         let filters = ferinth::structures::version::LatestVersionBody {
@@ -1888,7 +1933,7 @@ pub fn check_mod_updates(core: &Core, instance_id: &str) -> Result<Vec<ModUpdate
         };
         let Ok(version) = core
             .runtime
-            .block_on(ferinth.version_get_latest_from_hash(&hash, &filters))
+            .block_on(ferinth.version_get_latest_from_hash(hash, &filters))
         else {
             continue;
         };

@@ -10,8 +10,9 @@ pub mod mods;
 pub mod store;
 
 use std::collections::{HashMap, HashSet, VecDeque};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use anyhow::{Context, Result};
@@ -19,11 +20,25 @@ use parking_lot::{Mutex, RwLock};
 use tokio::runtime::Runtime;
 
 use crate::api::types::{
-    AccountSummary, AppSnapshot, CoreEvent, InstanceDetail, InstanceSummary, Settings, TaskFileInfo,
-    TaskInfo,
+    AccountSummary, AppSnapshot, CoreEvent, InstanceDetail, InstanceSummary, LoaderBuildInfo,
+    Settings, TaskFileInfo, TaskInfo, VersionInfo,
 };
 use crate::core::model::{AccountsFile, InstanceRecord, StoredAccount};
 use crate::core::store::Store;
+
+/// Directory sizes are expensive to compute (a single world can contain tens of
+/// thousands of region files), so they are cached for a short while. The cache
+/// is in-memory only: it makes switching tabs and refreshing a page instant
+/// without ever showing stale data for long.
+const DIR_SIZE_TTL: Duration = Duration::from_secs(30);
+
+/// Instance mod counts are shown in every snapshot. Cache them briefly so a
+/// burst of events does not trigger a directory scan per instance each time.
+const MOD_COUNT_TTL: Duration = Duration::from_secs(3);
+
+/// The version manifest and loader builds change rarely; keep them around so
+/// opening Downloads repeatedly does not wait on the network.
+const REMOTE_META_TTL: Duration = Duration::from_secs(600);
 
 pub fn now_millis() -> i64 {
     SystemTime::now()
@@ -98,8 +113,23 @@ pub struct Core {
     pub running: Mutex<HashMap<String, RunningHandle>>,
     pub events: tokio::sync::broadcast::Sender<CoreEvent>,
     pub logs: Mutex<HashMap<String, VecDeque<String>>>,
-    pub china_network: RwLock<Option<bool>>,
+    pub china_network: Arc<RwLock<Option<bool>>>,
+    pub mirror_probe_running: Arc<AtomicBool>,
     pub http: reqwest::Client,
+    /// Parsed mod metadata keyed by path + size + modification time.
+    pub mod_meta_cache: Mutex<HashMap<String, mods::CachedModMeta>>,
+    /// Cached recursive directory sizes keyed by absolute path.
+    pub dir_size_cache: Mutex<HashMap<PathBuf, (Instant, i64)>>,
+    /// Cached `java -version` probes keyed by executable path.
+    pub java_cache: Mutex<HashMap<PathBuf, java::CachedJava>>,
+    /// SHA-1 and CurseForge fingerprints keyed by path + size + mtime.
+    pub jar_hash_cache: Mutex<HashMap<String, content::CachedJarHash>>,
+    /// Complete Minecraft version manifest (all kinds).
+    pub version_cache: Mutex<Option<(Instant, Vec<VersionInfo>)>>,
+    /// Loader builds keyed by `kind:gameVersion`.
+    pub loader_cache: Mutex<HashMap<String, (Instant, Vec<LoaderBuildInfo>)>>,
+    /// Installed mod counts keyed by `gameRoot/instanceId`.
+    pub mod_count_cache: Mutex<HashMap<String, (Instant, u32)>>,
 }
 
 impl Core {
@@ -130,8 +160,16 @@ impl Core {
             running: Mutex::new(HashMap::new()),
             events,
             logs: Mutex::new(HashMap::new()),
-            china_network: RwLock::new(None),
+            china_network: Arc::new(RwLock::new(None)),
+            mirror_probe_running: Arc::new(AtomicBool::new(false)),
             http,
+            mod_meta_cache: Mutex::new(HashMap::new()),
+            dir_size_cache: Mutex::new(HashMap::new()),
+            java_cache: Mutex::new(HashMap::new()),
+            jar_hash_cache: Mutex::new(HashMap::new()),
+            version_cache: Mutex::new(None),
+            loader_cache: Mutex::new(HashMap::new()),
+            mod_count_cache: Mutex::new(HashMap::new()),
         });
         core.ensure_base_dirs()?;
         core.apply_download_mirror();
@@ -181,34 +219,53 @@ impl Core {
 
     fn apply_download_mirror(&self) {
         let mode = self.settings.read().download_mirror.clone();
-        let enabled = match mode.as_str() {
-            "bmclapi" => true,
-            "official" => false,
-            _ => self.detect_china_network(),
-        };
-        crust_core::network::mirror::set_enabled(enabled);
+        match mode.as_str() {
+            "bmclapi" => crust_core::network::mirror::set_enabled(true),
+            "official" => crust_core::network::mirror::set_enabled(false),
+            _ => {
+                if let Some(value) = *self.china_network.read() {
+                    crust_core::network::mirror::set_enabled(value);
+                    return;
+                }
+                // Apply a locale/time-zone guess immediately so startup never
+                // waits on a network round-trip. The probe below corrects the
+                // guess in the background long before a download starts.
+                crust_core::network::mirror::set_enabled(is_china_region());
+                self.spawn_mirror_probe();
+            }
+        }
     }
 
-    fn detect_china_network(&self) -> bool {
-        if let Some(value) = *self.china_network.read() {
-            return value;
+    /// Detects the region without blocking startup. The result is kept in
+    /// memory for the rest of the process and applied to the download layer as
+    /// soon as it is known.
+    fn spawn_mirror_probe(&self) {
+        if self.mirror_probe_running.swap(true, Ordering::AcqRel) {
+            return;
         }
-        let detected = self.runtime.block_on(async {
-            let request = self
-                .http
-                .get("https://myip.ipip.net")
-                .timeout(Duration::from_secs(3))
-                .send();
-            match tokio::time::timeout(Duration::from_secs(4), request).await {
-                Ok(Ok(response)) => response.text().await.ok().map(|text| {
-                    text.contains("中国") || text.to_lowercase().contains("china")
-                }),
-                _ => None,
+        let http = self.http.clone();
+        let result = Arc::clone(&self.china_network);
+        let running = Arc::clone(&self.mirror_probe_running);
+        self.runtime.spawn(async move {
+            let detected = async {
+                let request = http
+                    .get("https://myip.ipip.net")
+                    .timeout(Duration::from_secs(3))
+                    .send();
+                match tokio::time::timeout(Duration::from_secs(4), request).await {
+                    Ok(Ok(response)) => response.text().await.ok().map(|text| {
+                        text.contains("中国") || text.to_lowercase().contains("china")
+                    }),
+                    _ => None,
+                }
             }
+            .await;
+            if let Some(value) = detected {
+                *result.write() = Some(value);
+                crust_core::network::mirror::set_enabled(value);
+            }
+            running.store(false, Ordering::Release);
         });
-        let value = detected.unwrap_or_else(is_china_region);
-        *self.china_network.write() = Some(value);
-        value
     }
 
     pub fn emit(&self, event: CoreEvent) {
@@ -225,6 +282,9 @@ impl Core {
     }
 
     pub fn notify_instances(&self) {
+        // A mod may have been added, removed or renamed; recompute counts on
+        // the next snapshot instead of serving the short-lived cached value.
+        self.mod_count_cache.lock().clear();
         self.emit(CoreEvent {
             kind: "instances".to_owned(),
             ..Default::default()
@@ -302,17 +362,31 @@ impl Core {
             .unwrap_or_default()
             .into_iter()
             .map(|record| {
-                let mod_count = mods::count_mods(&root, &record.id);
+                let mod_count = self.instance_mod_count(&root, &record.id);
                 record.summary(running.contains_key(&record.id), mod_count)
             })
             .collect()
+    }
+
+    fn instance_mod_count(&self, root: &Path, id: &str) -> u32 {
+        let key = format!("{}/{}", root.display(), id);
+        if let Some((at, count)) = self.mod_count_cache.lock().get(&key) {
+            if at.elapsed() < MOD_COUNT_TTL {
+                return *count;
+            }
+        }
+        let count = mods::count_mods(root, id);
+        self.mod_count_cache
+            .lock()
+            .insert(key, (Instant::now(), count));
+        count
     }
 
     pub fn instance_detail(&self, id: &str) -> Result<InstanceDetail> {
         let root = self.game_root();
         let record = self.store.load_instance(&root, id)?;
         let running = self.running.lock().contains_key(id);
-        let mod_count = mods::count_mods(&root, id);
+        let mod_count = self.instance_mod_count(&root, id);
         let dir = self.store.instance_dir(&root, id)?;
         Ok(InstanceDetail {
             summary: record.summary(running, mod_count),

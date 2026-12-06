@@ -218,6 +218,7 @@ class _InstanceRowState extends State<_InstanceRow> {
     final theme = FluentTheme.of(context);
     final instance = widget.instance;
     final icon = instance.icon;
+    final cacheSize = (44 * MediaQuery.devicePixelRatioOf(context)).round();
     return Card(
       padding: const EdgeInsets.fromLTRB(12, 9, 8, 9),
       borderColor: widget.selected ? theme.accentColor.normal : null,
@@ -235,6 +236,8 @@ class _InstanceRowState extends State<_InstanceRow> {
                     : Image.file(
                         File(icon),
                         fit: BoxFit.cover,
+                        cacheWidth: cacheSize,
+                        cacheHeight: cacheSize,
                         errorBuilder: (_, __, ___) =>
                             const BrandIcon('minecraft', size: 44),
                       ),

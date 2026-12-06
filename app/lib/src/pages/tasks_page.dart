@@ -14,7 +14,7 @@ class TasksPage extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return AnimatedBuilder(
-      animation: Listenable.merge([controller, controller.tasksListenable]),
+      animation: controller.tasksListenable,
       builder: (context, _) {
         final tasks = controller.tasks.reversed.toList(growable: false);
         final running = tasks.where((task) => task.status == 'running').length;
@@ -137,7 +137,7 @@ Future<void> _showTaskDetails(
   return showDialog<void>(
     context: context,
     builder: (context) => AnimatedBuilder(
-      animation: Listenable.merge([controller, controller.tasksListenable]),
+      animation: controller.tasksListenable,
       builder: (context, _) {
         final task = controller.tasks
             .where((candidate) => candidate.id == taskId)

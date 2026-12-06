@@ -1,6 +1,6 @@
 use std::path::PathBuf;
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result, bail};
 use crust_core::foundation::events::{Event, PlannedFile};
@@ -14,27 +14,41 @@ use crust_core::providers::neoforge::NeoForgeMeta;
 
 use crate::api::types::{InstanceSummary, LoaderBuildInfo, VersionInfo};
 use crate::core::model::InstanceRecord;
-use crate::core::{Core, SpeedMeter, now_millis};
+use crate::core::{Core, REMOTE_META_TTL, SpeedMeter, now_millis};
 
-pub fn list_versions(core: &Core, include_snapshots: bool, include_old: bool) -> Result<Vec<VersionInfo>> {
+fn cached_version_manifest(core: &Core) -> Result<Vec<VersionInfo>> {
+    if let Some((at, versions)) = core.version_cache.lock().as_ref() {
+        if at.elapsed() < REMOTE_META_TTL {
+            return Ok(versions.clone());
+        }
+    }
     let meta = LauncherMeta::new(HttpClient::new()?);
     let manifest = core
         .runtime
         .block_on(meta.version_manifest())
         .context("Could not fetch the Minecraft version list")?;
-    Ok(manifest
+    let versions: Vec<VersionInfo> = manifest
         .versions
         .into_iter()
-        .filter(|entry| match entry.kind.as_str() {
-            "release" => true,
-            "snapshot" => include_snapshots,
-            _ => include_old && include_snapshots,
-        })
         .map(|entry| VersionInfo {
             id: entry.id,
             kind: entry.kind,
             release_time: String::new(),
             url: entry.url,
+        })
+        .collect();
+    *core.version_cache.lock() = Some((Instant::now(), versions.clone()));
+    Ok(versions)
+}
+
+pub fn list_versions(core: &Core, include_snapshots: bool, include_old: bool) -> Result<Vec<VersionInfo>> {
+    let versions = cached_version_manifest(core)?;
+    Ok(versions
+        .into_iter()
+        .filter(|entry| match entry.kind.as_str() {
+            "release" => true,
+            "snapshot" => include_snapshots,
+            _ => include_old && include_snapshots,
         })
         .collect())
 }
@@ -46,7 +60,13 @@ pub fn list_loader_builds(
 ) -> Result<Vec<LoaderBuildInfo>> {
     let kind = kind.trim().to_ascii_lowercase();
     let game_version = game_version.trim();
-    match kind.as_str() {
+    let cache_key = format!("{kind}:{game_version}");
+    if let Some((at, builds)) = core.loader_cache.lock().get(&cache_key) {
+        if at.elapsed() < REMOTE_META_TTL {
+            return Ok(builds.clone());
+        }
+    }
+    let builds = match kind.as_str() {
         "fabric" | "legacyfabric" | "quilt" => {
             let loader_kind = LoaderKind::parse(&kind).context("Unknown mod loader")?;
             let endpoints = Endpoints::for_kind(loader_kind).context("This loader does not support automatic installation")?;
@@ -66,7 +86,7 @@ pub fn list_loader_builds(
                 })
                 .collect();
             builds.sort_by(|a, b| version_cmp(&b.version, &a.version));
-            Ok(builds)
+            builds
         }
         "forge" => {
             let meta = ForgeMeta::new(HttpClient::new()?);
@@ -84,7 +104,7 @@ pub fn list_loader_builds(
                 })
                 .unwrap_or_default();
             versions.sort_by(|a, b| version_cmp(b, a));
-            Ok(versions
+            versions
                 .into_iter()
                 .map(|version| LoaderBuildInfo {
                     kind: "forge".to_owned(),
@@ -92,7 +112,7 @@ pub fn list_loader_builds(
                     game_version: game_version.to_owned(),
                     stable: true,
                 })
-                .collect())
+                .collect()
         }
         "neoforge" => {
             let meta = NeoForgeMeta::new(HttpClient::new()?);
@@ -118,10 +138,16 @@ pub fn list_loader_builds(
                 })
                 .collect();
             builds.sort_by(|a, b| version_cmp(&b.version, &a.version));
-            Ok(builds)
+            builds
         }
         other => bail!("Unknown mod loader: {other}"),
+    };
+    if !builds.is_empty() {
+        core.loader_cache
+            .lock()
+            .insert(cache_key, (Instant::now(), builds.clone()));
     }
+    Ok(builds)
 }
 
 fn neoforge_matches(build: &str, game_version: &str) -> bool {

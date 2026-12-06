@@ -111,6 +111,28 @@ class _BrowsePageState extends State<BrowsePage> {
     _loader ?? '',
   ].join('|');
 
+  static const _maxCacheEntries = 24;
+
+  void _remember(String key, List<ContentHitVm> hits) {
+    _cache[key] = hits;
+    _cacheAt[key] = DateTime.now();
+    if (_cache.length <= _maxCacheEntries) return;
+    // Evict the least recently stored query so long browsing sessions cannot
+    // grow the in-memory result cache without bound.
+    String? oldestKey;
+    DateTime? oldestAt;
+    for (final entry in _cacheAt.entries) {
+      if (oldestAt == null || entry.value.isBefore(oldestAt)) {
+        oldestAt = entry.value;
+        oldestKey = entry.key;
+      }
+    }
+    if (oldestKey != null) {
+      _cache.remove(oldestKey);
+      _cacheAt.remove(oldestKey);
+    }
+  }
+
   Future<void> _searchContent({bool force = false}) async {
     final key = _cacheKey();
     if (!force) {
@@ -143,8 +165,7 @@ class _BrowsePageState extends State<BrowsePage> {
         gameVersion: _gameVersion,
         loader: _loader,
       );
-      _cache[key] = hits;
-      _cacheAt[key] = DateTime.now();
+      _remember(key, hits);
       if (!mounted || request != _searchRequest) return;
       setState(() {
         _hits = hits;
@@ -358,6 +379,7 @@ class _BrowsePageState extends State<BrowsePage> {
       );
     }
     return ListView.separated(
+      addAutomaticKeepAlives: false,
       itemCount: versions.length,
       separatorBuilder: (_, __) => const SizedBox(height: 4),
       itemBuilder: (context, index) {
@@ -413,6 +435,7 @@ class _BrowsePageState extends State<BrowsePage> {
       );
     }
     return GridView.builder(
+      addAutomaticKeepAlives: false,
       gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
         maxCrossAxisExtent: 360,
         mainAxisExtent: 168,
@@ -490,6 +513,7 @@ class _HitCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = FluentTheme.of(context);
+    final cacheSize = (40 * MediaQuery.devicePixelRatioOf(context)).round();
     return HoverButton(
       onPressed: onTap,
       builder: (context, states) {
@@ -526,6 +550,8 @@ class _HitCard extends StatelessWidget {
                           : Image.network(
                               hit.iconUrl!,
                               fit: BoxFit.cover,
+                              cacheWidth: cacheSize,
+                              cacheHeight: cacheSize,
                               errorBuilder: (_, __, ___) => ColoredBox(
                                 color: theme.resources.subtleFillColorSecondary,
                                 child: Icon(
