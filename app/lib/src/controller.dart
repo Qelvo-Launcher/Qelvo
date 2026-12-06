@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 import 'package:window_manager/legacy.dart';
 
+import 'l10n.dart';
 import 'model.dart';
 import 'rust/api.dart' as rust;
 import 'rust/api/types.dart' as rt;
@@ -129,9 +130,9 @@ class AppController extends ChangeNotifier {
       );
     }
     if (_stopping.contains(id)) {
-      return const InstanceOperation(
+      return InstanceOperation(
         kind: InstanceOperationKind.stopping,
-        label: 'Stopping…',
+        label: tr('Stopping…'),
       );
     }
     final pending = _pendingLaunchTasks.containsKey(id);
@@ -141,8 +142,8 @@ class AppController extends ChangeNotifier {
       return InstanceOperation(
         kind: InstanceOperationKind.launching,
         label: progress == null
-            ? 'Launching…'
-            : 'Launching ${(progress * 100).round()}%',
+            ? tr('Launching…')
+            : tr('Launching {percent}%', {'percent': (progress * 100).round()}),
         taskId: launch?.id ?? _pendingLaunchTasks[id],
         progress: progress,
         message: launch?.message,
@@ -152,7 +153,7 @@ class AppController extends ChangeNotifier {
     if (install != null) {
       final verifying = install.title.startsWith('Repairing');
       final progress = install.progress;
-      final verb = verifying ? 'Verifying' : 'Installing';
+      final verb = verifying ? tr('Verifying') : tr('Installing');
       return InstanceOperation(
         kind: verifying
             ? InstanceOperationKind.verifying
@@ -171,8 +172,10 @@ class AppController extends ChangeNotifier {
       return InstanceOperation(
         kind: InstanceOperationKind.installing,
         label: progress == null
-            ? 'Installing…'
-            : 'Installing ${(progress * 100).round()}%',
+            ? tr('Installing…')
+            : tr('Installing {percent}%', {
+                'percent': (progress * 100).round(),
+              }),
         taskId: pack.id,
         progress: progress,
         message: pack.message,
@@ -182,7 +185,7 @@ class AppController extends ChangeNotifier {
     if (export != null) {
       return InstanceOperation(
         kind: InstanceOperationKind.working,
-        label: 'Exporting…',
+        label: tr('Exporting…'),
         taskId: export.id,
         progress: export.progress,
         message: export.message,
@@ -224,7 +227,7 @@ class AppController extends ChangeNotifier {
       notifyListeners();
       unawaited(_refreshTasks());
     } catch (exception) {
-      error = 'Initialization failed: $exception';
+      error = tr('Initialization failed: {error}', {'error': exception});
       _publishAppearance();
       notifyListeners();
     }
@@ -526,8 +529,8 @@ class AppController extends ChangeNotifier {
     }
     if (!hasAccount) {
       _toasts.add(
-        const ToastMessage(
-          'Add a Minecraft account before launching the game',
+        ToastMessage(
+          tr('Add a Minecraft account before launching the game'),
           error: true,
         ),
       );
@@ -564,7 +567,7 @@ class AppController extends ChangeNotifier {
     final instance = instances.where((item) => item.id == id).firstOrNull;
     if (instance != null && instance.running) {
       _toasts.add(
-        const ToastMessage('Stop the game before deleting it', error: true),
+        ToastMessage(tr('Stop the game before deleting it'), error: true),
       );
       return;
     }
@@ -572,7 +575,9 @@ class AppController extends ChangeNotifier {
     if (operation != null) {
       _toasts.add(
         ToastMessage(
-          '${operation.label} Wait for the current operation to finish.',
+          tr('{label} Wait for the current operation to finish.', {
+            'label': operation.label,
+          }),
           error: true,
         ),
       );
@@ -587,7 +592,7 @@ class AppController extends ChangeNotifier {
     if (operationFor(id) != null) return;
     await _runInstanceBusy(
       id,
-      'Duplicating…',
+      tr('Duplicating…'),
       () => rust.duplicateInstance(id: id),
       refreshAfter: true,
     );
@@ -986,6 +991,7 @@ class AppController extends ChangeNotifier {
   Future<void> saveSettings({
     required String gameRoot,
     required String themeMode,
+    String? language,
     int? seedColor,
     required int downloadConcurrency,
     required int defaultMemoryMb,
@@ -1002,7 +1008,9 @@ class AppController extends ChangeNotifier {
     if (raw == null) return;
     final updated = rt.Settings(
       gameRoot: gameRoot,
-      language: raw.language,
+      language: (language == null || language.trim().isEmpty)
+          ? raw.language
+          : language,
       themeMode: themeMode,
       seedColor: seedColor,
       downloadConcurrency: downloadConcurrency,

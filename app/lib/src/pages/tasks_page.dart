@@ -2,6 +2,7 @@ import 'package:fluent_ui/fluent_ui.dart';
 import 'package:material_symbols_icons/symbols.dart';
 
 import '../controller.dart';
+import '../l10n.dart';
 import '../model.dart';
 import '../ui/widgets.dart';
 
@@ -27,7 +28,7 @@ class TasksPage extends StatelessWidget {
                 child: Row(
                   children: [
                     Text(
-                      '${tasks.length} tasks',
+                      tr('{count} tasks', {'count': tasks.length}),
                       style: FluentTheme.of(context).typography.caption
                           ?.copyWith(
                             color: FluentTheme.of(context)
@@ -53,10 +54,12 @@ class TasksPage extends StatelessWidget {
               ),
               Expanded(
                 child: tasks.isEmpty
-                    ? const EmptyState(
+                    ? EmptyState(
                         icon: Symbols.task_alt,
-                        title: 'No tasks',
-                        message: 'Tasks appear here while installing games or downloading content.',
+                        title: tr('No tasks'),
+                        message: tr(
+                          'Tasks appear here while installing games or downloading content.',
+                        ),
                       )
                     : ListView.separated(
                         itemCount: tasks.length,
@@ -119,7 +122,7 @@ class _CancelAllButtonState extends State<_CancelAllButton> {
           else
             const Icon(Symbols.stop_circle, size: 15),
           const SizedBox(width: 6),
-          Text(_cancelling ? 'Cancelling…' : 'Cancel all'),
+          Text(_cancelling ? tr('Cancelling…') : tr('Cancel all')),
         ],
       ),
     );
@@ -142,12 +145,12 @@ Future<void> _showTaskDetails(
         if (task == null) {
           return ContentDialog(
             constraints: dialogConstraints(context, maxWidth: 420),
-            title: const Text('Task'),
-            content: const Text('This task is no longer available.'),
+            title: Text(tr('Task')),
+            content: Text(tr('This task is no longer available.')),
             actions: [
               Button(
                 onPressed: () => Navigator.of(context).pop(),
-                child: const Text('Close'),
+                child: Text(tr('Close')),
               ),
             ],
           );
@@ -186,7 +189,7 @@ class _TaskDetailDialog extends StatelessWidget {
           const SizedBox(width: 8),
           Expanded(
             child: Text(
-              task.title,
+              trTaskTitle(task.title),
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
             ),
@@ -203,7 +206,7 @@ class _TaskDetailDialog extends StatelessWidget {
               children: [
                 Text(
                   running
-                      ? (task.message.isEmpty ? 'Working…' : task.message)
+                      ? (task.message.isEmpty ? tr('Working…') : task.message)
                       : _taskStatus(task),
                   style: theme.typography.bodyStrong,
                 ),
@@ -250,7 +253,10 @@ class _TaskDetailDialog extends StatelessWidget {
                 ],
                 const Spacer(),
                 Text(
-                  '${task.filesDone} / ${task.files.length} files',
+                  tr('{done} / {total} files', {
+                    'done': task.filesDone,
+                    'total': task.files.length,
+                  }),
                   style: theme.typography.caption?.copyWith(
                     color: theme.resources.textFillColorSecondary,
                   ),
@@ -258,15 +264,15 @@ class _TaskDetailDialog extends StatelessWidget {
               ],
             ),
             const SizedBox(height: 16),
-            Text('Files', style: theme.typography.bodyStrong),
+            Text(tr('Files'), style: theme.typography.bodyStrong),
             const SizedBox(height: 6),
             Expanded(
               child: task.files.isEmpty
                   ? Center(
                       child: Text(
                         running
-                            ? 'Preparing the file list…'
-                            : 'No file details were recorded.',
+                            ? tr('Preparing the file list…')
+                            : tr('No file details were recorded.'),
                         style: theme.typography.caption?.copyWith(
                           color: theme.resources.textFillColorSecondary,
                         ),
@@ -289,17 +295,17 @@ class _TaskDetailDialog extends StatelessWidget {
       actions: [
         Button(
           onPressed: () => Navigator.of(context).pop(),
-          child: const Text('Close'),
+          child: Text(tr('Close')),
         ),
         if (running)
           FilledButton(
             onPressed: onCancel,
-            child: const Row(
+            child: Row(
               mainAxisSize: MainAxisSize.min,
               children: [
-                Icon(Symbols.stop_circle, size: 15),
-                SizedBox(width: 6),
-                Text('Cancel task'),
+                const Icon(Symbols.stop_circle, size: 15),
+                const SizedBox(width: 6),
+                Text(tr('Cancel task')),
               ],
             ),
           ),
@@ -309,10 +315,10 @@ class _TaskDetailDialog extends StatelessWidget {
 
   String _taskStatus(TaskVm task) {
     return switch (task.status) {
-      'done' => 'Completed',
-      'failed' => 'Failed',
-      'cancelled' => 'Cancelled',
-      _ => task.message.isEmpty ? 'Working…' : task.message,
+      'done' => tr('Completed'),
+      'failed' => tr('Failed'),
+      'cancelled' => tr('Cancelled'),
+      _ => task.message.isEmpty ? tr('Working…') : task.message,
     };
   }
 }
@@ -426,7 +432,7 @@ class _TaskCard extends StatelessWidget {
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Text(
-                          task.title,
+                          trTaskTitle(task.title),
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: theme.typography.body?.copyWith(
@@ -436,14 +442,14 @@ class _TaskCard extends StatelessWidget {
                         const SizedBox(height: 2),
                         Text(
                           failed
-                              ? (task.error ?? 'Task failed')
+                              ? (task.error ?? tr('Task failed'))
                               : cancelled
-                              ? 'Cancelled'
+                              ? tr('Cancelled')
                               : running
                               ? (task.message.isEmpty
-                                    ? 'Working…'
+                                    ? tr('Working…')
                                     : task.message)
-                              : 'Completed',
+                              : tr('Completed'),
                           maxLines: 2,
                           overflow: TextOverflow.ellipsis,
                           style: theme.typography.caption?.copyWith(

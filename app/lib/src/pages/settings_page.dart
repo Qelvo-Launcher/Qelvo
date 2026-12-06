@@ -6,6 +6,7 @@ import 'package:fluent_ui/fluent_ui.dart';
 import 'package:material_symbols_icons/symbols.dart';
 
 import '../controller.dart';
+import '../l10n.dart';
 import '../model.dart';
 import '../ui/brand_icons.dart';
 import '../ui/widgets.dart';
@@ -27,6 +28,7 @@ class _SettingsPageState extends State<SettingsPage> {
   final _gameRootFocus = FocusNode();
 
   String _themeMode = 'system';
+  String _language = 'zh-CN';
   int? _seedColor;
   int _concurrency = 16;
   bool _showSnapshots = true;
@@ -64,6 +66,9 @@ class _SettingsPageState extends State<SettingsPage> {
     _memory = TextEditingController(text: settings.defaultMemoryMb.toString());
     _jvmArgs = TextEditingController(text: settings.defaultJvmArgs.join(' '));
     _themeMode = settings.themeMode;
+    _language = settings.language.toLowerCase().startsWith('zh')
+        ? 'zh-CN'
+        : 'en-US';
     _seedColor = settings.seedColor ?? _accents.first.$1;
     _concurrency = settings.downloadConcurrency;
     _showSnapshots = settings.showSnapshots;
@@ -112,6 +117,7 @@ class _SettingsPageState extends State<SettingsPage> {
       await widget.controller.saveSettings(
         gameRoot: root.isEmpty ? current.gameRoot : root,
         themeMode: _themeMode,
+        language: _language,
         seedColor: _seedColor,
         downloadConcurrency: _concurrency.clamp(1, 30),
         defaultMemoryMb: memory.clamp(512, 65536),
@@ -173,7 +179,9 @@ class _SettingsPageState extends State<SettingsPage> {
     try {
       await widget.controller.installJava(major);
       await _loadJava();
-      if (mounted) showToast(context, 'Java $major is ready');
+      if (mounted) {
+        showToast(context, tr('Java {major} is ready', {'major': major}));
+      }
     } catch (exception) {
       if (mounted) showToast(context, exception.toString(), error: true);
     } finally {
@@ -190,8 +198,8 @@ class _SettingsPageState extends State<SettingsPage> {
   }
 
   Future<void> _pickJava() async {
-    const group = XTypeGroup(label: 'Java executable');
-    final file = await openFile(acceptedTypeGroups: const [group]);
+    final group = XTypeGroup(label: tr('Java executable'));
+    final file = await openFile(acceptedTypeGroups: [group]);
     if (file == null || !mounted) return;
     try {
       final java = await widget.controller.inspectJava(file.path);
@@ -243,10 +251,10 @@ class _SettingsPageState extends State<SettingsPage> {
                     const SizedBox(width: 6),
                     Text(
                       _saving
-                          ? 'Saving…'
+                          ? tr('Saving…')
                           : _saved
-                          ? 'Saved'
-                          : 'Auto-save',
+                          ? tr('Saved')
+                          : tr('Auto-save'),
                       style: theme.typography.caption?.copyWith(
                         color: theme.resources.textFillColorSecondary,
                       ),
@@ -255,22 +263,28 @@ class _SettingsPageState extends State<SettingsPage> {
                 ),
                 const SizedBox(height: 12),
                 _Section(
-                  title: 'Appearance',
+                  title: tr('Appearance'),
                   children: [
                     _Row(
-                      label: 'Theme mode',
+                      label: tr('Theme mode'),
                       control: SizedBox(
                         width: 180,
                         child: ComboBox<String>(
                           value: _themeMode,
                           isExpanded: true,
-                          items: const [
+                          items: [
                             ComboBoxItem(
                               value: 'system',
-                              child: Text('System'),
+                              child: Text(tr('System')),
                             ),
-                            ComboBoxItem(value: 'light', child: Text('Light')),
-                            ComboBoxItem(value: 'dark', child: Text('Dark')),
+                            ComboBoxItem(
+                              value: 'light',
+                              child: Text(tr('Light')),
+                            ),
+                            ComboBoxItem(
+                              value: 'dark',
+                              child: Text(tr('Dark')),
+                            ),
                           ],
                           onChanged: (value) {
                             if (value == null) return;
@@ -281,7 +295,32 @@ class _SettingsPageState extends State<SettingsPage> {
                       ),
                     ),
                     _Row(
-                      label: 'Accent color',
+                      label: tr('Language'),
+                      control: SizedBox(
+                        width: 180,
+                        child: ComboBox<String>(
+                          value: _language,
+                          isExpanded: true,
+                          items: [
+                            ComboBoxItem(
+                              value: 'zh-CN',
+                              child: Text(tr('Simplified Chinese')),
+                            ),
+                            ComboBoxItem(
+                              value: 'en-US',
+                              child: Text(tr('English')),
+                            ),
+                          ],
+                          onChanged: (value) {
+                            if (value == null) return;
+                            setState(() => _language = value);
+                            _persist();
+                          },
+                        ),
+                      ),
+                    ),
+                    _Row(
+                      label: tr('Accent color'),
                       control: SizedBox(
                         width: 180,
                         child: ComboBox<int>(
@@ -302,7 +341,7 @@ class _SettingsPageState extends State<SettingsPage> {
                                       ),
                                     ),
                                     const SizedBox(width: 8),
-                                    Text(accent.$2),
+                                    Text(tr(accent.$2)),
                                   ],
                                 ),
                               ),
@@ -318,12 +357,13 @@ class _SettingsPageState extends State<SettingsPage> {
                   ],
                 ),
                 _Section(
-                  title: 'Game',
+                  title: tr('Game'),
                   children: [
                     _Row(
-                      label: 'Game directory',
-                      subtitle:
-                          'Location of versions, assets, instances and Java',
+                      label: tr('Game directory'),
+                      subtitle: tr(
+                        'Location of versions, assets, instances and Java',
+                      ),
                       control: Row(
                         mainAxisSize: MainAxisSize.min,
                         children: [
@@ -349,8 +389,10 @@ class _SettingsPageState extends State<SettingsPage> {
                       ),
                     ),
                     _Row(
-                      label: 'Default max memory',
-                      subtitle: 'Used for new instances and can be overridden',
+                      label: tr('Default max memory'),
+                      subtitle: tr(
+                        'Used for new instances and can be overridden',
+                      ),
                       control: Row(
                         mainAxisSize: MainAxisSize.min,
                         children: [
@@ -379,8 +421,10 @@ class _SettingsPageState extends State<SettingsPage> {
                       ),
                     ),
                     _Row(
-                      label: 'Global JVM arguments',
-                      subtitle: 'Appended to every instance, e.g. -XX:+UseG1GC',
+                      label: tr('Global JVM arguments'),
+                      subtitle: tr(
+                        'Appended to every instance, e.g. -XX:+UseG1GC',
+                      ),
                       control: SizedBox(
                         width: 360,
                         child: TextBox(
@@ -391,8 +435,10 @@ class _SettingsPageState extends State<SettingsPage> {
                       ),
                     ),
                     _Row(
-                      label: 'Minimize after launch',
-                      subtitle: 'Minimize Qelvo once the game process starts',
+                      label: tr('Minimize after launch'),
+                      subtitle: tr(
+                        'Minimize Qelvo once the game process starts',
+                      ),
                       control: ToggleSwitch(
                         checked: _closeOnLaunch,
                         onChanged: (value) {
@@ -404,7 +450,7 @@ class _SettingsPageState extends State<SettingsPage> {
                   ],
                 ),
                 _Section(
-                  title: 'Java',
+                  title: tr('Java'),
                   leading: const BrandIcon('java', size: 14, radius: 2),
                   trailing: IconButton(
                     onPressed: _loadingJava ? null : _loadJava,
@@ -412,25 +458,29 @@ class _SettingsPageState extends State<SettingsPage> {
                   ),
                   children: [
                     _Row(
-                      label: 'Default Java',
-                      subtitle:
-                          'Empty selects a matching runtime automatically',
+                      label: tr('Default Java'),
+                      subtitle: tr(
+                        'Empty selects a matching runtime automatically',
+                      ),
                       control: SizedBox(
                         width: 360,
                         child: ComboBox<String?>(
                           value: _javaPath,
                           isExpanded: true,
-                          placeholder: const Text('Automatic'),
+                          placeholder: Text(tr('Automatic')),
                           items: [
-                            const ComboBoxItem(
+                            ComboBoxItem(
                               value: null,
-                              child: Text('Automatic'),
+                              child: Text(tr('Automatic')),
                             ),
                             for (final java in _javas)
                               ComboBoxItem(
                                 value: java.path,
                                 child: Text(
-                                  'Java ${java.major} · ${java.path}',
+                                  tr('Java {major} · {path}', {
+                                    'major': java.major,
+                                    'path': java.path,
+                                  }),
                                   maxLines: 1,
                                   overflow: TextOverflow.ellipsis,
                                 ),
@@ -444,13 +494,13 @@ class _SettingsPageState extends State<SettingsPage> {
                       ),
                     ),
                     _Row(
-                      label: 'Manage runtimes',
+                      label: tr('Manage runtimes'),
                       control: Wrap(
                         spacing: 6,
                         children: [
                           Button(
                             onPressed: _pickJava,
-                            child: const Text('Add manually'),
+                            child: Text(tr('Add manually')),
                           ),
                           for (final major in [8, 17, 21])
                             Button(
@@ -470,8 +520,12 @@ class _SettingsPageState extends State<SettingsPage> {
                                   ],
                                   Text(
                                     _installingJava.contains(major)
-                                        ? 'Installing Java $major…'
-                                        : 'Install Java $major',
+                                        ? tr('Installing Java {major}…', {
+                                            'major': major,
+                                          })
+                                        : tr('Install Java {major}', {
+                                            'major': major,
+                                          }),
                                   ),
                                 ],
                               ),
@@ -482,28 +536,28 @@ class _SettingsPageState extends State<SettingsPage> {
                   ],
                 ),
                 _Section(
-                  title: 'Downloads',
+                  title: tr('Downloads'),
                   children: [
                     _Row(
-                      label: 'Mojang source',
-                      subtitle: 'BMCLAPI is recommended in mainland China',
+                      label: tr('Mojang source'),
+                      subtitle: tr('BMCLAPI is recommended in mainland China'),
                       control: SizedBox(
                         width: 220,
                         child: ComboBox<String>(
                           value: _downloadMirror,
                           isExpanded: true,
-                          items: const [
+                          items: [
                             ComboBoxItem(
                               value: 'auto',
-                              child: Text('Automatic'),
+                              child: Text(tr('Automatic')),
                             ),
                             ComboBoxItem(
                               value: 'official',
-                              child: Text('Mojang Official'),
+                              child: Text(tr('Mojang Official')),
                             ),
                             ComboBoxItem(
                               value: 'bmclapi',
-                              child: Text('BMCLAPI mirror'),
+                              child: Text(tr('BMCLAPI mirror')),
                             ),
                           ],
                           onChanged: (value) {
@@ -515,7 +569,7 @@ class _SettingsPageState extends State<SettingsPage> {
                       ),
                     ),
                     _Row(
-                      label: 'Download concurrency',
+                      label: tr('Download concurrency'),
                       control: Row(
                         mainAxisSize: MainAxisSize.min,
                         children: [
@@ -543,7 +597,7 @@ class _SettingsPageState extends State<SettingsPage> {
                     ),
                     _Row(
                       label: 'CurseForge API Key',
-                      subtitle: 'Optional; not required for Modrinth',
+                      subtitle: tr('Optional; not required for Modrinth'),
                       control: SizedBox(
                         width: 360,
                         child: TextBox(
@@ -556,10 +610,10 @@ class _SettingsPageState extends State<SettingsPage> {
                   ],
                 ),
                 _Section(
-                  title: 'Version visibility',
+                  title: tr('Version visibility'),
                   children: [
                     _Row(
-                      label: 'Show snapshots',
+                      label: tr('Show snapshots'),
                       control: ToggleSwitch(
                         checked: _showSnapshots,
                         onChanged: (value) {
@@ -569,7 +623,7 @@ class _SettingsPageState extends State<SettingsPage> {
                       ),
                     ),
                     _Row(
-                      label: 'Show old versions',
+                      label: tr('Show old versions'),
                       control: ToggleSwitch(
                         checked: _showOldVersions,
                         onChanged: (value) {

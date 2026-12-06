@@ -7,6 +7,7 @@ import 'package:material_symbols_icons/symbols.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../controller.dart';
+import '../l10n.dart';
 import '../model.dart';
 import '../rust/api/types.dart' as rt;
 import '../ui/brand_icons.dart';
@@ -23,7 +24,7 @@ class AccountsPage extends StatelessWidget {
       context: context,
       builder: (context) => ContentDialog(
         constraints: dialogConstraints(context, maxWidth: 420),
-        title: const Text('Add offline account'),
+        title: Text(tr('Add offline account')),
         content: SizedBox(
           width: double.infinity,
           child: Column(
@@ -34,11 +35,13 @@ class AccountsPage extends StatelessWidget {
                 controller: name,
                 autofocus: true,
                 maxLength: 16,
-                placeholder: 'Username, e.g. Steve',
+                placeholder: tr('Username, e.g. Steve'),
               ),
               const SizedBox(height: 8),
               Text(
-                'Offline accounts need no password and work on offline servers and singleplayer.',
+                tr(
+                  'Offline accounts need no password and work on offline servers and singleplayer.',
+                ),
                 style: FluentTheme.of(context).typography.caption,
               ),
             ],
@@ -47,11 +50,11 @@ class AccountsPage extends StatelessWidget {
         actions: [
           Button(
             onPressed: () => Navigator.pop(context),
-            child: const Text('Cancel'),
+            child: Text(tr('Cancel')),
           ),
           FilledButton(
             onPressed: () => Navigator.pop(context, name.text.trim()),
-            child: const Text('Add'),
+            child: Text(tr('Add')),
           ),
         ],
       ),
@@ -98,7 +101,7 @@ class AccountsPage extends StatelessWidget {
             child: Row(
               children: [
                 Text(
-                  '${accounts.length} accounts',
+                  tr('{count} accounts', {'count': accounts.length}),
                   style: theme.typography.caption?.copyWith(
                     color: theme.resources.textFillColorSecondary,
                   ),
@@ -106,22 +109,22 @@ class AccountsPage extends StatelessWidget {
                 const Spacer(),
                 Button(
                   onPressed: () => _offline(context),
-                  child: const Text('Offline account'),
+                  child: Text(tr('Offline account')),
                 ),
                 const SizedBox(width: 6),
                 Button(
                   onPressed: () => _yggdrasil(context),
-                  child: const Text('External login'),
+                  child: Text(tr('External login')),
                 ),
                 const SizedBox(width: 6),
                 FilledButton(
                   onPressed: () => _microsoft(context),
-                  child: const Row(
+                  child: Row(
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      BrandIcon('microsoft', size: 14, radius: 2),
-                      SizedBox(width: 6),
-                      Text('Sign in with Microsoft'),
+                      const BrandIcon('microsoft', size: 14, radius: 2),
+                      const SizedBox(width: 6),
+                      Text(tr('Sign in with Microsoft')),
                     ],
                   ),
                 ),
@@ -132,11 +135,13 @@ class AccountsPage extends StatelessWidget {
             child: accounts.isEmpty
                 ? EmptyState(
                     icon: Symbols.person_add,
-                    title: 'No accounts yet',
-                    message: 'Add a Microsoft account for skins and online servers, or create an offline account.',
+                    title: tr('No accounts yet'),
+                    message: tr(
+                      'Add a Microsoft account for skins and online servers, or create an offline account.',
+                    ),
                     action: FilledButton(
                       onPressed: () => _microsoft(context),
-                      child: const Text('Sign in with Microsoft'),
+                      child: Text(tr('Sign in with Microsoft')),
                     ),
                   )
                 : ListView.separated(
@@ -150,7 +155,9 @@ class AccountsPage extends StatelessWidget {
           ),
           const SizedBox(height: 8),
           Text(
-            'External login downloads and injects authlib-injector at launch.',
+            tr(
+              'External login downloads and injects authlib-injector at launch.',
+            ),
             style: theme.typography.caption?.copyWith(
               color: theme.resources.textFillColorTertiary,
             ),
@@ -216,7 +223,7 @@ class _YggdrasilDialogState extends State<_YggdrasilDialog> {
   Future<void> _probe({bool skip = false}) async {
     final root = _normalize(_endpoint.text);
     if (root.isEmpty) {
-      setState(() => _error = 'Enter a server address');
+      setState(() => _error = tr('Enter a server address'));
       return;
     }
     if (skip) {
@@ -274,8 +281,9 @@ class _YggdrasilDialogState extends State<_YggdrasilDialog> {
       if (!mounted) return;
       setState(() {
         _probing = false;
-        _error =
-            'Could not read server metadata: ${lastError ?? 'unknown error'}';
+        _error = tr('Could not read server metadata: {error}', {
+          'error': lastError ?? tr('unknown error'),
+        });
       });
     } finally {
       client.close(force: true);
@@ -286,7 +294,7 @@ class _YggdrasilDialogState extends State<_YggdrasilDialog> {
     final root = _apiRoot ?? _normalize(_endpoint.text);
     final username = _username.text.trim();
     if (username.isEmpty || _password.text.isEmpty) {
-      setState(() => _error = 'Enter your username and password');
+      setState(() => _error = tr('Enter your username and password'));
       return;
     }
     setState(() {
@@ -311,7 +319,7 @@ class _YggdrasilDialogState extends State<_YggdrasilDialog> {
     final theme = FluentTheme.of(context);
     return ContentDialog(
       constraints: dialogConstraints(context, maxWidth: 520),
-      title: const Text('External Login'),
+      title: Text(tr('External Login')),
       content: SizedBox(
         width: double.infinity,
         child: Column(
@@ -320,15 +328,15 @@ class _YggdrasilDialogState extends State<_YggdrasilDialog> {
           children: [
             Text(
               _step == 1
-                  ? 'Step 1 of 2 · Server address'
-                  : 'Step 2 of 2 · Account',
+                  ? tr('Step 1 of 2 · Server address')
+                  : tr('Step 2 of 2 · Account'),
               style: theme.typography.caption?.copyWith(
                 color: theme.resources.textFillColorSecondary,
               ),
             ),
             const SizedBox(height: 12),
             if (_step == 1) ...[
-              const Text('Authentication endpoint'),
+              Text(tr('Authentication endpoint')),
               const SizedBox(height: 4),
               TextBox(
                 controller: _endpoint,
@@ -339,7 +347,9 @@ class _YggdrasilDialogState extends State<_YggdrasilDialog> {
               ),
               const SizedBox(height: 8),
               Text(
-                'Qelvo will read the endpoint metadata to detect the server name.',
+                tr(
+                  'Qelvo will read the endpoint metadata to detect the server name.',
+                ),
                 style: theme.typography.caption?.copyWith(
                   color: theme.resources.textFillColorTertiary,
                 ),
@@ -363,7 +373,7 @@ class _YggdrasilDialogState extends State<_YggdrasilDialog> {
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Text(
-                            _serverName ?? 'External authentication server',
+                            _serverName ?? tr('External authentication server'),
                             style: theme.typography.body?.copyWith(
                               fontWeight: FontWeight.w600,
                             ),
@@ -386,13 +396,13 @@ class _YggdrasilDialogState extends State<_YggdrasilDialog> {
                               _step = 1;
                               _error = null;
                             }),
-                      child: const Text('Change'),
+                      child: Text(tr('Change')),
                     ),
                   ],
                 ),
               ),
               const SizedBox(height: 12),
-              const Text('Username or email'),
+              Text(tr('Username or email')),
               const SizedBox(height: 4),
               TextBox(
                 controller: _username,
@@ -400,7 +410,7 @@ class _YggdrasilDialogState extends State<_YggdrasilDialog> {
                 enabled: !_signingIn,
               ),
               const SizedBox(height: 10),
-              const Text('Password'),
+              Text(tr('Password')),
               const SizedBox(height: 4),
               TextBox(
                 controller: _password,
@@ -425,12 +435,12 @@ class _YggdrasilDialogState extends State<_YggdrasilDialog> {
           onPressed: _probing || _signingIn
               ? null
               : () => Navigator.pop(context),
-          child: const Text('Cancel'),
+          child: Text(tr('Cancel')),
         ),
         if (_step == 1) ...[
           Button(
             onPressed: _probing ? null : () => _probe(skip: true),
-            child: const Text('Skip probe'),
+            child: Text(tr('Skip probe')),
           ),
           SizedBox(
             width: 92,
@@ -443,7 +453,7 @@ class _YggdrasilDialogState extends State<_YggdrasilDialog> {
                       height: 12,
                       child: ProgressRing(strokeWidth: 2),
                     )
-                  : const Text('Probe'),
+                  : Text(tr('Probe')),
             ),
           ),
         ] else
@@ -458,7 +468,7 @@ class _YggdrasilDialogState extends State<_YggdrasilDialog> {
                       height: 12,
                       child: ProgressRing(strokeWidth: 2),
                     )
-                  : const Text('Sign in'),
+                  : Text(tr('Sign in')),
             ),
           ),
       ],
@@ -558,9 +568,9 @@ class _AccountCardState extends State<_AccountCard> {
                           color: theme.accentColor.normal,
                           borderRadius: BorderRadius.circular(3),
                         ),
-                        child: const Text(
-                          'Current',
-                          style: TextStyle(
+                        child: Text(
+                          tr('Current'),
+                          style: const TextStyle(
                             color: Colors.white,
                             fontSize: 9.5,
                             fontWeight: FontWeight.w600,
@@ -593,7 +603,7 @@ class _AccountCardState extends State<_AccountCard> {
                       'active',
                       () => controller.setActiveAccount(account.id),
                     ),
-              child: const Text('Use this account'),
+              child: Text(tr('Use this account')),
             ),
           if (account.kind != 'offline')
             IconButton(
@@ -617,10 +627,11 @@ class _AccountCardState extends State<_AccountCard> {
                 : () async {
                     final confirmed = await confirmDialog(
                       context,
-                      title: 'Remove account',
-                      message:
-                          'The locally stored login token will be deleted.',
-                      confirmLabel: 'Remove',
+                      title: tr('Remove account'),
+                      message: tr(
+                        'The locally stored login token will be deleted.',
+                      ),
+                      confirmLabel: tr('Remove'),
                       destructive: true,
                     );
                     if (confirmed) {
@@ -684,7 +695,7 @@ class _MicrosoftDialogState extends State<_MicrosoftDialog> {
     final theme = FluentTheme.of(context);
     return ContentDialog(
       constraints: dialogConstraints(context, maxWidth: 520),
-      title: const Text('Sign in with Microsoft'),
+      title: Text(tr('Sign in with Microsoft')),
       content: SizedBox(
         width: double.infinity,
         child: Column(
@@ -692,7 +703,9 @@ class _MicrosoftDialogState extends State<_MicrosoftDialog> {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Text(
-              '1. Open the link below\n2. Enter the device code and sign in\n3. Return to Qelvo; the account is added automatically',
+              tr(
+                '1. Open the link below\n2. Enter the device code and sign in\n3. Return to Qelvo; the account is added automatically',
+              ),
               style: theme.typography.caption?.copyWith(
                 color: theme.resources.textFillColorSecondary,
                 height: 1.6,
@@ -730,7 +743,9 @@ class _MicrosoftDialogState extends State<_MicrosoftDialog> {
               children: [
                 FilledButton(
                   onPressed: _open,
-                  child: Text(_opened ? 'Reopen page' : 'Open sign-in page'),
+                  child: Text(
+                    _opened ? tr('Reopen page') : tr('Open sign-in page'),
+                  ),
                 ),
                 const SizedBox(width: 8),
                 Button(
@@ -739,10 +754,10 @@ class _MicrosoftDialogState extends State<_MicrosoftDialog> {
                       ClipboardData(text: widget.info.userCode),
                     );
                     if (context.mounted) {
-                      showToast(context, 'Device code copied');
+                      showToast(context, tr('Device code copied'));
                     }
                   },
-                  child: const Text('Copy code'),
+                  child: Text(tr('Copy code')),
                 ),
               ],
             ),
@@ -756,7 +771,9 @@ class _MicrosoftDialogState extends State<_MicrosoftDialog> {
                 ),
                 const SizedBox(width: 8),
                 Text(
-                  'Waiting for authorization · ${_remaining > 0 ? '$_remaining s' : 'expired'}',
+                  tr('Waiting for authorization · {time}', {
+                    'time': _remaining > 0 ? '$_remaining s' : tr('expired'),
+                  }),
                   style: theme.typography.caption?.copyWith(
                     color: theme.resources.textFillColorSecondary,
                   ),
@@ -769,7 +786,7 @@ class _MicrosoftDialogState extends State<_MicrosoftDialog> {
       actions: [
         Button(
           onPressed: () => Navigator.pop(context),
-          child: const Text('Close'),
+          child: Text(tr('Close')),
         ),
       ],
     );

@@ -2,6 +2,7 @@ import 'package:fluent_ui/fluent_ui.dart';
 import 'package:material_symbols_icons/symbols.dart';
 
 import '../controller.dart';
+import '../l10n.dart';
 import '../model.dart';
 import '../ui/brand_icons.dart';
 import '../ui/widgets.dart';
@@ -119,7 +120,7 @@ class _CreateInstancePageState extends State<CreateInstancePage> {
       });
       showToast(
         context,
-        'Failed to load loader versions: $exception',
+        tr('Failed to load loader versions: {error}', {'error': exception}),
         error: true,
       );
     }
@@ -140,18 +141,18 @@ class _CreateInstancePageState extends State<CreateInstancePage> {
     final version = _version;
     final name = _name.text.trim();
     if (version == null) {
-      setState(() => _error = 'Missing Minecraft version');
+      setState(() => _error = tr('Missing Minecraft version'));
       return;
     }
     if (name.isEmpty) {
-      setState(() => _error = 'Enter an instance name');
+      setState(() => _error = tr('Enter an instance name'));
       return;
     }
     if (!_loaderReady) {
       setState(
         () => _error = _loadingBuilds
-            ? 'Wait for the loader versions to finish loading'
-            : 'Select a loader version',
+            ? tr('Wait for the loader versions to finish loading')
+            : tr('Select a loader version'),
       );
       return;
     }
@@ -196,7 +197,7 @@ class _CreateInstancePageState extends State<CreateInstancePage> {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(
-                        'Minecraft ${version ?? ''}',
+                        tr('Minecraft {version}', {'version': version ?? ''}),
                         style: theme.typography.caption?.copyWith(
                           color: theme.resources.textFillColorSecondary,
                         ),
@@ -216,7 +217,7 @@ class _CreateInstancePageState extends State<CreateInstancePage> {
                             SizedBox(
                               width: 100,
                               child: Text(
-                                'Instance name',
+                                tr('Instance name'),
                                 style: theme.typography.caption?.copyWith(
                                   color: theme.resources.textFillColorSecondary,
                                 ),
@@ -225,7 +226,7 @@ class _CreateInstancePageState extends State<CreateInstancePage> {
                             Expanded(
                               child: TextBox(
                                 controller: _name,
-                                placeholder: 'Enter an instance name',
+                                placeholder: tr('Enter an instance name'),
                                 onChanged: (value) =>
                                     _nameTouched = value.trim().isNotEmpty,
                               ),
@@ -235,7 +236,7 @@ class _CreateInstancePageState extends State<CreateInstancePage> {
                       ),
                       const SizedBox(height: 18),
                       Text(
-                        'Choose what to install',
+                        tr('Choose what to install'),
                         style: theme.typography.bodyStrong?.copyWith(
                           fontWeight: FontWeight.w600,
                         ),
@@ -269,11 +270,11 @@ class _CreateInstancePageState extends State<CreateInstancePage> {
                                   subtitle:
                                       _loadingBuilds &&
                                           _loaderKind == option.kind
-                                      ? 'Fetching versions…'
+                                      ? tr('Fetching versions…')
                                       : (_loaderKind == option.kind &&
                                                 _loaderBuild.isNotEmpty
                                             ? _loaderBuild
-                                            : 'Latest'),
+                                            : tr('Latest')),
                                   onTap: () => _selectLoader(option.kind),
                                 ),
                             ],
@@ -284,7 +285,10 @@ class _CreateInstancePageState extends State<CreateInstancePage> {
                         const SizedBox(height: 14),
                         Row(
                           children: [
-                            SizedBox(width: 90, child: Text('Loader version')),
+                            SizedBox(
+                              width: 90,
+                              child: Text(tr('Loader version')),
+                            ),
                             Expanded(
                               child: ComboBox<String>(
                                 value: _loaderBuild.isEmpty
@@ -308,8 +312,10 @@ class _CreateInstancePageState extends State<CreateInstancePage> {
                             const SizedBox(width: 12),
                             Text(
                               _builds.isEmpty
-                                  ? 'No builds found'
-                                  : '${_builds.length} versions',
+                                  ? tr('No builds found')
+                                  : tr('{count} versions', {
+                                      'count': _builds.length,
+                                    }),
                               style: theme.typography.caption?.copyWith(
                                 color: _builds.isEmpty
                                     ? Colors.red.normal
@@ -321,7 +327,10 @@ class _CreateInstancePageState extends State<CreateInstancePage> {
                         if (_builds.isEmpty) ...[
                           const SizedBox(height: 6),
                           Text(
-                            'This loader has no build for Minecraft $version. Choose another loader or game version.',
+                            tr(
+                              'This loader has no build for Minecraft {version}. Choose another loader or game version.',
+                              {'version': version},
+                            ),
                             style: theme.typography.caption?.copyWith(
                               color: theme.resources.textFillColorSecondary,
                             ),
@@ -331,7 +340,7 @@ class _CreateInstancePageState extends State<CreateInstancePage> {
                       const SizedBox(height: 18),
                       Row(
                         children: [
-                          SizedBox(width: 90, child: Text('Max memory')),
+                          SizedBox(width: 90, child: Text(tr('Max memory'))),
                           Expanded(
                             child: Slider(
                               value: _memory.toDouble(),
@@ -362,7 +371,9 @@ class _CreateInstancePageState extends State<CreateInstancePage> {
                       ),
                       const SizedBox(height: 6),
                       Text(
-                        'Game files, Java and loaders are downloaded on demand into isolated directories.',
+                        tr(
+                          'Game files, Java and loaders are downloaded on demand into isolated directories.',
+                        ),
                         style: theme.typography.caption?.copyWith(
                           color: theme.resources.textFillColorTertiary,
                         ),
@@ -387,7 +398,7 @@ class _CreateInstancePageState extends State<CreateInstancePage> {
               children: [
                 Button(
                   onPressed: _submitting ? null : widget.onCancel,
-                  child: const Text('Cancel'),
+                  child: Text(tr('Cancel')),
                 ),
                 const Spacer(),
                 SizedBox(
@@ -409,10 +420,10 @@ class _CreateInstancePageState extends State<CreateInstancePage> {
                         const SizedBox(width: 8),
                         Text(
                           _submitting
-                              ? 'Creating…'
+                              ? tr('Creating…')
                               : _loadingBuilds
-                              ? 'Loading versions…'
-                              : 'Install',
+                              ? tr('Loading versions…')
+                              : tr('Install'),
                         ),
                       ],
                     ),
@@ -479,7 +490,7 @@ class _LoaderCard extends StatelessWidget {
               BrandIcon(option.asset, size: 32, radius: 4),
               const SizedBox(height: 8),
               Text(
-                option.label,
+                tr(option.label),
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
                 style: theme.typography.body?.copyWith(

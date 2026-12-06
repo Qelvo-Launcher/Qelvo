@@ -1,6 +1,7 @@
 import 'package:fluent_ui/fluent_ui.dart';
 
 import '../controller.dart';
+import '../l10n.dart';
 import '../ui/brand_icons.dart';
 import '../ui/widgets.dart';
 
@@ -37,14 +38,18 @@ class AboutPage extends StatelessWidget {
                           ),
                           const SizedBox(height: 4),
                           Text(
-                            'Version ${controller.version}',
+                            tr('Version {version}', {
+                              'version': controller.version,
+                            }),
                             style: theme.typography.caption?.copyWith(
                               color: theme.resources.textFillColorSecondary,
                             ),
                           ),
                           const SizedBox(height: 6),
                           Text(
-                            'A fast, cross-platform Minecraft: Java Edition launcher built with Flutter and Rust.',
+                            tr(
+                              'A fast, cross-platform Minecraft: Java Edition launcher built with Flutter and Rust.',
+                            ),
                             style: theme.typography.caption?.copyWith(
                               color: theme.resources.textFillColorSecondary,
                             ),
@@ -56,14 +61,14 @@ class AboutPage extends StatelessWidget {
                 ),
                 const SizedBox(height: 24),
                 _Section(
-                  title: 'Environment',
+                  title: tr('Environment'),
                   children: [
                     _InfoRow(
-                      'Operating system',
+                      tr('Operating system'),
                       '${controller.os} · ${controller.arch}',
                     ),
-                    _InfoRow('Data directory', controller.dataDir),
-                    _InfoRow('Game directory', controller.gameRoot),
+                    _InfoRow(tr('Data directory'), controller.dataDir),
+                    _InfoRow(tr('Game directory'), controller.gameRoot),
                     Padding(
                       padding: const EdgeInsets.fromLTRB(14, 6, 14, 12),
                       child: Wrap(
@@ -72,12 +77,12 @@ class AboutPage extends StatelessWidget {
                           Button(
                             onPressed: () =>
                                 controller.openPath(controller.dataDir),
-                            child: const Text('Open data directory'),
+                            child: Text(tr('Open data directory')),
                           ),
                           Button(
                             onPressed: () =>
                                 controller.openPath(controller.gameRoot),
-                            child: const Text('Open game directory'),
+                            child: Text(tr('Open game directory')),
                           ),
                         ],
                       ),
@@ -85,7 +90,7 @@ class AboutPage extends StatelessWidget {
                   ],
                 ),
                 _Section(
-                  title: 'Components',
+                  title: tr('Components'),
                   children: [
                     const Padding(
                       padding: EdgeInsets.all(14),
@@ -110,8 +115,10 @@ class AboutPage extends StatelessWidget {
                 Padding(
                   padding: const EdgeInsets.only(top: 6),
                   child: Text(
-                    'Qelvo uses Flutter and Rust. Minecraft files come from Mojang, Fabric, Forge, NeoForge, Quilt and Azul. '
-                    'Brand marks belong to their respective owners and are used only to identify the corresponding platforms.',
+                    tr(
+                      'Qelvo uses Flutter and Rust. Minecraft files come from Mojang, Fabric, Forge, NeoForge, Quilt and Azul. '
+                      'Brand marks belong to their respective owners and are used only to identify the corresponding platforms.',
+                    ),
                     style: theme.typography.caption?.copyWith(
                       color: theme.resources.textFillColorTertiary,
                       height: 1.5,
@@ -216,10 +223,7 @@ class _InfoRow extends StatelessWidget {
             ),
           ),
           Expanded(
-            child: SelectableText(
-              value,
-              style: theme.typography.caption,
-            ),
+            child: SelectableText(value, style: theme.typography.caption),
           ),
         ],
       ),

@@ -17,7 +17,8 @@ Qelvo is a cross-platform Minecraft: Java Edition launcher for **Windows 10+, ma
 - **Server tools** — server status ping with MOTD, player count, version, and latency.
 - **Launcher-focused desktop UI** — Fluent Design (Windows 11) controls, a custom-drawn window frame, compact sidebar, acrylic home launch panel over a flowing gradient background, and page-based instance management; no dashboard counters, so the focus stays on playing.
 - **Theming** — light/dark/system modes and accent color presets applied through Fluent Design theming.
-- **Settings** — auto-saved single-page settings for game root, default memory, global JVM arguments, download concurrency, download source (Mojang / BMCLAPI mirror with mainland-service detection), Java runtime, CurseForge API key, and launcher behavior.
+- **Localization** — Simplified Chinese and English UI, switchable from Settings without restarting.
+- **Settings** — auto-saved single-page settings for language, game root, default memory, global JVM arguments, download concurrency, download source (Mojang / BMCLAPI mirror with mainland-service detection), Java runtime, CurseForge API key, and launcher behavior.
 - **About** — a dedicated page with version, environment, data locations and component brand marks.
 - **Drag & drop** — drop jars, packs, worlds, and `.mrpack` files onto the matching instance tab to import them.
 - **Launcher behavior** — optionally minimize Qelvo once the game process starts.
@@ -77,7 +78,7 @@ Qelvo stores settings, accounts, and instances in the platform configuration dir
 - A custom HTTP proxy setting is not implemented yet.
 - Mod update checks use Modrinth hashes. CurseForge update checks would require its fingerprint API and a configured API key.
 - Prerequisite checks rely on Modrinth hashes and CurseForge fingerprints. Locally built jars that are not published on either service fall back to loader metadata and cannot be installed automatically.
-- The UI ships in English with a small localization layer; additional translations can be added without changing widget code.
+- The UI ships in Simplified Chinese and English. Additional languages can be added to `app/lib/src/l10n.dart` without changing widget code.
 
 ## Third-party components
 

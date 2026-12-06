@@ -6,6 +6,7 @@ import 'package:fluent_ui/fluent_ui.dart';
 import 'package:material_symbols_icons/symbols.dart';
 
 import '../controller.dart';
+import '../l10n.dart';
 import '../model.dart';
 import '../rust/api/types.dart' as rt;
 import '../ui/brand_icons.dart';
@@ -201,16 +202,16 @@ class _InstanceDetailPageState extends State<InstanceDetailPage> {
   }
 
   Future<void> _pickIcon() async {
-    const group = XTypeGroup(
-      label: 'Instance icon',
-      extensions: ['png', 'jpg', 'jpeg', 'webp'],
+    final group = XTypeGroup(
+      label: tr('Instance icon'),
+      extensions: const ['png', 'jpg', 'jpeg', 'webp'],
     );
-    final file = await openFile(acceptedTypeGroups: const [group]);
+    final file = await openFile(acceptedTypeGroups: [group]);
     if (file == null || !mounted) return;
     try {
       await widget.controller.setInstanceIcon(widget.instanceId, file.path);
       if (!mounted) return;
-      showToast(context, 'Instance icon updated');
+      showToast(context, tr('Instance icon updated'));
       await _load(files: false);
     } catch (exception) {
       if (mounted) showToast(context, exception.toString(), error: true);
@@ -243,7 +244,7 @@ class _InstanceDetailPageState extends State<InstanceDetailPage> {
       );
       await widget.controller.repairInstance(widget.instanceId);
       if (!mounted) return;
-      showToast(context, 'Installing the new game version and loader');
+      showToast(context, tr('Installing the new game version and loader'));
       await _load(files: false);
     });
   }
@@ -251,14 +252,14 @@ class _InstanceDetailPageState extends State<InstanceDetailPage> {
   Future<void> _export() async {
     final location = await getSaveLocation(
       suggestedName: '${_detail?.instance.name ?? widget.initialName}.mrpack',
-      acceptedTypeGroups: const [
-        XTypeGroup(label: 'Modrinth modpack', extensions: ['mrpack']),
+      acceptedTypeGroups: [
+        XTypeGroup(label: tr('Modrinth modpack'), extensions: const ['mrpack']),
       ],
     );
     if (location == null || !mounted) return;
     await _runBusy('export', () async {
       await widget.controller.exportModpack(widget.instanceId, location.path);
-      if (mounted) showToast(context, 'Exporting modpack…');
+      if (mounted) showToast(context, tr('Exporting modpack…'));
     });
   }
 
@@ -289,9 +290,9 @@ class _InstanceDetailPageState extends State<InstanceDetailPage> {
       return Center(
         child: EmptyState(
           icon: Symbols.error,
-          title: 'Failed to load',
+          title: tr('Failed to load'),
           message: _error!,
-          action: FilledButton(onPressed: _load, child: const Text('Retry')),
+          action: FilledButton(onPressed: _load, child: Text(tr('Retry'))),
         ),
       );
     }
@@ -320,7 +321,7 @@ class _InstanceDetailPageState extends State<InstanceDetailPage> {
                 GestureDetector(
                   onTap: _pickIcon,
                   child: Tooltip(
-                    message: 'Change icon',
+                    message: tr('Change icon'),
                     child: _InstanceAvatar(instance: instance, size: 52),
                   ),
                 ),
@@ -345,7 +346,9 @@ class _InstanceDetailPageState extends State<InstanceDetailPage> {
                         crossAxisAlignment: WrapCrossAlignment.center,
                         children: [
                           Text(
-                            'Minecraft ${instance.version}',
+                            tr('Minecraft {version}', {
+                              'version': instance.version,
+                            }),
                             style: theme.typography.caption?.copyWith(
                               color: theme.resources.textFillColorSecondary,
                             ),
@@ -356,7 +359,7 @@ class _InstanceDetailPageState extends State<InstanceDetailPage> {
                               buildNumber: instance.loaderBuild,
                             ),
                           if (instance.running)
-                            _Tag('Running', color: Colors.green.normal),
+                            _Tag(tr('Running'), color: Colors.green.normal),
                         ],
                       ),
                     ],
@@ -376,23 +379,23 @@ class _InstanceDetailPageState extends State<InstanceDetailPage> {
                       ),
                       items: [
                         MenuFlyoutItem(
-                          text: const Text('Change game version'),
+                          text: Text(tr('Change game version')),
                           onPressed: busy ? null : _changeVersion,
                         ),
                         MenuFlyoutItem(
-                          text: const Text('Export modpack'),
+                          text: Text(tr('Export modpack')),
                           onPressed: busy || _busyKeys.isNotEmpty
                               ? null
                               : _export,
                         ),
                         MenuFlyoutItem(
-                          text: const Text('Open game directory'),
+                          text: Text(tr('Open game directory')),
                           onPressed: () => widget.controller.openInstanceDir(
                             widget.instanceId,
                           ),
                         ),
                         MenuFlyoutItem(
-                          text: const Text('Verify game files'),
+                          text: Text(tr('Verify game files')),
                           onPressed: busy ? null : _repair,
                         ),
                       ],
@@ -449,7 +452,7 @@ class _InstanceDetailPageState extends State<InstanceDetailPage> {
                       children: [
                         Icon(entry.$3, size: 13),
                         const SizedBox(width: 5),
-                        Text(entry.$2),
+                        Text(tr(entry.$2)),
                       ],
                     ),
                   ),
@@ -496,7 +499,7 @@ class _InstanceDetailPageState extends State<InstanceDetailPage> {
               Row(
                 children: [
                   Text(
-                    'Instance Settings',
+                    tr('Instance Settings'),
                     style: theme.typography.bodyStrong?.copyWith(
                       fontWeight: FontWeight.w600,
                       fontSize: 15,
@@ -520,10 +523,10 @@ class _InstanceDetailPageState extends State<InstanceDetailPage> {
                   const SizedBox(width: 5),
                   Text(
                     _saving
-                        ? 'Saving…'
+                        ? tr('Saving…')
                         : _saved
-                        ? 'Saved'
-                        : 'Changes are saved automatically',
+                        ? tr('Saved')
+                        : tr('Changes are saved automatically'),
                     style: theme.typography.caption?.copyWith(
                       color: theme.resources.textFillColorSecondary,
                     ),
@@ -532,22 +535,22 @@ class _InstanceDetailPageState extends State<InstanceDetailPage> {
               ),
               const SizedBox(height: 12),
               _FieldRow(
-                label: 'Instance name',
+                label: tr('Instance name'),
                 child: TextBox(
                   controller: _name,
                   onChanged: (_) => _scheduleSave(),
                 ),
               ),
               _FieldRow(
-                label: 'Join server automatically',
+                label: tr('Join server automatically'),
                 child: TextBox(
                   controller: _server,
                   onChanged: (_) => _scheduleSave(),
-                  placeholder: 'Optional, e.g. mc.example.com',
+                  placeholder: tr('Optional, e.g. mc.example.com'),
                 ),
               ),
               _FieldRow(
-                label: 'Max memory',
+                label: tr('Max memory'),
                 child: Row(
                   children: [
                     Expanded(
@@ -573,18 +576,21 @@ class _InstanceDetailPageState extends State<InstanceDetailPage> {
                 ),
               ),
               _FieldRow(
-                label: 'Java runtime',
+                label: tr('Java runtime'),
                 child: ComboBox<String?>(
                   value: _javaPath,
                   isExpanded: true,
-                  placeholder: const Text('Automatic'),
+                  placeholder: Text(tr('Automatic')),
                   items: [
-                    const ComboBoxItem(value: null, child: Text('Automatic')),
+                    ComboBoxItem(value: null, child: Text(tr('Automatic'))),
                     for (final java in _javas)
                       ComboBoxItem(
                         value: java.path,
                         child: Text(
-                          'Java ${java.major} · ${java.path}',
+                          tr('Java {major} · {path}', {
+                            'major': java.major,
+                            'path': java.path,
+                          }),
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                         ),
@@ -597,7 +603,7 @@ class _InstanceDetailPageState extends State<InstanceDetailPage> {
                 ),
               ),
               _FieldRow(
-                label: 'Window size',
+                label: tr('Window size'),
                 child: Row(
                   children: [
                     SizedBox(
@@ -605,7 +611,7 @@ class _InstanceDetailPageState extends State<InstanceDetailPage> {
                       child: TextBox(
                         controller: _width,
                         onChanged: (_) => _scheduleSave(),
-                        placeholder: 'Width',
+                        placeholder: tr('Width'),
                       ),
                     ),
                     const SizedBox(width: 8),
@@ -614,7 +620,7 @@ class _InstanceDetailPageState extends State<InstanceDetailPage> {
                       child: TextBox(
                         controller: _height,
                         onChanged: (_) => _scheduleSave(),
-                        placeholder: 'Height',
+                        placeholder: tr('Height'),
                       ),
                     ),
                     const SizedBox(width: 16),
@@ -624,13 +630,13 @@ class _InstanceDetailPageState extends State<InstanceDetailPage> {
                         setState(() => _fullscreen = value);
                         _scheduleSave();
                       },
-                      content: const Text('Fullscreen'),
+                      content: Text(tr('Fullscreen')),
                     ),
                   ],
                 ),
               ),
               _FieldRow(
-                label: 'JVM arguments',
+                label: tr('JVM arguments'),
                 child: TextBox(
                   controller: _jvmArgs,
                   onChanged: (_) => _scheduleSave(),
@@ -639,16 +645,16 @@ class _InstanceDetailPageState extends State<InstanceDetailPage> {
                 ),
               ),
               _FieldRow(
-                label: 'Game arguments',
+                label: tr('Game arguments'),
                 child: TextBox(
                   controller: _gameArgs,
                   onChanged: (_) => _scheduleSave(),
                   maxLines: 2,
-                  placeholder: 'Additional game arguments',
+                  placeholder: tr('Additional game arguments'),
                 ),
               ),
               _FieldRow(
-                label: 'Notes',
+                label: tr('Notes'),
                 child: TextBox(
                   controller: _notes,
                   maxLines: 3,
@@ -657,7 +663,7 @@ class _InstanceDetailPageState extends State<InstanceDetailPage> {
               ),
               const SizedBox(height: 8),
               Text(
-                'Game directory: ${detail.gameDir}',
+                tr('Game directory: {path}', {'path': detail.gameDir}),
                 style: theme.typography.caption?.copyWith(
                   color: theme.resources.textFillColorTertiary,
                 ),
@@ -675,37 +681,39 @@ class _InstanceDetailPageState extends State<InstanceDetailPage> {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         _SectionToolbar(
-          title: '${mods.length} mods',
+          title: tr('{count} mods', {'count': mods.length}),
           actions: [
             Button(
               onPressed: _busy('importMods') ? null : _importMods,
               child: _busy('importMods')
-                  ? const Row(
+                  ? Row(
                       mainAxisSize: MainAxisSize.min,
                       children: [
-                        SizedBox(
+                        const SizedBox(
                           width: 12,
                           height: 12,
                           child: ProgressRing(strokeWidth: 2),
                         ),
-                        SizedBox(width: 6),
-                        Text('Importing…'),
+                        const SizedBox(width: 6),
+                        Text(tr('Importing…')),
                       ],
                     )
-                  : const Text('Import mods'),
+                  : Text(tr('Import mods')),
             ),
             Button(
               onPressed: _busy('updates') ? null : _checkUpdates,
-              child: Text(_busy('updates') ? 'Checking…' : 'Check updates'),
+              child: Text(
+                _busy('updates') ? tr('Checking…') : tr('Check updates'),
+              ),
             ),
           ],
         ),
         Expanded(
           child: mods.isEmpty
-              ? const EmptyState(
+              ? EmptyState(
                   icon: Symbols.extension_off,
-                  title: 'No mods installed',
-                  message: 'Import .jar files or install from Downloads.',
+                  title: tr('No mods installed'),
+                  message: tr('Import .jar files or install from Downloads.'),
                 )
               : ListView.separated(
                   padding: const EdgeInsets.fromLTRB(16, 0, 16, 20),
@@ -718,7 +726,7 @@ class _InstanceDetailPageState extends State<InstanceDetailPage> {
                       imagePath: mod.iconPath,
                       title: mod.name,
                       subtitle:
-                          '${mod.version.isEmpty ? 'Unknown version' : mod.version} · ${formatBytes(mod.size)}',
+                          '${mod.version.isEmpty ? tr('Unknown version') : mod.version} · ${formatBytes(mod.size)}',
                       trailing: [
                         ToggleSwitch(
                           checked: mod.enabled,
@@ -751,8 +759,8 @@ class _InstanceDetailPageState extends State<InstanceDetailPage> {
   }
 
   Future<void> _importMods() async {
-    const group = XTypeGroup(label: 'Mod', extensions: ['jar']);
-    final selections = await openFiles(acceptedTypeGroups: const [group]);
+    final group = XTypeGroup(label: tr('Mod'), extensions: const ['jar']);
+    final selections = await openFiles(acceptedTypeGroups: [group]);
     if (selections.isEmpty) return;
     await _runBusy('importMods', () async {
       final result = await widget.controller.importMods(
@@ -760,7 +768,7 @@ class _InstanceDetailPageState extends State<InstanceDetailPage> {
         selections.map((file) => file.path).toList(),
       );
       if (!mounted) return;
-      showToast(context, 'Imported ${result.count} mods');
+      showToast(context, tr('Imported {count} mods', {'count': result.count}));
       await _load(files: true);
       if (!mounted || result.fileNames.isEmpty) return;
       List<DependencyGroupVm> groups = const [];
@@ -773,7 +781,7 @@ class _InstanceDetailPageState extends State<InstanceDetailPage> {
         if (mounted) {
           showToast(
             context,
-            'Could not check prerequisites: $exception',
+            tr('Could not check prerequisites: {error}', {'error': exception}),
             error: true,
           );
         }
@@ -785,12 +793,13 @@ class _InstanceDetailPageState extends State<InstanceDetailPage> {
           context,
           controller: widget.controller,
           instanceId: widget.instanceId,
-          title: 'Imported mods need prerequisites',
+          title: tr('Imported mods need prerequisites'),
           groups: groups,
-          message:
-              'These prerequisites are required by the mods you just '
-              'imported. Choose a version for each one and install the '
-              'missing ones directly here.',
+          message: tr(
+            'These prerequisites are required by the mods you just '
+            'imported. Choose a version for each one and install the '
+            'missing ones directly here.',
+          ),
         );
         if (mounted) await _load(files: true);
       }
@@ -804,7 +813,7 @@ class _InstanceDetailPageState extends State<InstanceDetailPage> {
       );
       if (!mounted) return;
       if (updates.isEmpty) {
-        showToast(context, 'All mods are up to date');
+        showToast(context, tr('All mods are up to date'));
         return;
       }
       await showDialog<void>(
@@ -831,7 +840,9 @@ class _InstanceDetailPageState extends State<InstanceDetailPage> {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         _SectionToolbar(
-          title: '${packs.length} ${shader ? 'Shaders' : 'Resource Packs'}',
+          title: tr(shader ? '{count} Shaders' : '{count} Resource Packs', {
+            'count': packs.length,
+          }),
           actions: [
             Button(
               onPressed: _busy('importPacks:$kind')
@@ -839,16 +850,16 @@ class _InstanceDetailPageState extends State<InstanceDetailPage> {
                   : () => _importPacks(kind),
               child: Text(
                 _busy('importPacks:$kind')
-                    ? 'Importing…'
+                    ? tr('Importing…')
                     : shader
-                    ? 'Import shaders'
-                    : 'Import resource packs',
+                    ? tr('Import shaders')
+                    : tr('Import resource packs'),
               ),
             ),
             Button(
               onPressed: () =>
                   widget.controller.openInstanceDir(widget.instanceId),
-              child: const Text('Open folder'),
+              child: Text(tr('Open folder')),
             ),
           ],
         ),
@@ -856,8 +867,8 @@ class _InstanceDetailPageState extends State<InstanceDetailPage> {
           child: packs.isEmpty
               ? EmptyState(
                   icon: shader ? Symbols.wb_sunny : Symbols.photo_library,
-                  title: 'No ${shader ? 'Shaders' : 'Resource Packs'}',
-                  message: 'Import zip files to use them.',
+                  title: tr(shader ? 'No Shaders' : 'No Resource Packs'),
+                  message: tr('Import zip files to use them.'),
                 )
               : ListView.separated(
                   padding: const EdgeInsets.fromLTRB(16, 0, 16, 20),
@@ -893,11 +904,11 @@ class _InstanceDetailPageState extends State<InstanceDetailPage> {
   }
 
   Future<void> _importPacks(String kind) async {
-    const group = XTypeGroup(
-      label: 'Content pack',
-      extensions: ['zip', 'jar', 'mcpack'],
+    final group = XTypeGroup(
+      label: tr('Content pack'),
+      extensions: const ['zip', 'jar', 'mcpack'],
     );
-    final selections = await openFiles(acceptedTypeGroups: const [group]);
+    final selections = await openFiles(acceptedTypeGroups: [group]);
     if (selections.isEmpty) return;
     await _runBusy('importPacks:$kind', () async {
       final count = await widget.controller.importPacks(
@@ -906,7 +917,7 @@ class _InstanceDetailPageState extends State<InstanceDetailPage> {
         selections.map((file) => file.path).toList(),
       );
       if (!mounted) return;
-      showToast(context, 'Imported $count files');
+      showToast(context, tr('Imported {count} files', {'count': count}));
       await _load(files: true);
     });
   }
@@ -917,27 +928,27 @@ class _InstanceDetailPageState extends State<InstanceDetailPage> {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         _SectionToolbar(
-          title: '${worlds.length} worlds',
+          title: tr('{count} worlds', {'count': worlds.length}),
           actions: [
             Button(
               onPressed: _busy('importWorlds') ? null : _importWorlds,
               child: Text(
-                _busy('importWorlds') ? 'Importing…' : 'Import world',
+                _busy('importWorlds') ? tr('Importing…') : tr('Import world'),
               ),
             ),
             Button(
               onPressed: () =>
                   widget.controller.openInstanceDir(widget.instanceId),
-              child: const Text('Open saves folder'),
+              child: Text(tr('Open saves folder')),
             ),
           ],
         ),
         Expanded(
           child: worlds.isEmpty
-              ? const EmptyState(
+              ? EmptyState(
                   icon: Symbols.public_off,
-                  title: 'No worlds yet',
-                  message: 'Worlds created in game appear here.',
+                  title: tr('No worlds yet'),
+                  message: tr('Worlds created in game appear here.'),
                 )
               : ListView.separated(
                   padding: const EdgeInsets.fromLTRB(16, 0, 16, 20),
@@ -959,7 +970,10 @@ class _InstanceDetailPageState extends State<InstanceDetailPage> {
                               world.folder,
                             );
                             if (context.mounted) {
-                              showToast(context, 'Backed up to $path');
+                              showToast(
+                                context,
+                                tr('Backed up to {path}', {'path': path}),
+                              );
                             }
                           },
                           icon: const Icon(Symbols.archive, size: 15),
@@ -968,10 +982,11 @@ class _InstanceDetailPageState extends State<InstanceDetailPage> {
                           onPressed: () async {
                             final confirmed = await confirmDialog(
                               context,
-                              title: 'Delete world',
-                              message:
-                                  'World files will be permanently deleted.',
-                              confirmLabel: 'Delete',
+                              title: tr('Delete world'),
+                              message: tr(
+                                'World files will be permanently deleted.',
+                              ),
+                              confirmLabel: tr('Delete'),
                               destructive: true,
                             );
                             if (confirmed) {
@@ -994,8 +1009,11 @@ class _InstanceDetailPageState extends State<InstanceDetailPage> {
   }
 
   Future<void> _importWorlds() async {
-    const group = XTypeGroup(label: 'World archive', extensions: ['zip']);
-    final selections = await openFiles(acceptedTypeGroups: const [group]);
+    final group = XTypeGroup(
+      label: tr('World archive'),
+      extensions: const ['zip'],
+    );
+    final selections = await openFiles(acceptedTypeGroups: [group]);
     if (selections.isEmpty) return;
     await _runBusy('importWorlds', () async {
       final count = await widget.controller.importWorlds(
@@ -1003,7 +1021,7 @@ class _InstanceDetailPageState extends State<InstanceDetailPage> {
         selections.map((file) => file.path).toList(),
       );
       if (!mounted) return;
-      showToast(context, 'Imported $count worlds');
+      showToast(context, tr('Imported {count} worlds', {'count': count}));
       await _load(files: true);
     });
   }
@@ -1014,21 +1032,21 @@ class _InstanceDetailPageState extends State<InstanceDetailPage> {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         _SectionToolbar(
-          title: '${shots.length} screenshots',
+          title: tr('{count} screenshots', {'count': shots.length}),
           actions: [
             Button(
               onPressed: () =>
                   widget.controller.openPath('${detail.gameDir}/screenshots'),
-              child: const Text('Open screenshots folder'),
+              child: Text(tr('Open screenshots folder')),
             ),
           ],
         ),
         Expanded(
           child: shots.isEmpty
-              ? const EmptyState(
+              ? EmptyState(
                   icon: Symbols.photo_camera,
-                  title: 'No screenshots yet',
-                  message: 'Screenshots taken with F2 appear here.',
+                  title: tr('No screenshots yet'),
+                  message: tr('Screenshots taken with F2 appear here.'),
                 )
               : GridView.builder(
                   padding: const EdgeInsets.fromLTRB(16, 0, 16, 20),
@@ -1098,18 +1116,18 @@ class _InstanceDetailPageState extends State<InstanceDetailPage> {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             _SectionToolbar(
-              title: '${lines.length} log lines',
+              title: tr('{count} log lines', {'count': lines.length}),
               actions: [
                 Button(
                   onPressed: () =>
                       widget.controller.loadLogs(widget.instanceId),
-                  child: const Text('Refresh'),
+                  child: Text(tr('Refresh')),
                 ),
                 Button(
                   onPressed: detail.logPath.isEmpty
                       ? null
                       : () => widget.controller.openPath(detail.logPath),
-                  child: const Text('Open file'),
+                  child: Text(tr('Open file')),
                 ),
                 Button(
                   onPressed: _busy('uploadLog')
@@ -1119,10 +1137,15 @@ class _InstanceDetailPageState extends State<InstanceDetailPage> {
                             widget.instanceId,
                           );
                           if (context.mounted) {
-                            showToast(context, 'Log uploaded: $url');
+                            showToast(
+                              context,
+                              tr('Log uploaded: {url}', {'url': url}),
+                            );
                           }
                         }),
-                  child: Text(_busy('uploadLog') ? 'Uploading…' : 'Upload log'),
+                  child: Text(
+                    _busy('uploadLog') ? tr('Uploading…') : tr('Upload log'),
+                  ),
                 ),
                 IconButton(
                   onPressed: () =>
@@ -1140,10 +1163,10 @@ class _InstanceDetailPageState extends State<InstanceDetailPage> {
                   borderRadius: BorderRadius.circular(4),
                 ),
                 child: lines.isEmpty
-                    ? const Center(
+                    ? Center(
                         child: Text(
-                          'No logs',
-                          style: TextStyle(color: Color(0xFFAAAAAA)),
+                          tr('No logs'),
+                          style: const TextStyle(color: Color(0xFFAAAAAA)),
                         ),
                       )
                     : ListView.builder(
@@ -1413,7 +1436,7 @@ class _ServerPingPanelState extends State<_ServerPingPanel> {
   Future<void> _ping() async {
     final raw = _host.text.trim();
     if (raw.isEmpty) {
-      setState(() => _error = 'Enter a server address');
+      setState(() => _error = tr('Enter a server address'));
       return;
     }
     final parts = raw.split(':');
@@ -1446,7 +1469,7 @@ class _ServerPingPanelState extends State<_ServerPingPanel> {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Text(
-                'Server status',
+                tr('Server status'),
                 style: theme.typography.bodyStrong?.copyWith(
                   fontWeight: FontWeight.w600,
                 ),
@@ -1473,7 +1496,7 @@ class _ServerPingPanelState extends State<_ServerPingPanel> {
                               height: 12,
                               child: ProgressRing(strokeWidth: 2),
                             )
-                          : const Text('Test connection'),
+                          : Text(tr('Test connection')),
                     ),
                   ),
                 ],
@@ -1492,14 +1515,17 @@ class _ServerPingPanelState extends State<_ServerPingPanel> {
                       Row(
                         children: [
                           _Tag(
-                            _status!.online ? 'Online' : 'Offline',
+                            _status!.online ? tr('Online') : tr('Offline'),
                             color: _status!.online
                                 ? Colors.green.normal
                                 : Colors.red.normal,
                           ),
                           const SizedBox(width: 8),
                           _Tag(
-                            '${_status!.players}/${_status!.maxPlayers} players',
+                            tr('{players}/{maxPlayers} players', {
+                              'players': _status!.players,
+                              'maxPlayers': _status!.maxPlayers,
+                            }),
                           ),
                           const SizedBox(width: 8),
                           if (_status!.version.isNotEmpty)
@@ -1589,7 +1615,7 @@ class _UpdatesDialogState extends State<_UpdatesDialog> {
       if (mounted) {
         showToast(
           context,
-          'Could not check prerequisites: $exception',
+          tr('Could not check prerequisites: {error}', {'error': exception}),
           error: true,
         );
         await _applyNow(update);
@@ -1637,7 +1663,9 @@ class _UpdatesDialogState extends State<_UpdatesDialog> {
     return ContentDialog(
       constraints: dialogConstraints(context, maxWidth: 700, maxHeight: 620),
       title: Text(
-        stepTwo ? 'Prerequisites' : '${_updates.length} mods can be updated',
+        stepTwo
+            ? tr('Prerequisites')
+            : tr('{count} mods can be updated', {'count': _updates.length}),
       ),
       content: SizedBox(
         width: double.infinity,
@@ -1651,7 +1679,7 @@ class _UpdatesDialogState extends State<_UpdatesDialog> {
           : [
               Button(
                 onPressed: () => Navigator.pop(context),
-                child: const Text('Close'),
+                child: Text(tr('Close')),
               ),
             ],
     );
@@ -1659,7 +1687,7 @@ class _UpdatesDialogState extends State<_UpdatesDialog> {
 
   Widget _buildUpdates(BuildContext context) {
     if (_updates.isEmpty) {
-      return const Center(child: Text('All mods are up to date'));
+      return Center(child: Text(tr('All mods are up to date')));
     }
     return ListView.separated(
       itemCount: _updates.length,
@@ -1677,7 +1705,10 @@ class _UpdatesDialogState extends State<_UpdatesDialog> {
                   children: [
                     Text(update.name),
                     Text(
-                      '${update.currentVersion} → ${update.latestVersion}',
+                      tr('{current} → {latest}', {
+                        'current': update.currentVersion,
+                        'latest': update.latestVersion,
+                      }),
                       style: FluentTheme.of(context).typography.caption
                           ?.copyWith(
                             color: FluentTheme.of(context)
@@ -1687,7 +1718,12 @@ class _UpdatesDialogState extends State<_UpdatesDialog> {
                     ),
                     if (update.requiredDependencyCount > 0)
                       Text(
-                        '${update.requiredDependencyCount} prerequisite${update.requiredDependencyCount == 1 ? '' : 's'}',
+                        tr(
+                          update.requiredDependencyCount == 1
+                              ? '{count} prerequisite'
+                              : '{count} prerequisites',
+                          {'count': update.requiredDependencyCount},
+                        ),
                         style: FluentTheme.of(context).typography.caption
                             ?.copyWith(
                               color: Colors.orange.normal,
@@ -1708,7 +1744,7 @@ class _UpdatesDialogState extends State<_UpdatesDialog> {
                           height: 12,
                           child: ProgressRing(strokeWidth: 2),
                         )
-                      : const Text('Update'),
+                      : Text(tr('Update')),
                 ),
               ),
             ],
@@ -1724,15 +1760,20 @@ class _UpdatesDialogState extends State<_UpdatesDialog> {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Text(
-          'Step 2 of 2 · Prerequisites for ${_pendingUpdate?.name ?? ''} ${_pendingUpdate?.latestVersion ?? ''}',
+          tr('Step 2 of 2 · Prerequisites for {name} {version}', {
+            'name': _pendingUpdate?.name ?? '',
+            'version': _pendingUpdate?.latestVersion ?? '',
+          }),
           style: theme.typography.caption?.copyWith(
             color: theme.resources.textFillColorSecondary,
           ),
         ),
         const SizedBox(height: 6),
         Text(
-          'This update adds or changes prerequisites. Choose a version for '
-          'each one and install the missing ones below.',
+          tr(
+            'This update adds or changes prerequisites. Choose a version for '
+            'each one and install the missing ones below.',
+          ),
           style: theme.typography.caption?.copyWith(
             color: theme.resources.textFillColorTertiary,
             height: 1.4,
@@ -1771,14 +1812,8 @@ class _UpdatesDialogState extends State<_UpdatesDialog> {
         _prereqInstalling ||
         (update != null && _applying.contains(update.fileName));
     return [
-      Button(
-        onPressed: () => Navigator.pop(context),
-        child: const Text('Close'),
-      ),
-      Button(
-        onPressed: busy ? null : _backToUpdates,
-        child: const Text('Back'),
-      ),
+      Button(onPressed: () => Navigator.pop(context), child: Text(tr('Close'))),
+      Button(onPressed: busy ? null : _backToUpdates, child: Text(tr('Back'))),
       FilledButton(
         onPressed: busy || update == null ? null : () => _applyNow(update),
         child: update != null && _applying.contains(update.fileName)
@@ -1787,7 +1822,7 @@ class _UpdatesDialogState extends State<_UpdatesDialog> {
                 height: 12,
                 child: ProgressRing(strokeWidth: 2),
               )
-            : Text(_hasMissingPrereqs ? 'Update anyway' : 'Update'),
+            : Text(_hasMissingPrereqs ? tr('Update anyway') : tr('Update')),
       ),
     ];
   }
@@ -1915,7 +1950,7 @@ class _VersionDialogState extends State<_VersionDialog> {
         (_loader.isEmpty || _build.isNotEmpty);
     return ContentDialog(
       constraints: dialogConstraints(context, maxWidth: 520),
-      title: const Text('Change game version'),
+      title: Text(tr('Change game version')),
       content: SizedBox(
         width: double.infinity,
         child: Column(
@@ -1923,7 +1958,7 @@ class _VersionDialogState extends State<_VersionDialog> {
           children: [
             Row(
               children: [
-                const SizedBox(width: 80, child: Text('Game version')),
+                SizedBox(width: 80, child: Text(tr('Game version'))),
                 Expanded(
                   child: ComboBox<String>(
                     value: _version,
@@ -1948,14 +1983,17 @@ class _VersionDialogState extends State<_VersionDialog> {
             const SizedBox(height: 10),
             Row(
               children: [
-                const SizedBox(width: 80, child: Text('Loader')),
+                SizedBox(width: 80, child: Text(tr('Loader'))),
                 Expanded(
                   child: ComboBox<String>(
                     value: _loader,
                     isExpanded: true,
                     items: [
                       for (final loader in _loaders)
-                        ComboBoxItem(value: loader.$1, child: Text(loader.$2)),
+                        ComboBoxItem(
+                          value: loader.$1,
+                          child: Text(tr(loader.$2)),
+                        ),
                     ],
                     onChanged: (value) {
                       setState(() => _loader = value ?? '');
@@ -1969,7 +2007,7 @@ class _VersionDialogState extends State<_VersionDialog> {
               const SizedBox(height: 10),
               Row(
                 children: [
-                  const SizedBox(width: 80, child: Text('Loader version')),
+                  SizedBox(width: 80, child: Text(tr('Loader version'))),
                   Expanded(
                     child: _loadingBuilds
                         ? const SizedBox(height: 28, child: ProgressBar())
@@ -1993,7 +2031,7 @@ class _VersionDialogState extends State<_VersionDialog> {
                 Padding(
                   padding: const EdgeInsets.only(top: 6, left: 80),
                   child: Text(
-                    'No builds found for this loader and game version.',
+                    tr('No builds found for this loader and game version.'),
                     style: FluentTheme.of(context).typography.caption
                         ?.copyWith(color: Colors.red.normal),
                   ),
@@ -2005,7 +2043,7 @@ class _VersionDialogState extends State<_VersionDialog> {
       actions: [
         Button(
           onPressed: () => Navigator.pop(context),
-          child: const Text('Cancel'),
+          child: Text(tr('Cancel')),
         ),
         FilledButton(
           onPressed: ready
@@ -2021,7 +2059,7 @@ class _VersionDialogState extends State<_VersionDialog> {
                 }
               : null,
           child: Text(
-            _loadingBuilds ? 'Loading versions…' : 'Apply and install',
+            _loadingBuilds ? tr('Loading versions…') : tr('Apply and install'),
           ),
         ),
       ],

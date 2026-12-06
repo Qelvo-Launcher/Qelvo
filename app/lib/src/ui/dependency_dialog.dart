@@ -2,6 +2,7 @@ import 'package:fluent_ui/fluent_ui.dart';
 import 'package:material_symbols_icons/symbols.dart';
 
 import '../controller.dart';
+import '../l10n.dart';
 import '../model.dart';
 import 'widgets.dart';
 
@@ -107,7 +108,8 @@ class _DependencyEditorState extends State<DependencyEditor> {
       } else {
         showToast(
           context,
-          task?.error ?? 'Could not install ${entry.selected.name}',
+          task?.error ??
+              tr('Could not install {name}', {'name': entry.selected.name}),
           error: true,
         );
       }
@@ -185,7 +187,7 @@ class _DependencyEditorState extends State<DependencyEditor> {
       setState(() => _showAllVersions = false);
       showToast(
         context,
-        'Could not load all versions: $exception',
+        tr('Could not load all versions: {error}', {'error': exception}),
         error: true,
       );
     } finally {
@@ -237,7 +239,7 @@ class _DependencyEditorState extends State<DependencyEditor> {
   @override
   Widget build(BuildContext context) {
     if (_entries.isEmpty) {
-      return const Center(child: Text('No prerequisites'));
+      return Center(child: Text(tr('No prerequisites')));
     }
     final theme = FluentTheme.of(context);
     final hasUnresolved = _entries.any((entry) => !entry.selected.installable);
@@ -249,7 +251,7 @@ class _DependencyEditorState extends State<DependencyEditor> {
             ToggleSwitch(
               checked: _showAllVersions,
               onChanged: _loadingAllVersions ? null : _setShowAllVersions,
-              content: const Text('Show all versions'),
+              content: Text(tr('Show all versions')),
             ),
             if (_loadingAllVersions) ...[
               const SizedBox(width: 8),
@@ -263,7 +265,7 @@ class _DependencyEditorState extends State<DependencyEditor> {
         ),
         if (_showAllVersions)
           Text(
-            'Includes versions for other game versions and loaders.',
+            tr('Includes versions for other game versions and loaders.'),
             style: theme.typography.caption?.copyWith(
               color: theme.resources.textFillColorTertiary,
             ),
@@ -271,8 +273,10 @@ class _DependencyEditorState extends State<DependencyEditor> {
         const SizedBox(height: 6),
         if (hasUnresolved) ...[
           Text(
-            'Some prerequisites could not be matched to Modrinth or '
-            'CurseForge and must be installed manually.',
+            tr(
+              'Some prerequisites could not be matched to Modrinth or '
+              'CurseForge and must be installed manually.',
+            ),
             style: theme.typography.caption?.copyWith(
               color: Colors.orange.normal,
             ),
@@ -306,12 +310,12 @@ class _DependencyEditorState extends State<DependencyEditor> {
     final markers = <String>[];
     if (entry.requiredVersionId.isNotEmpty &&
         version.versionId == entry.requiredVersionId) {
-      markers.add('recommended');
+      markers.add(tr('recommended'));
     }
     if (version.installed &&
         version.installedVersionId.isNotEmpty &&
         version.versionId == version.installedVersionId) {
-      markers.add('installed');
+      markers.add(tr('installed'));
     }
     return markers.isEmpty ? label : '$label · ${markers.join(', ')}';
   }
@@ -362,8 +366,10 @@ class _DependencyRow extends StatelessWidget {
                 ),
                 Text(
                   entry.requiredVersionNumber.isEmpty
-                      ? 'Choose a compatible version'
-                      : 'Recommended ${entry.requiredVersionNumber}',
+                      ? tr('Choose a compatible version')
+                      : tr('Recommended {version}', {
+                          'version': entry.requiredVersionNumber,
+                        }),
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: theme.typography.caption?.copyWith(
@@ -398,9 +404,9 @@ class _DependencyRow extends StatelessWidget {
                 : Text(
                     selected.installable
                         ? selected.versionNumber.isEmpty
-                              ? 'Version unavailable'
+                              ? tr('Version unavailable')
                               : selected.versionNumber
-                        : 'Not available on Modrinth or CurseForge',
+                        : tr('Not available on Modrinth or CurseForge'),
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: theme.typography.caption?.copyWith(
@@ -421,7 +427,7 @@ class _DependencyRow extends StatelessWidget {
                             height: 12,
                             child: ProgressRing(strokeWidth: 2),
                           )
-                        : const Text('Install'),
+                        : Text(tr('Install')),
                   )
                 : selected.installed
                 ? Icon(
@@ -446,12 +452,15 @@ class _DependencyStatus extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = FluentTheme.of(context);
     final (label, color) = !dependency.installable
-        ? ('Unavailable', theme.resources.textFillColorTertiary)
+        ? (tr('Unavailable'), theme.resources.textFillColorTertiary)
         : dependency.installed && !dependency.versionMatches
-        ? ('Installed ${dependency.installedVersion}', Colors.orange.normal)
+        ? (
+            tr('Installed {version}', {'version': dependency.installedVersion}),
+            Colors.orange.normal,
+          )
         : dependency.installed
-        ? ('Installed', Colors.green.normal)
-        : ('Missing', Colors.red.normal);
+        ? (tr('Installed'), Colors.green.normal)
+        : (tr('Missing'), Colors.red.normal);
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
       decoration: BoxDecoration(
@@ -493,8 +502,10 @@ Future<void> showDependencyDialog(
           children: [
             Text(
               message ??
-                  'These prerequisites are required. Choose a version for '
-                      'each one and install the missing ones directly here.',
+                  tr(
+                    'These prerequisites are required. Choose a version for '
+                    'each one and install the missing ones directly here.',
+                  ),
               style: FluentTheme.of(context).typography.caption?.copyWith(
                 color: FluentTheme.of(context).resources.textFillColorSecondary,
                 height: 1.45,
@@ -514,7 +525,7 @@ Future<void> showDependencyDialog(
       actions: [
         Button(
           onPressed: () => Navigator.pop(context),
-          child: const Text('Close'),
+          child: Text(tr('Close')),
         ),
       ],
     ),

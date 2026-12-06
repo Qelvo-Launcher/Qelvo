@@ -4,6 +4,7 @@ import 'package:fluent_ui/fluent_ui.dart';
 import 'package:material_symbols_icons/symbols.dart';
 
 import '../controller.dart';
+import '../l10n.dart';
 import '../model.dart';
 import '../ui/brand_icons.dart';
 import '../ui/dependency_dialog.dart';
@@ -191,7 +192,7 @@ class _BrowsePageState extends State<BrowsePage> {
                     children: [
                       Icon(tab.$3, size: 14),
                       const SizedBox(width: 6),
-                      Text(tab.$2),
+                      Text(tr(tab.$2)),
                     ],
                   ),
                 ),
@@ -204,8 +205,8 @@ class _BrowsePageState extends State<BrowsePage> {
                 child: TextBox(
                   controller: _search,
                   placeholder: _type == 'game'
-                      ? 'Search Minecraft versions'
-                      : 'Search projects',
+                      ? tr('Search Minecraft versions')
+                      : tr('Search projects'),
                   prefix: const Padding(
                     padding: EdgeInsets.only(left: 8),
                     child: Icon(Symbols.search, size: 15),
@@ -260,12 +261,12 @@ class _BrowsePageState extends State<BrowsePage> {
                   width: 120,
                   child: ComboBox<String?>(
                     value: _gameVersion,
-                    placeholder: const Text('Game version'),
+                    placeholder: Text(tr('Game version')),
                     isExpanded: true,
                     items: [
-                      const ComboBoxItem(
+                      ComboBoxItem(
                         value: null,
-                        child: Text('All versions'),
+                        child: Text(tr('All versions')),
                       ),
                       for (final version in _gameVersions.take(60))
                         ComboBoxItem(
@@ -284,17 +285,23 @@ class _BrowsePageState extends State<BrowsePage> {
                   width: 100,
                   child: ComboBox<String?>(
                     value: _loader,
-                    placeholder: const Text('Loader'),
+                    placeholder: Text(tr('Loader')),
                     isExpanded: true,
-                    items: const [
-                      ComboBoxItem(value: null, child: Text('All')),
-                      ComboBoxItem(value: 'fabric', child: Text('Fabric')),
-                      ComboBoxItem(value: 'quilt', child: Text('Quilt')),
-                      ComboBoxItem(value: 'forge', child: Text('Forge')),
-                      ComboBoxItem(value: 'neoforge', child: Text('NeoForge')),
+                    items: [
+                      ComboBoxItem(value: null, child: Text(tr('All'))),
+                      const ComboBoxItem(
+                        value: 'fabric',
+                        child: Text('Fabric'),
+                      ),
+                      const ComboBoxItem(value: 'quilt', child: Text('Quilt')),
+                      const ComboBoxItem(value: 'forge', child: Text('Forge')),
+                      const ComboBoxItem(
+                        value: 'neoforge',
+                        child: Text('NeoForge'),
+                      ),
                       ComboBoxItem(
                         value: 'legacyfabric',
-                        child: Text('Legacy'),
+                        child: Text(tr('Legacy')),
                       ),
                     ],
                     onChanged: (value) {
@@ -306,7 +313,7 @@ class _BrowsePageState extends State<BrowsePage> {
                 const SizedBox(width: 6),
                 FilledButton(
                   onPressed: () => _searchContent(force: true),
-                  child: const Text('Search'),
+                  child: Text(tr('Search')),
                 ),
               ],
             ],
@@ -331,10 +338,10 @@ class _BrowsePageState extends State<BrowsePage> {
     }
     final versions = _filteredGames;
     if (versions.isEmpty) {
-      return const EmptyState(
+      return EmptyState(
         icon: Symbols.search_off,
-        title: 'No matching versions',
-        message: 'Try a different search term.',
+        title: tr('No matching versions'),
+        message: tr('Try a different search term.'),
       );
     }
     return ListView.separated(
@@ -360,7 +367,7 @@ class _BrowsePageState extends State<BrowsePage> {
               const SizedBox(width: 10),
               FilledButton(
                 onPressed: () => widget.onInstallGame(version.id),
-                child: const Text('Install'),
+                child: Text(tr('Install')),
               ),
             ],
           ),
@@ -376,17 +383,20 @@ class _BrowsePageState extends State<BrowsePage> {
     }
     if (_hits.isEmpty) {
       if (!_searched) {
-        return const EmptyState(
+        return EmptyState(
           icon: Symbols.travel_explore,
-          title: 'Search for content',
-          message: 'Search mods, modpacks, resource packs and shaders on Modrinth or CurseForge.',
+          title: tr('Search for content'),
+          message: tr(
+            'Search mods, modpacks, resource packs and shaders on Modrinth or CurseForge.',
+          ),
         );
       }
-      return const EmptyState(
+      return EmptyState(
         icon: Symbols.search_off,
-        title: 'No results',
-        message:
-            'Try a different query or loosen the version and loader filters.',
+        title: tr('No results'),
+        message: tr(
+          'Try a different query or loosen the version and loader filters.',
+        ),
       );
     }
     return GridView.builder(
@@ -406,7 +416,7 @@ class _BrowsePageState extends State<BrowsePage> {
 
   Future<void> _openProject(BuildContext context, ContentHitVm hit) async {
     if (widget.controller.instances.isEmpty && _type != 'modpack') {
-      showToast(context, 'Create an instance before installing content');
+      showToast(context, tr('Create an instance before installing content'));
       return;
     }
     await showDialog<void>(
@@ -444,10 +454,10 @@ class _VersionBadge extends StatelessWidget {
       ),
       child: Text(
         snapshot
-            ? 'Snapshot'
+            ? tr('Snapshot')
             : old
-            ? 'Old'
-            : 'Release',
+            ? tr('Old')
+            : tr('Release'),
         style: TextStyle(
           fontSize: 11.5,
           fontWeight: FontWeight.w500,
@@ -528,7 +538,9 @@ class _HitCard extends StatelessWidget {
                           ),
                         ),
                         Text(
-                          hit.author.isEmpty ? 'Unknown author' : hit.author,
+                          hit.author.isEmpty
+                              ? tr('Unknown author')
+                              : hit.author,
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: theme.typography.caption?.copyWith(
@@ -689,7 +701,7 @@ class _ProjectDialogState extends State<_ProjectDialog> {
   Future<void> _openPrerequisites(ContentVersionVm version) async {
     final instanceId = _target?.id ?? '';
     if (instanceId.isEmpty) {
-      showToast(context, 'Create an instance first');
+      showToast(context, tr('Create an instance first'));
       return;
     }
     setState(() {
@@ -775,7 +787,7 @@ class _ProjectDialogState extends State<_ProjectDialog> {
           : [
               Button(
                 onPressed: () => Navigator.pop(context),
-                child: const Text('Close'),
+                child: Text(tr('Close')),
               ),
             ],
     );
@@ -797,7 +809,7 @@ class _ProjectDialogState extends State<_ProjectDialog> {
           const SizedBox(height: 10),
           Row(
             children: [
-              const Text('Install to'),
+              Text(tr('Install to')),
               const SizedBox(width: 8),
               SizedBox(
                 width: 320,
@@ -836,7 +848,7 @@ class _ProjectDialogState extends State<_ProjectDialog> {
               : _error != null
               ? Center(child: ErrorBanner(message: _error!))
               : _versions.isEmpty
-              ? const Center(child: Text('No compatible versions'))
+              ? Center(child: Text(tr('No compatible versions')))
               : ListView.separated(
                   itemCount: _versions.length,
                   separatorBuilder: (_, __) => const SizedBox(height: 4),
@@ -881,7 +893,7 @@ class _ProjectDialogState extends State<_ProjectDialog> {
                               version.requiredDependencyCount > 0) ...[
                             const SizedBox(width: 8),
                             Tooltip(
-                              message: 'Review prerequisites',
+                              message: tr('Review prerequisites'),
                               child: HoverButton(
                                 onPressed: () => _showDependencies(version),
                                 builder: (context, states) {
@@ -906,7 +918,15 @@ class _ProjectDialogState extends State<_ProjectDialog> {
                                         ),
                                         const SizedBox(width: 4),
                                         Text(
-                                          '${version.requiredDependencyCount} ${version.requiredDependencyCount == 1 ? 'prereq' : 'prereqs'}',
+                                          tr(
+                                            version.requiredDependencyCount == 1
+                                                ? '{count} prereq'
+                                                : '{count} prereqs',
+                                            {
+                                              'count': version
+                                                  .requiredDependencyCount,
+                                            },
+                                          ),
                                           style: theme.typography.caption
                                               ?.copyWith(
                                                 fontSize: 11,
@@ -934,7 +954,7 @@ class _ProjectDialogState extends State<_ProjectDialog> {
                                       height: 12,
                                       child: ProgressRing(strokeWidth: 2),
                                     )
-                                  : const Text('Install'),
+                                  : Text(tr('Install')),
                             ),
                           ),
                         ],
@@ -952,15 +972,19 @@ class _ProjectDialogState extends State<_ProjectDialog> {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Text(
-          'Step 2 of 2 · Prerequisites for ${_pendingVersion?.name ?? ''}',
+          tr('Step 2 of 2 · Prerequisites for {name}', {
+            'name': _pendingVersion?.name ?? '',
+          }),
           style: theme.typography.caption?.copyWith(
             color: theme.resources.textFillColorSecondary,
           ),
         ),
         const SizedBox(height: 6),
         Text(
-          'Choose a version for each prerequisite. Install the missing ones '
-          'directly below, then install the mod.',
+          tr(
+            'Choose a version for each prerequisite. Install the missing ones '
+            'directly below, then install the mod.',
+          ),
           style: theme.typography.caption?.copyWith(
             color: theme.resources.textFillColorTertiary,
             height: 1.4,
@@ -997,14 +1021,8 @@ class _ProjectDialogState extends State<_ProjectDialog> {
     final busy =
         _loadingDependencies || _prereqInstalling || _installing != null;
     return [
-      Button(
-        onPressed: () => Navigator.pop(context),
-        child: const Text('Close'),
-      ),
-      Button(
-        onPressed: busy ? null : _backToVersions,
-        child: const Text('Back'),
-      ),
+      Button(onPressed: () => Navigator.pop(context), child: Text(tr('Close'))),
+      Button(onPressed: busy ? null : _backToVersions, child: Text(tr('Back'))),
       FilledButton(
         onPressed: busy || version == null ? null : () => _installNow(version),
         child: _installing != null
@@ -1013,7 +1031,7 @@ class _ProjectDialogState extends State<_ProjectDialog> {
                 height: 12,
                 child: ProgressRing(strokeWidth: 2),
               )
-            : Text(_hasMissingPrereqs ? 'Install anyway' : 'Install'),
+            : Text(_hasMissingPrereqs ? tr('Install anyway') : tr('Install')),
       ),
     ];
   }

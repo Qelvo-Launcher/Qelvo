@@ -115,14 +115,16 @@ class _QelvoAppState extends State<QelvoApp> {
           'light' => ThemeMode.light,
           _ => ThemeMode.system,
         };
+        final locale = QelvoLocalizations.localeFor(settings.language);
+        QelvoLocalizations.current = QelvoLocalizations(locale);
         return FluentApp(
           title: 'Qelvo',
           debugShowCheckedModeBanner: false,
           theme: _buildTheme(accent, Brightness.light),
           darkTheme: _buildTheme(accent, Brightness.dark),
           themeMode: themeMode,
-          locale: const Locale('en'),
-          supportedLocales: const [Locale('en'), Locale('zh')],
+          locale: locale,
+          supportedLocales: QelvoLocalizations.supportedLocales,
           localizationsDelegates: const [
             ...FluentLocalizations.localizationsDelegates,
             qelvoLocalizationsDelegate,
@@ -171,7 +173,7 @@ class _BootScreen extends StatelessWidget {
               ),
               const SizedBox(height: 12),
               Text(
-                'Initializing…',
+                tr('Initializing…'),
                 style: theme.typography.caption?.copyWith(
                   color: theme.resources.textFillColorSecondary,
                 ),
@@ -188,7 +190,7 @@ class _BootScreen extends StatelessWidget {
                 ),
               ),
               const SizedBox(height: 16),
-              FilledButton(onPressed: onRetry, child: const Text('Retry')),
+              FilledButton(onPressed: onRetry, child: Text(tr('Retry'))),
             ],
           ],
         ),
@@ -310,8 +312,11 @@ class _QelvoShellState extends State<QelvoShell> {
   }
 
   Future<void> _importPack() async {
-    const group = XTypeGroup(label: 'Modpack', extensions: ['mrpack', 'zip']);
-    final file = await openFile(acceptedTypeGroups: const [group]);
+    final group = XTypeGroup(
+      label: tr('Modpack'),
+      extensions: const ['mrpack', 'zip'],
+    );
+    final file = await openFile(acceptedTypeGroups: [group]);
     if (file == null || !mounted) return;
     setState(() => _importingPack = true);
     try {
@@ -322,7 +327,7 @@ class _QelvoShellState extends State<QelvoShell> {
         _importingPack = false;
       });
       _push(_Route(AppPage.manage, instanceId: result.instanceId));
-      showToast(context, 'Importing ${result.name}');
+      showToast(context, tr('Importing {name}', {'name': result.name}));
     } catch (exception) {
       if (mounted) {
         setState(() => _importingPack = false);
@@ -398,7 +403,7 @@ class _QelvoShellState extends State<QelvoShell> {
             .where((item) => item.id == _route.instanceId)
             .firstOrNull;
         if (instance == null) {
-          return const Center(child: Text('Instance not found'));
+          return Center(child: Text(tr('Instance not found')));
         }
         return InstanceDetailPage(
           key: ValueKey(instance.id),
@@ -432,7 +437,10 @@ class _QelvoShellState extends State<QelvoShell> {
               ..removeLast()
               ..add(_Route(AppPage.manage, instanceId: instance.id));
             setState(() {});
-            showToast(context, 'Installing ${instance.name}');
+            showToast(
+              context,
+              tr('Installing {name}', {'name': instance.name}),
+            );
           },
         );
     }
@@ -524,7 +532,7 @@ class _QelvoShellState extends State<QelvoShell> {
                           Positioned(
                             left: 24,
                             bottom: 24,
-                            child: _BusyPill(label: 'Reading modpack…'),
+                            child: _BusyPill(label: tr('Reading modpack…')),
                           ),
                       ],
                     ),
@@ -628,13 +636,13 @@ class _Sidebar extends StatelessWidget {
           ListTile(
             leading: _AccountAvatar(account: account, size: 28),
             title: Text(
-              account?.name ?? 'Add account',
+              account?.name ?? tr('Add account'),
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
               style: const TextStyle(fontSize: 12.5),
             ),
             subtitle: Text(
-              account?.kindLabel ?? 'Offline / Microsoft / External',
+              account?.kindLabel ?? tr('Offline / Microsoft / External'),
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
               style: const TextStyle(fontSize: 10.5),
@@ -831,7 +839,7 @@ class _WindowTitleBar extends StatelessWidget {
               child: Tooltip(
                 message: controller.tasks
                     .where((task) => task.running)
-                    .map((task) => task.title)
+                    .map((task) => trTaskTitle(task.title))
                     .join('\n'),
                 child: Button(
                   onPressed: onTasks,
@@ -849,7 +857,10 @@ class _WindowTitleBar extends StatelessWidget {
                       const SizedBox(width: 6),
                       Text(
                         progress == null
-                            ? '$running task${running == 1 ? '' : 's'}'
+                            ? tr(
+                                running == 1 ? '{count} task' : '{count} tasks',
+                                {'count': running},
+                              )
                             : '$running · ${(progress * 100).round()}%',
                         style: const TextStyle(fontSize: 11),
                       ),
@@ -860,17 +871,17 @@ class _WindowTitleBar extends StatelessWidget {
             ),
           _WindowButton(
             icon: Symbols.remove,
-            tooltip: 'Minimize',
+            tooltip: tr('Minimize'),
             onPressed: onMinimize,
           ),
           _WindowButton(
             icon: maximized ? Symbols.filter_none : Symbols.crop_square,
-            tooltip: maximized ? 'Restore' : 'Maximize',
+            tooltip: tr(maximized ? 'Restore' : 'Maximize'),
             onPressed: onMaximize,
           ),
           _WindowButton(
             icon: Symbols.close,
-            tooltip: 'Close',
+            tooltip: tr('Close'),
             onPressed: onClose,
             destructive: true,
           ),
@@ -999,7 +1010,7 @@ class _HomePage extends StatelessWidget {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Text(
-                'Minecraft: Java Edition',
+                tr('Minecraft: Java Edition'),
                 style: theme.typography.title?.copyWith(
                   color: theme.resources.textFillColorPrimary.withValues(
                     alpha: 0.78,
@@ -1011,8 +1022,8 @@ class _HomePage extends StatelessWidget {
               const SizedBox(height: 2),
               Text(
                 controller.instances.isEmpty
-                    ? 'Install a version to begin'
-                    : 'Ready when you are',
+                    ? tr('Install a version to begin')
+                    : tr('Ready when you are'),
                 style: theme.typography.caption?.copyWith(
                   color: theme.resources.textFillColorSecondary,
                   fontSize: 12,
@@ -1096,14 +1107,16 @@ class _CurrentInstancePanel extends StatelessWidget {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(
-                    'No games yet',
+                    tr('No games yet'),
                     style: theme.typography.title?.copyWith(
                       fontWeight: FontWeight.w600,
                     ),
                   ),
                   const SizedBox(height: 4),
                   Text(
-                    'Install a Minecraft version or import a modpack to start.',
+                    tr(
+                      'Install a Minecraft version or import a modpack to start.',
+                    ),
                     style: theme.typography.caption?.copyWith(
                       color: theme.resources.textFillColorSecondary,
                     ),
@@ -1111,12 +1124,12 @@ class _CurrentInstancePanel extends StatelessWidget {
                   const SizedBox(height: 18),
                   FilledButton(
                     onPressed: onInstall,
-                    child: const Row(
+                    child: Row(
                       mainAxisSize: MainAxisSize.min,
                       children: [
-                        Icon(Symbols.download, size: 16),
-                        SizedBox(width: 8),
-                        Text('Install game'),
+                        const Icon(Symbols.download, size: 16),
+                        const SizedBox(width: 8),
+                        Text(tr('Install game')),
                       ],
                     ),
                   ),
@@ -1150,7 +1163,9 @@ class _CurrentInstancePanel extends StatelessWidget {
                               crossAxisAlignment: WrapCrossAlignment.center,
                               children: [
                                 Text(
-                                  'Minecraft ${item.version}',
+                                  tr('Minecraft {version}', {
+                                    'version': item.version,
+                                  }),
                                   style: theme.typography.caption?.copyWith(
                                     color:
                                         theme.resources.textFillColorSecondary,
@@ -1162,7 +1177,10 @@ class _CurrentInstancePanel extends StatelessWidget {
                                     buildNumber: item.loaderBuild,
                                   ),
                                 if (item.running)
-                                  _Tag('Running', color: Colors.green.normal),
+                                  _Tag(
+                                    tr('Running'),
+                                    color: Colors.green.normal,
+                                  ),
                               ],
                             ),
                           ],
@@ -1183,24 +1201,24 @@ class _CurrentInstancePanel extends StatelessWidget {
                     children: [
                       Button(
                         onPressed: () => onManage(item),
-                        child: const Row(
+                        child: Row(
                           mainAxisSize: MainAxisSize.min,
                           children: [
-                            Icon(Symbols.tune, size: 16),
-                            SizedBox(width: 6),
-                            Text('Instance settings'),
+                            const Icon(Symbols.tune, size: 16),
+                            const SizedBox(width: 6),
+                            Text(tr('Instance settings')),
                           ],
                         ),
                       ),
                       const SizedBox(width: 8),
                       Button(
                         onPressed: () => onOpenFolder(item),
-                        child: const Row(
+                        child: Row(
                           mainAxisSize: MainAxisSize.min,
                           children: [
-                            Icon(Symbols.folder_open, size: 16),
-                            SizedBox(width: 6),
-                            Text('Game directory'),
+                            const Icon(Symbols.folder_open, size: 16),
+                            const SizedBox(width: 6),
+                            Text(tr('Game directory')),
                           ],
                         ),
                       ),
@@ -1246,7 +1264,7 @@ class _InstanceQuickList extends StatelessWidget {
             child: Row(
               children: [
                 Text(
-                  'My versions',
+                  tr('My versions'),
                   style: theme.typography.caption?.copyWith(
                     fontSize: 11.5,
                     fontWeight: FontWeight.w600,
@@ -1265,7 +1283,7 @@ class _InstanceQuickList extends StatelessWidget {
             child: instances.isEmpty
                 ? Center(
                     child: Text(
-                      'No versions',
+                      tr('No versions'),
                       style: theme.typography.caption?.copyWith(
                         color: theme.resources.textFillColorTertiary,
                       ),
@@ -1320,7 +1338,7 @@ class _InstanceQuickList extends StatelessWidget {
           if (instances.isNotEmpty)
             Button(
               onPressed: onOpenAll,
-              child: const Text('Manage all versions'),
+              child: Text(tr('Manage all versions')),
             ),
         ],
       ),

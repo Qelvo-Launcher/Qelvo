@@ -1,5 +1,7 @@
 import 'package:flutter/foundation.dart';
 
+import 'l10n.dart';
+
 @immutable
 class InstanceVm {
   const InstanceVm({
@@ -97,8 +99,8 @@ class AccountVm {
 
   String get kindLabel => switch (kind) {
     'microsoft' => 'Microsoft',
-    'yggdrasil' => 'External login',
-    'offline' => 'Offline',
+    'yggdrasil' => tr('External login'),
+    'offline' => tr('Offline'),
     _ => kind,
   };
 }
@@ -591,13 +593,19 @@ String formatSpeed(double bytesPerSecond) {
 }
 
 String formatRelativeTime(int millis) {
-  if (millis <= 0) return 'Never';
+  if (millis <= 0) return tr('Never');
   final date = DateTime.fromMillisecondsSinceEpoch(millis);
   final diff = DateTime.now().difference(date);
-  if (diff.inMinutes < 1) return 'Just now';
-  if (diff.inHours < 1) return '${diff.inMinutes} min ago';
-  if (diff.inDays < 1) return '${diff.inHours} h ago';
-  if (diff.inDays < 30) return '${diff.inDays} d ago';
+  if (diff.inMinutes < 1) return tr('Just now');
+  if (diff.inHours < 1) {
+    return tr('{count} min ago', {'count': diff.inMinutes});
+  }
+  if (diff.inDays < 1) {
+    return tr('{count} h ago', {'count': diff.inHours});
+  }
+  if (diff.inDays < 30) {
+    return tr('{count} d ago', {'count': diff.inDays});
+  }
   return '${date.year}-${date.month.toString().padLeft(2, '0')}-${date.day.toString().padLeft(2, '0')}';
 }
 

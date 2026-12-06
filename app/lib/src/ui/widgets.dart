@@ -4,6 +4,7 @@ import 'package:fluent_ui/fluent_ui.dart';
 import 'package:material_symbols_icons/symbols.dart';
 
 import '../controller.dart';
+import '../l10n.dart';
 import '../model.dart';
 import 'brand_icons.dart';
 
@@ -150,7 +151,7 @@ class LoaderBadge extends StatelessWidget {
           const SizedBox(width: 4),
           Text(
             buildNumber == null || buildNumber!.isEmpty
-                ? label
+                ? tr(label)
                 : '$label ${buildNumber!}',
             style: TextStyle(
               fontSize: 10.5,
@@ -395,7 +396,7 @@ class InstanceLaunchButton extends StatelessWidget {
           }
           return button(
             onPressed: onLaunch,
-            child: child('Stop game', Symbols.stop_circle),
+            child: child(tr('Stop game'), Symbols.stop_circle),
           );
         }
 
@@ -412,18 +413,18 @@ class InstanceLaunchButton extends StatelessWidget {
           if (onNeedsAccount != null) {
             return button(
               onPressed: onNeedsAccount,
-              child: child('Add account to play', Symbols.person_add),
+              child: child(tr('Add account to play'), Symbols.person_add),
             );
           }
           return Tooltip(
-            message: 'Add a Minecraft account before launching',
-            child: button(child: child('No account', Symbols.person_off)),
+            message: tr('Add a Minecraft account before launching'),
+            child: button(child: child(tr('No account'), Symbols.person_off)),
           );
         }
 
         return button(
           onPressed: onLaunch,
-          child: child('Launch game', Symbols.play_arrow),
+          child: child(tr('Launch game'), Symbols.play_arrow),
         );
       },
     );
@@ -493,7 +494,7 @@ class InstanceOperationBanner extends StatelessWidget {
                   ),
                   if (operation.canCancel)
                     Tooltip(
-                      message: 'Cancel',
+                      message: tr('Cancel'),
                       child: IconButton(
                         onPressed: () =>
                             controller.cancelTask(operation.taskId!),
@@ -503,7 +504,7 @@ class InstanceOperationBanner extends StatelessWidget {
                   if (onOpenTasks != null)
                     Button(
                       onPressed: onOpenTasks,
-                      child: const Text('View tasks'),
+                      child: Text(tr('View tasks')),
                     ),
                 ],
               ),
@@ -514,7 +515,9 @@ class InstanceOperationBanner extends StatelessWidget {
               ),
               const SizedBox(height: 5),
               Text(
-                'You can keep browsing while this runs. Progress stays visible here and in Tasks.',
+                tr(
+                  'You can keep browsing while this runs. Progress stays visible here and in Tasks.',
+                ),
                 style: theme.typography.caption?.copyWith(
                   fontSize: 10.5,
                   color: theme.resources.textFillColorTertiary,
@@ -545,7 +548,7 @@ Future<bool> confirmDialog(
       actions: [
         Button(
           onPressed: () => Navigator.pop(context, false),
-          child: const Text('Cancel'),
+          child: Text(tr('Cancel')),
         ),
         FilledButton(
           onPressed: () => Navigator.pop(context, true),
@@ -554,7 +557,7 @@ Future<bool> confirmDialog(
                   backgroundColor: WidgetStatePropertyAll(Colors.red.normal),
                 )
               : null,
-          child: Text(confirmLabel),
+          child: Text(tr(confirmLabel)),
         ),
       ],
     ),

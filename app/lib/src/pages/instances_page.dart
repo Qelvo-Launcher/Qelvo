@@ -5,6 +5,7 @@ import 'package:fluent_ui/fluent_ui.dart';
 import 'package:material_symbols_icons/symbols.dart';
 
 import '../controller.dart';
+import '../l10n.dart';
 import '../model.dart';
 import '../ui/brand_icons.dart';
 import '../ui/widgets.dart';
@@ -42,14 +43,17 @@ class _InstancesPageState extends State<InstancesPage> {
       case _InstanceAction.export:
         final location = await getSaveLocation(
           suggestedName: '${instance.name}.mrpack',
-          acceptedTypeGroups: const [
-            XTypeGroup(label: 'Modrinth modpack', extensions: ['mrpack']),
+          acceptedTypeGroups: [
+            XTypeGroup(
+              label: tr('Modrinth modpack'),
+              extensions: const ['mrpack'],
+            ),
           ],
         );
         if (location == null) break;
         try {
           await widget.controller.exportModpack(instance.id, location.path);
-          if (mounted) showToast(context, 'Exporting modpack…');
+          if (mounted) showToast(context, tr('Exporting modpack…'));
         } catch (exception) {
           if (mounted) showToast(context, exception.toString(), error: true);
         }
@@ -64,9 +68,11 @@ class _InstancesPageState extends State<InstancesPage> {
         if (!mounted) return;
         final confirmed = await confirmDialog(
           context,
-          title: 'Delete instance',
-          message: "This removes the instance's mods, worlds and configuration. This cannot be undone.",
-          confirmLabel: 'Delete',
+          title: tr('Delete instance'),
+          message: tr(
+            "This removes the instance's mods, worlds and configuration. This cannot be undone.",
+          ),
+          confirmLabel: tr('Delete'),
           destructive: true,
         );
         if (confirmed) await widget.controller.deleteInstance(instance.id);
@@ -87,7 +93,7 @@ class _InstancesPageState extends State<InstancesPage> {
             child: Row(
               children: [
                 Text(
-                  '${instances.length} instances',
+                  tr('{count} instances', {'count': instances.length}),
                   style: FluentTheme.of(context).typography.caption?.copyWith(
                     color: FluentTheme.of(context)
                         .resources
@@ -97,24 +103,24 @@ class _InstancesPageState extends State<InstancesPage> {
                 const Spacer(),
                 Button(
                   onPressed: widget.onImport,
-                  child: const Row(
+                  child: Row(
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      Icon(Symbols.unarchive, size: 15),
-                      SizedBox(width: 6),
-                      Text('Import modpack'),
+                      const Icon(Symbols.unarchive, size: 15),
+                      const SizedBox(width: 6),
+                      Text(tr('Import modpack')),
                     ],
                   ),
                 ),
                 const SizedBox(width: 6),
                 FilledButton(
                   onPressed: widget.onInstall,
-                  child: const Row(
+                  child: Row(
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      Icon(Symbols.add, size: 15),
-                      SizedBox(width: 6),
-                      Text('Install new game'),
+                      const Icon(Symbols.add, size: 15),
+                      const SizedBox(width: 6),
+                      Text(tr('Install new game')),
                     ],
                   ),
                 ),
@@ -125,11 +131,13 @@ class _InstancesPageState extends State<InstancesPage> {
             child: instances.isEmpty
                 ? EmptyState(
                     icon: Symbols.sports_esports,
-                    title: 'No game instances',
-                    message: 'Install a Minecraft version or import an existing modpack.',
+                    title: tr('No game instances'),
+                    message: tr(
+                      'Install a Minecraft version or import an existing modpack.',
+                    ),
                     action: FilledButton(
                       onPressed: widget.onInstall,
-                      child: const Text('Install game'),
+                      child: Text(tr('Install game')),
                     ),
                   )
                 : ListView.separated(
@@ -252,7 +260,7 @@ class _InstanceRowState extends State<_InstanceRow> {
                       ),
                       if (instance.running) ...[
                         const SizedBox(width: 8),
-                        _MiniTag('Running', color: Colors.green.normal),
+                        _MiniTag(tr('Running'), color: Colors.green.normal),
                       ],
                     ],
                   ),
@@ -263,7 +271,9 @@ class _InstanceRowState extends State<_InstanceRow> {
                     crossAxisAlignment: WrapCrossAlignment.center,
                     children: [
                       Text(
-                        'Minecraft ${instance.version}',
+                        tr('Minecraft {version}', {
+                          'version': instance.version,
+                        }),
                         style: theme.typography.caption?.copyWith(
                           color: theme.resources.textFillColorSecondary,
                         ),
@@ -274,7 +284,9 @@ class _InstanceRowState extends State<_InstanceRow> {
                           buildNumber: instance.loaderBuild,
                         ),
                       if (instance.modCount > 0)
-                        _MiniTag('${instance.modCount} Mods'),
+                        _MiniTag(
+                          tr('{count} Mods', {'count': instance.modCount}),
+                        ),
                       if (instance.lastPlayedAt != null)
                         _MiniTag(formatRelativeTime(instance.lastPlayedAt!)),
                     ],
@@ -283,7 +295,7 @@ class _InstanceRowState extends State<_InstanceRow> {
               ),
             ),
             const SizedBox(width: 10),
-            Button(onPressed: widget.onOpen, child: const Text('Settings')),
+            Button(onPressed: widget.onOpen, child: Text(tr('Settings'))),
             const SizedBox(width: 6),
             InstanceLaunchButton(
               controller: widget.controller,
@@ -307,31 +319,31 @@ class _InstanceRowState extends State<_InstanceRow> {
                       color: FluentTheme.of(context).menuColor,
                       items: [
                         MenuFlyoutItem(
-                          text: const Text('Duplicate'),
+                          text: Text(tr('Duplicate')),
                           onPressed: blocked
                               ? null
                               : () => _act(_InstanceAction.duplicate),
                         ),
                         MenuFlyoutItem(
-                          text: const Text('Export modpack'),
+                          text: Text(tr('Export modpack')),
                           onPressed: blocked
                               ? null
                               : () => _act(_InstanceAction.export),
                         ),
                         MenuFlyoutItem(
-                          text: const Text('Verify files'),
+                          text: Text(tr('Verify files')),
                           onPressed: blocked
                               ? null
                               : () => _act(_InstanceAction.repair),
                         ),
                         MenuFlyoutItem(
-                          text: const Text('Open game directory'),
+                          text: Text(tr('Open game directory')),
                           onPressed: () => _act(_InstanceAction.openFolder),
                         ),
                         const MenuFlyoutSeparator(),
                         MenuFlyoutItem(
                           text: Text(
-                            'Delete instance',
+                            tr('Delete instance'),
                             style: TextStyle(color: Colors.red.normal),
                           ),
                           onPressed: blocked
