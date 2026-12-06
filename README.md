@@ -1,4 +1,6 @@
 # Qelvo
+[![FOSSA Status](https://app.fossa.com/api/projects/git%2Bgithub.com%2FQelvo-Launcher%2FQelvo.svg?type=shield)](https://app.fossa.com/projects/git%2Bgithub.com%2FQelvo-Launcher%2FQelvo?ref=badge_shield)
+
 
 Qelvo is a cross-platform Minecraft: Java Edition launcher for **Windows 10+, macOS, and Linux**, built with **Flutter** and a **Rust** core. The interface uses Fluent Design (Windows 11) with a flowing gradient home background, and the launcher engine is powered by [`crust_core`](https://crates.io/crates/crust_core).
 
@@ -88,3 +90,7 @@ Qelvo stores settings, accounts, and instances in the platform configuration dir
 
 Brand marks (Minecraft, Fabric, Quilt, Forge, NeoForge, Modrinth, CurseForge, Microsoft, Java) belong to their respective owners and are used only to identify the corresponding platforms.
 - `flutter_rust_bridge` — Dart ↔ Rust bindings
+
+
+## License
+[![FOSSA Status](https://app.fossa.com/api/projects/git%2Bgithub.com%2FQelvo-Launcher%2FQelvo.svg?type=large)](https://app.fossa.com/projects/git%2Bgithub.com%2FQelvo-Launcher%2FQelvo?ref=badge_large)
