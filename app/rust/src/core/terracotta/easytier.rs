@@ -4,7 +4,7 @@
 //!
 //! EasyTier is an LGPL-3.0 network engine. Qelvo downloads the official
 //! unmodified release at runtime and communicates with it through its CLI, so
-//! the launcher itself stays MIT-licensed.
+//! the launcher itself remains under the MPL-2.0.
 
 use std::collections::HashSet;
 use std::fs;

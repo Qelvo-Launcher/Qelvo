@@ -96,4 +96,4 @@ Brand marks (Minecraft, Fabric, Quilt, Forge, NeoForge, Modrinth, CurseForge, Mi
 
 ## License
 
-Qelvo is released under the MIT License. See `LICENSE` and `THIRD_PARTY_NOTICES.md` for third-party attributions.
+Qelvo is released under the Mozilla Public License 2.0, except for the multiplayer protocol files ported from PCL-CE, which remain Apache-2.0. See `LICENSE` and `THIRD_PARTY_NOTICES.md` for details.
