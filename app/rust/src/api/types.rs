@@ -256,6 +256,42 @@ pub struct ImportedMods {
 }
 
 #[derive(Clone, Debug, Default)]
+pub struct TerracottaConfigInfo {
+    pub binary_path: Option<String>,
+    pub public_nodes: Vec<String>,
+}
+
+#[derive(Clone, Debug, Default)]
+pub struct TerracottaMemberInfo {
+    pub machine_id: String,
+    pub name: String,
+    pub vendor: String,
+    pub kind: String,
+}
+
+#[derive(Clone, Debug, Default)]
+pub struct TerracottaStatus {
+    pub installed: bool,
+    pub running: bool,
+    pub starting: bool,
+    pub busy: bool,
+    pub installing: bool,
+    pub download_progress: Option<f64>,
+    /// idle | waiting | host-scanning | host-starting | host-ok |
+    /// guest-connecting | guest-starting | guest-ok | exception
+    pub state: String,
+    pub version: Option<String>,
+    pub room: Option<String>,
+    pub url: Option<String>,
+    pub difficulty: Option<String>,
+    pub exception_type: Option<u32>,
+    pub members: Vec<TerracottaMemberInfo>,
+    pub binary_path: Option<String>,
+    pub error: Option<String>,
+    pub log_tail: Vec<String>,
+}
+
+#[derive(Clone, Debug, Default)]
 pub struct ContentVersion {
     pub id: String,
     pub project_id: String,

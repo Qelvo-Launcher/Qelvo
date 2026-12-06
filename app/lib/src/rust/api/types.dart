@@ -8,7 +8,7 @@ import '../frb_generated.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
 // These functions are ignored because they are not marked as `pub`: `default_download_mirror`
-// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`
+// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`
 
 class AccountSummary {
   final String id;
@@ -1229,6 +1229,143 @@ class TaskInfo {
           finishedAt == other.finishedAt &&
           speed == other.speed &&
           files == other.files;
+}
+
+class TerracottaConfigInfo {
+  final String? binaryPath;
+  final List<String> publicNodes;
+
+  const TerracottaConfigInfo({this.binaryPath, required this.publicNodes});
+
+  static Future<TerracottaConfigInfo> default_() =>
+      RustLib.instance.api.crateApiTypesTerracottaConfigInfoDefault();
+
+  @override
+  int get hashCode => binaryPath.hashCode ^ publicNodes.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is TerracottaConfigInfo &&
+          runtimeType == other.runtimeType &&
+          binaryPath == other.binaryPath &&
+          publicNodes == other.publicNodes;
+}
+
+class TerracottaMemberInfo {
+  final String machineId;
+  final String name;
+  final String vendor;
+  final String kind;
+
+  const TerracottaMemberInfo({
+    required this.machineId,
+    required this.name,
+    required this.vendor,
+    required this.kind,
+  });
+
+  static Future<TerracottaMemberInfo> default_() =>
+      RustLib.instance.api.crateApiTypesTerracottaMemberInfoDefault();
+
+  @override
+  int get hashCode =>
+      machineId.hashCode ^ name.hashCode ^ vendor.hashCode ^ kind.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is TerracottaMemberInfo &&
+          runtimeType == other.runtimeType &&
+          machineId == other.machineId &&
+          name == other.name &&
+          vendor == other.vendor &&
+          kind == other.kind;
+}
+
+class TerracottaStatus {
+  final bool installed;
+  final bool running;
+  final bool starting;
+  final bool busy;
+  final bool installing;
+  final double? downloadProgress;
+
+  /// idle | waiting | host-scanning | host-starting | host-ok |
+  /// guest-connecting | guest-starting | guest-ok | exception
+  final String state;
+  final String? version;
+  final String? room;
+  final String? url;
+  final String? difficulty;
+  final int? exceptionType;
+  final List<TerracottaMemberInfo> members;
+  final String? binaryPath;
+  final String? error;
+  final List<String> logTail;
+
+  const TerracottaStatus({
+    required this.installed,
+    required this.running,
+    required this.starting,
+    required this.busy,
+    required this.installing,
+    this.downloadProgress,
+    required this.state,
+    this.version,
+    this.room,
+    this.url,
+    this.difficulty,
+    this.exceptionType,
+    required this.members,
+    this.binaryPath,
+    this.error,
+    required this.logTail,
+  });
+
+  static Future<TerracottaStatus> default_() =>
+      RustLib.instance.api.crateApiTypesTerracottaStatusDefault();
+
+  @override
+  int get hashCode =>
+      installed.hashCode ^
+      running.hashCode ^
+      starting.hashCode ^
+      busy.hashCode ^
+      installing.hashCode ^
+      downloadProgress.hashCode ^
+      state.hashCode ^
+      version.hashCode ^
+      room.hashCode ^
+      url.hashCode ^
+      difficulty.hashCode ^
+      exceptionType.hashCode ^
+      members.hashCode ^
+      binaryPath.hashCode ^
+      error.hashCode ^
+      logTail.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is TerracottaStatus &&
+          runtimeType == other.runtimeType &&
+          installed == other.installed &&
+          running == other.running &&
+          starting == other.starting &&
+          busy == other.busy &&
+          installing == other.installing &&
+          downloadProgress == other.downloadProgress &&
+          state == other.state &&
+          version == other.version &&
+          room == other.room &&
+          url == other.url &&
+          difficulty == other.difficulty &&
+          exceptionType == other.exceptionType &&
+          members == other.members &&
+          binaryPath == other.binaryPath &&
+          error == other.error &&
+          logTail == other.logTail;
 }
 
 class UpdateInstanceRequest {

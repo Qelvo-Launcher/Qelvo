@@ -459,6 +459,62 @@ pub fn ping_server(host: String, port: u16) -> Result<ServerStatusInfo, String> 
     content::ping_server(core()?, &host, port).map_err(failure)
 }
 
+pub fn terracotta_config() -> Result<TerracottaConfigInfo, String> {
+    Ok(core()?.terracotta.config_info())
+}
+
+pub fn save_terracotta_config(
+    public_nodes: Vec<String>,
+    binary_path: Option<String>,
+) -> Result<TerracottaConfigInfo, String> {
+    core()?
+        .terracotta
+        .save_config(public_nodes, binary_path)
+        .map_err(failure)
+}
+
+pub fn terracotta_status() -> Result<TerracottaStatus, String> {
+    Ok(core()?.terracotta.snapshot())
+}
+
+pub async fn terracotta_refresh() -> Result<TerracottaStatus, String> {
+    Ok(core()?.terracotta.refresh())
+}
+
+pub async fn terracotta_ensure_ready() -> Result<TerracottaStatus, String> {
+    Ok(core()?.terracotta.ensure_ready())
+}
+
+pub async fn terracotta_start_host(
+    player_name: String,
+    public_nodes: Vec<String>,
+) -> Result<TerracottaStatus, String> {
+    Ok(core()?.terracotta.start_host(player_name, public_nodes))
+}
+
+pub async fn terracotta_join(
+    room: String,
+    player_name: String,
+    public_nodes: Vec<String>,
+) -> Result<TerracottaStatus, String> {
+    Ok(core()?.terracotta.join(room, player_name, public_nodes))
+}
+
+pub async fn terracotta_reset() -> Result<TerracottaStatus, String> {
+    Ok(core()?.terracotta.reset())
+}
+
+pub async fn terracotta_stop() -> Result<TerracottaStatus, String> {
+    Ok(core()?.terracotta.stop())
+}
+
+pub async fn terracotta_install() -> Result<TerracottaStatus, String> {
+    let core = Arc::clone(core()?);
+    tokio::task::spawn_blocking(move || core.terracotta.install())
+        .await
+        .map_err(|error| format!("Terracotta install task failed: {error}"))
+}
+
 pub fn list_tasks() -> Result<Vec<TaskInfo>, String> {
     Ok(core()?.list_tasks())
 }

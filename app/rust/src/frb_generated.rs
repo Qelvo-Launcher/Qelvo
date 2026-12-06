@@ -39,7 +39,7 @@ flutter_rust_bridge::frb_generated_boilerplate!(
     default_rust_auto_opaque = RustAutoOpaqueMoi,
 );
 pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_VERSION: &str = "2.13.0";
-pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_CONTENT_HASH: i32 = -88463815;
+pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_CONTENT_HASH: i32 = 678878144;
 
 // Section: executor
 
@@ -2604,6 +2604,41 @@ fn wire__crate__api__repair_instance_impl(
         },
     )
 }
+fn wire__crate__api__save_terracotta_config_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_normal::<flutter_rust_bridge::for_generated::SseCodec, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "save_terracotta_config",
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_public_nodes = <Vec<String>>::sse_decode(&mut deserializer);
+            let api_binary_path = <Option<String>>::sse_decode(&mut deserializer);
+            deserializer.end();
+            move |context| {
+                transform_result_sse::<_, String>((move || {
+                    let output_ok =
+                        crate::api::save_terracotta_config(api_public_nodes, api_binary_path)?;
+                    std::result::Result::Ok(output_ok)
+                })())
+            }
+        },
+    )
+}
 fn wire__crate__api__types__screenshot_item_default_impl(
     port_: flutter_rust_bridge::for_generated::MessagePort,
     ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
@@ -3016,6 +3051,425 @@ fn wire__crate__api__types__task_info_default_impl(
                     let output_ok = Ok::<_, ()>(crate::api::types::TaskInfo::default())?;
                     std::result::Result::Ok(output_ok)
                 })())
+            }
+        },
+    )
+}
+fn wire__crate__api__terracotta_config_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_normal::<flutter_rust_bridge::for_generated::SseCodec, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "terracotta_config",
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            deserializer.end();
+            move |context| {
+                transform_result_sse::<_, String>((move || {
+                    let output_ok = crate::api::terracotta_config()?;
+                    std::result::Result::Ok(output_ok)
+                })())
+            }
+        },
+    )
+}
+fn wire__crate__api__types__terracotta_config_info_default_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_normal::<flutter_rust_bridge::for_generated::SseCodec, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "terracotta_config_info_default",
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            deserializer.end();
+            move |context| {
+                transform_result_sse::<_, ()>((move || {
+                    let output_ok =
+                        Ok::<_, ()>(crate::api::types::TerracottaConfigInfo::default())?;
+                    std::result::Result::Ok(output_ok)
+                })())
+            }
+        },
+    )
+}
+fn wire__crate__api__terracotta_ensure_ready_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_async::<flutter_rust_bridge::for_generated::SseCodec, _, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "terracotta_ensure_ready",
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            deserializer.end();
+            move |context| async move {
+                transform_result_sse::<_, String>(
+                    (move || async move {
+                        let output_ok = crate::api::terracotta_ensure_ready().await?;
+                        std::result::Result::Ok(output_ok)
+                    })()
+                    .await,
+                )
+            }
+        },
+    )
+}
+fn wire__crate__api__terracotta_install_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_async::<flutter_rust_bridge::for_generated::SseCodec, _, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "terracotta_install",
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            deserializer.end();
+            move |context| async move {
+                transform_result_sse::<_, String>(
+                    (move || async move {
+                        let output_ok = crate::api::terracotta_install().await?;
+                        std::result::Result::Ok(output_ok)
+                    })()
+                    .await,
+                )
+            }
+        },
+    )
+}
+fn wire__crate__api__terracotta_join_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_async::<flutter_rust_bridge::for_generated::SseCodec, _, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "terracotta_join",
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_room = <String>::sse_decode(&mut deserializer);
+            let api_player_name = <String>::sse_decode(&mut deserializer);
+            let api_public_nodes = <Vec<String>>::sse_decode(&mut deserializer);
+            deserializer.end();
+            move |context| async move {
+                transform_result_sse::<_, String>(
+                    (move || async move {
+                        let output_ok = crate::api::terracotta_join(
+                            api_room,
+                            api_player_name,
+                            api_public_nodes,
+                        )
+                        .await?;
+                        std::result::Result::Ok(output_ok)
+                    })()
+                    .await,
+                )
+            }
+        },
+    )
+}
+fn wire__crate__api__types__terracotta_member_info_default_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_normal::<flutter_rust_bridge::for_generated::SseCodec, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "terracotta_member_info_default",
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            deserializer.end();
+            move |context| {
+                transform_result_sse::<_, ()>((move || {
+                    let output_ok =
+                        Ok::<_, ()>(crate::api::types::TerracottaMemberInfo::default())?;
+                    std::result::Result::Ok(output_ok)
+                })())
+            }
+        },
+    )
+}
+fn wire__crate__api__terracotta_refresh_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_async::<flutter_rust_bridge::for_generated::SseCodec, _, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "terracotta_refresh",
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            deserializer.end();
+            move |context| async move {
+                transform_result_sse::<_, String>(
+                    (move || async move {
+                        let output_ok = crate::api::terracotta_refresh().await?;
+                        std::result::Result::Ok(output_ok)
+                    })()
+                    .await,
+                )
+            }
+        },
+    )
+}
+fn wire__crate__api__terracotta_reset_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_async::<flutter_rust_bridge::for_generated::SseCodec, _, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "terracotta_reset",
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            deserializer.end();
+            move |context| async move {
+                transform_result_sse::<_, String>(
+                    (move || async move {
+                        let output_ok = crate::api::terracotta_reset().await?;
+                        std::result::Result::Ok(output_ok)
+                    })()
+                    .await,
+                )
+            }
+        },
+    )
+}
+fn wire__crate__api__terracotta_start_host_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_async::<flutter_rust_bridge::for_generated::SseCodec, _, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "terracotta_start_host",
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_player_name = <String>::sse_decode(&mut deserializer);
+            let api_public_nodes = <Vec<String>>::sse_decode(&mut deserializer);
+            deserializer.end();
+            move |context| async move {
+                transform_result_sse::<_, String>(
+                    (move || async move {
+                        let output_ok =
+                            crate::api::terracotta_start_host(api_player_name, api_public_nodes)
+                                .await?;
+                        std::result::Result::Ok(output_ok)
+                    })()
+                    .await,
+                )
+            }
+        },
+    )
+}
+fn wire__crate__api__terracotta_status_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_normal::<flutter_rust_bridge::for_generated::SseCodec, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "terracotta_status",
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            deserializer.end();
+            move |context| {
+                transform_result_sse::<_, String>((move || {
+                    let output_ok = crate::api::terracotta_status()?;
+                    std::result::Result::Ok(output_ok)
+                })())
+            }
+        },
+    )
+}
+fn wire__crate__api__types__terracotta_status_default_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_normal::<flutter_rust_bridge::for_generated::SseCodec, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "terracotta_status_default",
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            deserializer.end();
+            move |context| {
+                transform_result_sse::<_, ()>((move || {
+                    let output_ok = Ok::<_, ()>(crate::api::types::TerracottaStatus::default())?;
+                    std::result::Result::Ok(output_ok)
+                })())
+            }
+        },
+    )
+}
+fn wire__crate__api__terracotta_stop_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_async::<flutter_rust_bridge::for_generated::SseCodec, _, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "terracotta_stop",
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            deserializer.end();
+            move |context| async move {
+                transform_result_sse::<_, String>(
+                    (move || async move {
+                        let output_ok = crate::api::terracotta_stop().await?;
+                        std::result::Result::Ok(output_ok)
+                    })()
+                    .await,
+                )
             }
         },
     )
@@ -3867,6 +4321,20 @@ impl SseDecode for Vec<crate::api::types::TaskInfo> {
     }
 }
 
+impl SseDecode for Vec<crate::api::types::TerracottaMemberInfo> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut len_ = <i32>::sse_decode(deserializer);
+        let mut ans_ = Vec::with_capacity(len_ as usize);
+        for idx_ in 0..len_ {
+            ans_.push(<crate::api::types::TerracottaMemberInfo>::sse_decode(
+                deserializer,
+            ));
+        }
+        return ans_;
+    }
+}
+
 impl SseDecode for Vec<crate::api::types::VersionInfo> {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
@@ -3978,6 +4446,17 @@ impl SseDecode for Option<bool> {
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
         if (<bool>::sse_decode(deserializer)) {
             return Some(<bool>::sse_decode(deserializer));
+        } else {
+            return None;
+        }
+    }
+}
+
+impl SseDecode for Option<f64> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        if (<bool>::sse_decode(deserializer)) {
+            return Some(<f64>::sse_decode(deserializer));
         } else {
             return None;
         }
@@ -4165,6 +4644,75 @@ impl SseDecode for crate::api::types::TaskInfo {
             finished_at: var_finishedAt,
             speed: var_speed,
             files: var_files,
+        };
+    }
+}
+
+impl SseDecode for crate::api::types::TerracottaConfigInfo {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut var_binaryPath = <Option<String>>::sse_decode(deserializer);
+        let mut var_publicNodes = <Vec<String>>::sse_decode(deserializer);
+        return crate::api::types::TerracottaConfigInfo {
+            binary_path: var_binaryPath,
+            public_nodes: var_publicNodes,
+        };
+    }
+}
+
+impl SseDecode for crate::api::types::TerracottaMemberInfo {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut var_machineId = <String>::sse_decode(deserializer);
+        let mut var_name = <String>::sse_decode(deserializer);
+        let mut var_vendor = <String>::sse_decode(deserializer);
+        let mut var_kind = <String>::sse_decode(deserializer);
+        return crate::api::types::TerracottaMemberInfo {
+            machine_id: var_machineId,
+            name: var_name,
+            vendor: var_vendor,
+            kind: var_kind,
+        };
+    }
+}
+
+impl SseDecode for crate::api::types::TerracottaStatus {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut var_installed = <bool>::sse_decode(deserializer);
+        let mut var_running = <bool>::sse_decode(deserializer);
+        let mut var_starting = <bool>::sse_decode(deserializer);
+        let mut var_busy = <bool>::sse_decode(deserializer);
+        let mut var_installing = <bool>::sse_decode(deserializer);
+        let mut var_downloadProgress = <Option<f64>>::sse_decode(deserializer);
+        let mut var_state = <String>::sse_decode(deserializer);
+        let mut var_version = <Option<String>>::sse_decode(deserializer);
+        let mut var_room = <Option<String>>::sse_decode(deserializer);
+        let mut var_url = <Option<String>>::sse_decode(deserializer);
+        let mut var_difficulty = <Option<String>>::sse_decode(deserializer);
+        let mut var_exceptionType = <Option<u32>>::sse_decode(deserializer);
+        let mut var_members =
+            <Vec<crate::api::types::TerracottaMemberInfo>>::sse_decode(deserializer);
+        let mut var_binaryPath = <Option<String>>::sse_decode(deserializer);
+        let mut var_error = <Option<String>>::sse_decode(deserializer);
+        let mut var_logTail = <Vec<String>>::sse_decode(deserializer);
+        return crate::api::types::TerracottaStatus {
+            installed: var_installed,
+            running: var_running,
+            starting: var_starting,
+            busy: var_busy,
+            installing: var_installing,
+            download_progress: var_downloadProgress,
+            state: var_state,
+            version: var_version,
+            room: var_room,
+            url: var_url,
+            difficulty: var_difficulty,
+            exception_type: var_exceptionType,
+            members: var_members,
+            binary_path: var_binaryPath,
+            error: var_error,
+            log_tail: var_logTail,
         };
     }
 }
@@ -4418,38 +4966,68 @@ fn pde_ffi_dispatcher_primary_impl(
         74 => wire__crate__api__refresh_account_impl(port, ptr, rust_vec_len, data_len),
         75 => wire__crate__api__remove_account_impl(port, ptr, rust_vec_len, data_len),
         76 => wire__crate__api__repair_instance_impl(port, ptr, rust_vec_len, data_len),
-        77 => {
+        77 => wire__crate__api__save_terracotta_config_impl(port, ptr, rust_vec_len, data_len),
+        78 => {
             wire__crate__api__types__screenshot_item_default_impl(port, ptr, rust_vec_len, data_len)
         }
-        78 => wire__crate__api__search_curseforge_impl(port, ptr, rust_vec_len, data_len),
-        79 => wire__crate__api__search_modrinth_impl(port, ptr, rust_vec_len, data_len),
-        80 => wire__crate__api__types__server_status_info_default_impl(
+        79 => wire__crate__api__search_curseforge_impl(port, ptr, rust_vec_len, data_len),
+        80 => wire__crate__api__search_modrinth_impl(port, ptr, rust_vec_len, data_len),
+        81 => wire__crate__api__types__server_status_info_default_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        81 => wire__crate__api__set_active_account_impl(port, ptr, rust_vec_len, data_len),
-        82 => wire__crate__api__set_instance_icon_impl(port, ptr, rust_vec_len, data_len),
-        83 => wire__crate__api__set_mod_enabled_impl(port, ptr, rust_vec_len, data_len),
-        84 => wire__crate__api__types__settings_default_impl(port, ptr, rust_vec_len, data_len),
-        85 => wire__crate__api__start_microsoft_login_impl(port, ptr, rust_vec_len, data_len),
-        86 => wire__crate__api__stop_instance_impl(port, ptr, rust_vec_len, data_len),
-        87 => {
+        82 => wire__crate__api__set_active_account_impl(port, ptr, rust_vec_len, data_len),
+        83 => wire__crate__api__set_instance_icon_impl(port, ptr, rust_vec_len, data_len),
+        84 => wire__crate__api__set_mod_enabled_impl(port, ptr, rust_vec_len, data_len),
+        85 => wire__crate__api__types__settings_default_impl(port, ptr, rust_vec_len, data_len),
+        86 => wire__crate__api__start_microsoft_login_impl(port, ptr, rust_vec_len, data_len),
+        87 => wire__crate__api__stop_instance_impl(port, ptr, rust_vec_len, data_len),
+        88 => {
             wire__crate__api__types__task_file_info_default_impl(port, ptr, rust_vec_len, data_len)
         }
-        88 => wire__crate__api__types__task_info_default_impl(port, ptr, rust_vec_len, data_len),
-        89 => wire__crate__api__update_instance_impl(port, ptr, rust_vec_len, data_len),
-        90 => wire__crate__api__types__update_instance_request_default_impl(
+        89 => wire__crate__api__types__task_info_default_impl(port, ptr, rust_vec_len, data_len),
+        90 => wire__crate__api__terracotta_config_impl(port, ptr, rust_vec_len, data_len),
+        91 => wire__crate__api__types__terracotta_config_info_default_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        91 => wire__crate__api__update_settings_impl(port, ptr, rust_vec_len, data_len),
-        92 => wire__crate__api__upload_log_impl(port, ptr, rust_vec_len, data_len),
-        93 => wire__crate__api__types__version_info_default_impl(port, ptr, rust_vec_len, data_len),
-        94 => wire__crate__api__types__world_item_default_impl(port, ptr, rust_vec_len, data_len),
+        92 => wire__crate__api__terracotta_ensure_ready_impl(port, ptr, rust_vec_len, data_len),
+        93 => wire__crate__api__terracotta_install_impl(port, ptr, rust_vec_len, data_len),
+        94 => wire__crate__api__terracotta_join_impl(port, ptr, rust_vec_len, data_len),
+        95 => wire__crate__api__types__terracotta_member_info_default_impl(
+            port,
+            ptr,
+            rust_vec_len,
+            data_len,
+        ),
+        96 => wire__crate__api__terracotta_refresh_impl(port, ptr, rust_vec_len, data_len),
+        97 => wire__crate__api__terracotta_reset_impl(port, ptr, rust_vec_len, data_len),
+        98 => wire__crate__api__terracotta_start_host_impl(port, ptr, rust_vec_len, data_len),
+        99 => wire__crate__api__terracotta_status_impl(port, ptr, rust_vec_len, data_len),
+        100 => wire__crate__api__types__terracotta_status_default_impl(
+            port,
+            ptr,
+            rust_vec_len,
+            data_len,
+        ),
+        101 => wire__crate__api__terracotta_stop_impl(port, ptr, rust_vec_len, data_len),
+        102 => wire__crate__api__update_instance_impl(port, ptr, rust_vec_len, data_len),
+        103 => wire__crate__api__types__update_instance_request_default_impl(
+            port,
+            ptr,
+            rust_vec_len,
+            data_len,
+        ),
+        104 => wire__crate__api__update_settings_impl(port, ptr, rust_vec_len, data_len),
+        105 => wire__crate__api__upload_log_impl(port, ptr, rust_vec_len, data_len),
+        106 => {
+            wire__crate__api__types__version_info_default_impl(port, ptr, rust_vec_len, data_len)
+        }
+        107 => wire__crate__api__types__world_item_default_impl(port, ptr, rust_vec_len, data_len),
         _ => unreachable!(),
     }
 }
@@ -5111,6 +5689,85 @@ impl flutter_rust_bridge::IntoIntoDart<crate::api::types::TaskInfo>
     }
 }
 // Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for crate::api::types::TerracottaConfigInfo {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        [
+            self.binary_path.into_into_dart().into_dart(),
+            self.public_nodes.into_into_dart().into_dart(),
+        ]
+        .into_dart()
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
+    for crate::api::types::TerracottaConfigInfo
+{
+}
+impl flutter_rust_bridge::IntoIntoDart<crate::api::types::TerracottaConfigInfo>
+    for crate::api::types::TerracottaConfigInfo
+{
+    fn into_into_dart(self) -> crate::api::types::TerracottaConfigInfo {
+        self
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for crate::api::types::TerracottaMemberInfo {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        [
+            self.machine_id.into_into_dart().into_dart(),
+            self.name.into_into_dart().into_dart(),
+            self.vendor.into_into_dart().into_dart(),
+            self.kind.into_into_dart().into_dart(),
+        ]
+        .into_dart()
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
+    for crate::api::types::TerracottaMemberInfo
+{
+}
+impl flutter_rust_bridge::IntoIntoDart<crate::api::types::TerracottaMemberInfo>
+    for crate::api::types::TerracottaMemberInfo
+{
+    fn into_into_dart(self) -> crate::api::types::TerracottaMemberInfo {
+        self
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for crate::api::types::TerracottaStatus {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        [
+            self.installed.into_into_dart().into_dart(),
+            self.running.into_into_dart().into_dart(),
+            self.starting.into_into_dart().into_dart(),
+            self.busy.into_into_dart().into_dart(),
+            self.installing.into_into_dart().into_dart(),
+            self.download_progress.into_into_dart().into_dart(),
+            self.state.into_into_dart().into_dart(),
+            self.version.into_into_dart().into_dart(),
+            self.room.into_into_dart().into_dart(),
+            self.url.into_into_dart().into_dart(),
+            self.difficulty.into_into_dart().into_dart(),
+            self.exception_type.into_into_dart().into_dart(),
+            self.members.into_into_dart().into_dart(),
+            self.binary_path.into_into_dart().into_dart(),
+            self.error.into_into_dart().into_dart(),
+            self.log_tail.into_into_dart().into_dart(),
+        ]
+        .into_dart()
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
+    for crate::api::types::TerracottaStatus
+{
+}
+impl flutter_rust_bridge::IntoIntoDart<crate::api::types::TerracottaStatus>
+    for crate::api::types::TerracottaStatus
+{
+    fn into_into_dart(self) -> crate::api::types::TerracottaStatus {
+        self
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
 impl flutter_rust_bridge::IntoDart for crate::api::types::UpdateInstanceRequest {
     fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
         [
@@ -5630,6 +6287,16 @@ impl SseEncode for Vec<crate::api::types::TaskInfo> {
     }
 }
 
+impl SseEncode for Vec<crate::api::types::TerracottaMemberInfo> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <i32>::sse_encode(self.len() as _, serializer);
+        for item in self {
+            <crate::api::types::TerracottaMemberInfo>::sse_encode(item, serializer);
+        }
+    }
+}
+
 impl SseEncode for Vec<crate::api::types::VersionInfo> {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
@@ -5707,6 +6374,16 @@ impl SseEncode for Option<bool> {
         <bool>::sse_encode(self.is_some(), serializer);
         if let Some(value) = self {
             <bool>::sse_encode(value, serializer);
+        }
+    }
+}
+
+impl SseEncode for Option<f64> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <bool>::sse_encode(self.is_some(), serializer);
+        if let Some(value) = self {
+            <f64>::sse_encode(value, serializer);
         }
     }
 }
@@ -5826,6 +6503,46 @@ impl SseEncode for crate::api::types::TaskInfo {
         <Option<i64>>::sse_encode(self.finished_at, serializer);
         <f64>::sse_encode(self.speed, serializer);
         <Vec<crate::api::types::TaskFileInfo>>::sse_encode(self.files, serializer);
+    }
+}
+
+impl SseEncode for crate::api::types::TerracottaConfigInfo {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <Option<String>>::sse_encode(self.binary_path, serializer);
+        <Vec<String>>::sse_encode(self.public_nodes, serializer);
+    }
+}
+
+impl SseEncode for crate::api::types::TerracottaMemberInfo {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <String>::sse_encode(self.machine_id, serializer);
+        <String>::sse_encode(self.name, serializer);
+        <String>::sse_encode(self.vendor, serializer);
+        <String>::sse_encode(self.kind, serializer);
+    }
+}
+
+impl SseEncode for crate::api::types::TerracottaStatus {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <bool>::sse_encode(self.installed, serializer);
+        <bool>::sse_encode(self.running, serializer);
+        <bool>::sse_encode(self.starting, serializer);
+        <bool>::sse_encode(self.busy, serializer);
+        <bool>::sse_encode(self.installing, serializer);
+        <Option<f64>>::sse_encode(self.download_progress, serializer);
+        <String>::sse_encode(self.state, serializer);
+        <Option<String>>::sse_encode(self.version, serializer);
+        <Option<String>>::sse_encode(self.room, serializer);
+        <Option<String>>::sse_encode(self.url, serializer);
+        <Option<String>>::sse_encode(self.difficulty, serializer);
+        <Option<u32>>::sse_encode(self.exception_type, serializer);
+        <Vec<crate::api::types::TerracottaMemberInfo>>::sse_encode(self.members, serializer);
+        <Option<String>>::sse_encode(self.binary_path, serializer);
+        <Option<String>>::sse_encode(self.error, serializer);
+        <Vec<String>>::sse_encode(self.log_tail, serializer);
     }
 }
 

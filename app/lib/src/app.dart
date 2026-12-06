@@ -15,6 +15,7 @@ import 'pages/browse_page.dart';
 import 'pages/create_instance_page.dart';
 import 'pages/instance_detail_page.dart';
 import 'pages/instances_page.dart';
+import 'pages/multiplayer_page.dart';
 import 'pages/settings_page.dart';
 import 'pages/tasks_page.dart';
 import 'ui/brand_icons.dart';
@@ -204,6 +205,7 @@ enum AppPage {
   instances,
   manage,
   download,
+  multiplayer,
   settings,
   accounts,
   tasks,
@@ -258,6 +260,9 @@ class _QelvoShellState extends State<QelvoShell> {
           break;
         case 'download':
           _stack.add(const _Route(AppPage.download));
+          break;
+        case 'multiplayer':
+          _stack.add(const _Route(AppPage.multiplayer));
           break;
         case 'settings':
           _stack.add(const _Route(AppPage.settings));
@@ -349,7 +354,7 @@ class _QelvoShellState extends State<QelvoShell> {
     }
   }
 
-  Future<void> _launch(InstanceVm instance) async {
+  Future<void> _launch(InstanceVm instance, {bool keepWindow = false}) async {
     final live =
         widget.controller.instances
             .where((item) => item.id == instance.id)
@@ -358,7 +363,7 @@ class _QelvoShellState extends State<QelvoShell> {
     if (live.running) {
       await widget.controller.stop(live.id);
     } else {
-      await widget.controller.launch(live.id);
+      await widget.controller.launch(live.id, keepWindow: keepWindow);
     }
   }
 
@@ -373,6 +378,7 @@ class _QelvoShellState extends State<QelvoShell> {
       AppPage.instances => l.versions,
       AppPage.manage => l.instanceSettings,
       AppPage.download => l.downloads,
+      AppPage.multiplayer => l.multiplayer,
       AppPage.settings => l.settings,
       AppPage.accounts => l.accounts,
       AppPage.tasks => l.tasks,
@@ -430,6 +436,11 @@ class _QelvoShellState extends State<QelvoShell> {
           controller: controller,
           onInstallGame: (version) =>
               _push(_Route(AppPage.install, installVersion: version)),
+        );
+      case AppPage.multiplayer:
+        return MultiplayerPage(
+          controller: controller,
+          onOpenAccounts: () => _push(const _Route(AppPage.accounts)),
         );
       case AppPage.settings:
         return SettingsPage(controller: controller);
@@ -502,6 +513,15 @@ class _QelvoShellState extends State<QelvoShell> {
                   _Sidebar(
                     controller: widget.controller,
                     page: _route.page,
+                    selectedId: _selected?.id,
+                    onLaunch: (instance) {
+                      unawaited(
+                        _launch(
+                          instance,
+                          keepWindow: _route.page == AppPage.multiplayer,
+                        ),
+                      );
+                    },
                     onNavigate: (page) {
                       switch (page) {
                         case AppPage.instances:
@@ -509,6 +529,9 @@ class _QelvoShellState extends State<QelvoShell> {
                           break;
                         case AppPage.download:
                           _push(const _Route(AppPage.download));
+                          break;
+                        case AppPage.multiplayer:
+                          _push(const _Route(AppPage.multiplayer));
                           break;
                         case AppPage.tasks:
                           _push(const _Route(AppPage.tasks));
@@ -597,12 +620,16 @@ class _Sidebar extends StatelessWidget {
   const _Sidebar({
     required this.controller,
     required this.page,
+    required this.selectedId,
+    required this.onLaunch,
     required this.onNavigate,
     required this.onHome,
   });
 
   final AppController controller;
   final AppPage page;
+  final String? selectedId;
+  final ValueChanged<InstanceVm> onLaunch;
   final ValueChanged<AppPage> onNavigate;
   final VoidCallback onHome;
 
@@ -620,6 +647,11 @@ class _Sidebar extends StatelessWidget {
     final account = controller.accounts
         .where((item) => item.active)
         .firstOrNull;
+    final selected = selectedId == null
+        ? null
+        : controller.instances
+              .where((item) => item.id == selectedId)
+              .firstOrNull;
     final homeActive = page == AppPage.home || page == AppPage.manage;
     return Container(
       width: 200,
@@ -651,6 +683,12 @@ class _Sidebar extends StatelessWidget {
                     selected: page == AppPage.download,
                     onTap: () => onNavigate(AppPage.download),
                   ),
+                  _NavTile(
+                    icon: Symbols.groups,
+                    label: l.multiplayer,
+                    selected: page == AppPage.multiplayer,
+                    onTap: () => onNavigate(AppPage.multiplayer),
+                  ),
                   _TasksNavTile(
                     controller: controller,
                     label: l.tasks,
@@ -676,6 +714,31 @@ class _Sidebar extends StatelessWidget {
           Container(
             height: 1,
             color: theme.resources.dividerStrokeColorDefault,
+          ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(8, 8, 8, 4),
+            child: selected == null
+                ? SizedBox(
+                    height: 42,
+                    child: FilledButton(
+                      onPressed: null,
+                      child: Row(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          const Icon(Symbols.play_arrow, size: 16),
+                          const SizedBox(width: 7),
+                          Text(tr('Launch game')),
+                        ],
+                      ),
+                    ),
+                  )
+                : InstanceLaunchButton(
+                    controller: controller,
+                    instance: selected,
+                    expanded: true,
+                    onLaunch: () => onLaunch(selected),
+                    onNeedsAccount: () => onNavigate(AppPage.accounts),
+                  ),
           ),
           ListTile(
             leading: _AccountAvatar(account: account, size: 28),

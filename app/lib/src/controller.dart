@@ -9,6 +9,7 @@ import 'model.dart';
 import 'rust/api.dart' as rust;
 import 'rust/api/types.dart' as rt;
 import 'rust/frb_generated.dart';
+import 'terracotta.dart';
 
 class ToastMessage {
   const ToastMessage(this.message, {this.error = false});
@@ -37,6 +38,7 @@ class AppController extends ChangeNotifier {
   List<InstanceVm> instances = const [];
   List<AccountVm> accounts = const [];
   List<TaskVm> tasks = const [];
+  final TerracottaManager terracotta = TerracottaManager();
   SettingsVm settings = const SettingsVm(
     gameRoot: '',
     language: 'zh-CN',
@@ -86,6 +88,7 @@ class AppController extends ChangeNotifier {
   /// Instance ids whose launch was requested but whose task has not shown up
   /// in the task list yet.
   final Map<String, String> _pendingLaunchTasks = {};
+  final Set<String> _keepWindowLaunches = {};
   final Set<String> _stopping = {};
   final Set<String> _busyInstances = {};
   final Map<String, String> _busyInstanceLabels = {};
@@ -226,6 +229,7 @@ class AppController extends ChangeNotifier {
       _applySnapshot(snapshot);
       version = (await packageVersion) ?? snapshot.version;
       _events = rust.eventStream().listen(_onEvent);
+      await terracotta.configure(snapshot.dataDir);
       initialized = true;
       _publishAppearance();
       notifyListeners();
@@ -302,12 +306,16 @@ class AppController extends ChangeNotifier {
     final running = snapshot.runningInstances.toSet();
     final startedNew = running.difference(_lastRunning);
     _lastRunning = running;
-    if (_snapshotSeen && startedNew.isNotEmpty && settings.closeOnLaunch) {
-      unawaited(
-        windowManager.minimize().catchError((Object _) {
-          // Minimizing is best-effort and should never break launching.
-        }),
-      );
+    if (startedNew.isNotEmpty) {
+      final minimizeIds = startedNew.difference(_keepWindowLaunches);
+      if (_snapshotSeen && settings.closeOnLaunch && minimizeIds.isNotEmpty) {
+        unawaited(
+          windowManager.minimize().catchError((Object _) {
+            // Minimizing is best-effort and should never break launching.
+          }),
+        );
+      }
+      _keepWindowLaunches.removeAll(startedNew);
     }
     if (_stopping.isNotEmpty) {
       final stillStopping = _stopping.where(running.contains).length;
@@ -568,7 +576,7 @@ class AppController extends ChangeNotifier {
     }
   }
 
-  Future<void> launch(String id) async {
+  Future<void> launch(String id, {bool keepWindow = false}) async {
     if (operationFor(id) != null) return;
     if (instances.any((instance) => instance.id == id && instance.running)) {
       return;
@@ -582,6 +590,11 @@ class AppController extends ChangeNotifier {
       );
       return;
     }
+    if (keepWindow) {
+      _keepWindowLaunches.add(id);
+    } else {
+      _keepWindowLaunches.remove(id);
+    }
     _pendingLaunchTasks[id] = '';
     _tasksSignal.ping();
     try {
@@ -590,6 +603,7 @@ class AppController extends ChangeNotifier {
       await _refreshTasks();
     } catch (exception) {
       _pendingLaunchTasks.remove(id);
+      _keepWindowLaunches.remove(id);
       _tasksSignal.ping();
       _toasts.add(ToastMessage(exception.toString(), error: true));
     }
@@ -1372,6 +1386,7 @@ class AppController extends ChangeNotifier {
     _tasksSignal.dispose();
     _logSignal.dispose();
     _appearanceSignal.dispose();
+    terracotta.dispose();
     super.dispose();
   }
 }

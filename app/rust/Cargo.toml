@@ -39,10 +39,11 @@ tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 tracing-appender = "0.2"
 ferinth = "2.13"
 furse = "1.6"
-reqwest = { version = "0.13", default-features = false, features = ["json", "rustls", "stream"] }
+reqwest = { version = "0.13", default-features = false, features = ["json", "rustls", "stream", "blocking"] }
 futures-util = "0.3"
 open = "5"
 flate2 = "1.1"
+socket2 = "0.6"
 
 [profile.release]
 lto = "thin"

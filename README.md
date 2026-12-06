@@ -15,6 +15,7 @@ Qelvo is a cross-platform Minecraft: Java Edition launcher for **Windows 10+, ma
 - **Java** — detect installed runtimes, validate them, install Azul JRE/JDKs, and choose per-instance or global Java.
 - **Tasks & logs** — live download/install progress with current-file speed, a per-task detail dialog with an independent progress bar for every file, cancellation, per-instance log capture, ANSI stripping, log level highlighting, and one-click log upload to mclo.gs.
 - **Server tools** — server status ping with MOTD, player count, version, and latency.
+- **LAN multiplayer (Terracotta / Scaffolding)** — native implementation of the Terracotta room-code and Scaffolding protocol, using an automatically downloaded official EasyTier engine for peer-to-peer networking. Create or join rooms without port forwarding, with member lists, NAT difficulty, a direct-connect address, and a local LAN lobby entry for guests. EasyTier is fetched through mainland-China-friendly HTTPS mirrors and verified by SHA-256 before execution.
 - **Launcher-focused desktop UI** — Fluent Design (Windows 11) controls, a custom-drawn window frame, compact sidebar, acrylic home launch panel over a flowing gradient background, and page-based instance management; no dashboard counters, so the focus stays on playing.
 - **Theming** — light/dark/system modes and accent color presets applied through Fluent Design theming.
 - **Localization** — Simplified Chinese and English UI, switchable from Settings without restarting.
@@ -31,7 +32,7 @@ app/
 │   ├── src/rust/      Generated flutter_rust_bridge bindings
 │   └── src/pages/     Instances, content, accounts, tasks, settings
 ├── rust/              Rust core (qelvo engine)
-│   └── src/core/      Instances, accounts, install, launch, content, modpacks
+│   └── src/core/      Instances, accounts, install, launch, content, modpacks, Terracotta
 └── rust_builder/      Cargokit integration
 ```
 
@@ -79,12 +80,20 @@ Qelvo stores settings, accounts, and instances in the platform configuration dir
 - Mod update checks use Modrinth hashes. CurseForge update checks would require its fingerprint API and a configured API key.
 - Prerequisite checks rely on Modrinth hashes and CurseForge fingerprints. Locally built jars that are not published on either service fall back to loader metadata and cannot be installed automatically.
 - The UI ships in Simplified Chinese and English. Additional languages can be added to `app/lib/src/l10n.dart` without changing widget code.
+- Multiplayer downloads EasyTier through mainland-China-friendly mirrors and verifies the official SHA-256 before use. If every mirror is unavailable, choose an `easytier-core` binary manually on the multiplayer page.
 
 ## Third-party components
 
 - [`crust_core`](https://crates.io/crates/crust_core) — Minecraft launcher engine (MIT), vendored under `app/rust/vendor/crust_core` with BMCLAPI mirror support
 - [`ferinth`](https://crates.io/crates/ferinth) — Modrinth API client
 - [`fluent_ui`](https://pub.dev/packages/fluent_ui) — Fluent Design (Windows 11) widget set
+- [`Terracotta`](https://github.com/burningtnt/Terracotta) / [`Scaffolding-MC`](https://github.com/Scaffolding-MC/Scaffolding-MC) — public protocol specifications used by the native multiplayer implementation
+- [`PCL-CE`](https://github.com/PCL-Community/PCL-CE) — Apache-2.0 reference implementation for the Scaffolding protocol, room codes and LAN discovery (ported with attribution; see `THIRD_PARTY_NOTICES.md`)
+- [`EasyTier`](https://github.com/EasyTier/EasyTier) — LGPL-3.0 peer-to-peer network engine, downloaded as an unmodified official release and run as a separate process
 
 Brand marks (Minecraft, Fabric, Quilt, Forge, NeoForge, Modrinth, CurseForge, Microsoft, Java) belong to their respective owners and are used only to identify the corresponding platforms.
 - `flutter_rust_bridge` — Dart ↔ Rust bindings
+
+## License
+
+Qelvo is released under the MIT License. See `LICENSE` and `THIRD_PARTY_NOTICES.md` for third-party attributions.

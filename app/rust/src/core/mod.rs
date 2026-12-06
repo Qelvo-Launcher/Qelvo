@@ -8,6 +8,7 @@ pub mod model;
 pub mod modpack;
 pub mod mods;
 pub mod store;
+pub mod terracotta;
 
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::path::{Path, PathBuf};
@@ -130,6 +131,8 @@ pub struct Core {
     pub loader_cache: Mutex<HashMap<String, (Instant, Vec<LoaderBuildInfo>)>>,
     /// Installed mod counts keyed by `gameRoot/instanceId`.
     pub mod_count_cache: Mutex<HashMap<String, (Instant, u32)>>,
+    /// External Terracotta (LAN multiplayer) process and its local HTTP API.
+    pub terracotta: terracotta::TerracottaManager,
 }
 
 impl Core {
@@ -137,6 +140,8 @@ impl Core {
         let store = Store::new()?;
         let settings = store.load_settings()?;
         let accounts = store.load_accounts().unwrap_or_default();
+        let terracotta = terracotta::TerracottaManager::new(store.data_dir.clone())
+            .context("failed to initialize the Terracotta integration")?;
         let runtime = tokio::runtime::Builder::new_multi_thread()
             .enable_all()
             .thread_name("qelvo-core")
@@ -170,6 +175,7 @@ impl Core {
             version_cache: Mutex::new(None),
             loader_cache: Mutex::new(HashMap::new()),
             mod_count_cache: Mutex::new(HashMap::new()),
+            terracotta,
         });
         core.ensure_base_dirs()?;
         core.apply_download_mirror();

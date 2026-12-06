@@ -70,7 +70,7 @@ class RustLib extends BaseEntrypoint<RustLibApi, RustLibApiImpl, RustLibWire> {
   String get codegenVersion => '2.13.0';
 
   @override
-  int get rustContentHash => -88463815;
+  int get rustContentHash => 678878144;
 
   static const kDefaultExternalLibraryLoaderConfig =
       ExternalLibraryLoaderConfig(
@@ -324,6 +324,11 @@ abstract class RustLibApi extends BaseApi {
 
   Future<String> crateApiRepairInstance({required String id});
 
+  Future<TerracottaConfigInfo> crateApiSaveTerracottaConfig({
+    required List<String> publicNodes,
+    String? binaryPath,
+  });
+
   Future<ScreenshotItem> crateApiTypesScreenshotItemDefault();
 
   Future<List<ContentHit>> crateApiSearchCurseforge({
@@ -367,6 +372,37 @@ abstract class RustLibApi extends BaseApi {
   Future<TaskFileInfo> crateApiTypesTaskFileInfoDefault();
 
   Future<TaskInfo> crateApiTypesTaskInfoDefault();
+
+  Future<TerracottaConfigInfo> crateApiTerracottaConfig();
+
+  Future<TerracottaConfigInfo> crateApiTypesTerracottaConfigInfoDefault();
+
+  Future<TerracottaStatus> crateApiTerracottaEnsureReady();
+
+  Future<TerracottaStatus> crateApiTerracottaInstall();
+
+  Future<TerracottaStatus> crateApiTerracottaJoin({
+    required String room,
+    required String playerName,
+    required List<String> publicNodes,
+  });
+
+  Future<TerracottaMemberInfo> crateApiTypesTerracottaMemberInfoDefault();
+
+  Future<TerracottaStatus> crateApiTerracottaRefresh();
+
+  Future<TerracottaStatus> crateApiTerracottaReset();
+
+  Future<TerracottaStatus> crateApiTerracottaStartHost({
+    required String playerName,
+    required List<String> publicNodes,
+  });
+
+  Future<TerracottaStatus> crateApiTerracottaStatus();
+
+  Future<TerracottaStatus> crateApiTypesTerracottaStatusDefault();
+
+  Future<TerracottaStatus> crateApiTerracottaStop();
 
   Future<InstanceDetail> crateApiUpdateInstance({
     required UpdateInstanceRequest request,
@@ -2679,6 +2715,41 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       const TaskConstMeta(debugName: "repair_instance", argNames: ["id"]);
 
   @override
+  Future<TerracottaConfigInfo> crateApiSaveTerracottaConfig({
+    required List<String> publicNodes,
+    String? binaryPath,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_list_String(publicNodes, serializer);
+          sse_encode_opt_String(binaryPath, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 77,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_terracotta_config_info,
+          decodeErrorData: sse_decode_String,
+        ),
+        constMeta: kCrateApiSaveTerracottaConfigConstMeta,
+        argValues: [publicNodes, binaryPath],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiSaveTerracottaConfigConstMeta =>
+      const TaskConstMeta(
+        debugName: "save_terracotta_config",
+        argNames: ["publicNodes", "binaryPath"],
+      );
+
+  @override
   Future<ScreenshotItem> crateApiTypesScreenshotItemDefault() {
     return handler.executeNormal(
       NormalTask(
@@ -2687,7 +2758,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 77,
+            funcId: 78,
             port: port_,
           );
         },
@@ -2725,7 +2796,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 78,
+            funcId: 79,
             port: port_,
           );
         },
@@ -2767,7 +2838,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 79,
+            funcId: 80,
             port: port_,
           );
         },
@@ -2803,7 +2874,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 80,
+            funcId: 81,
             port: port_,
           );
         },
@@ -2834,7 +2905,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 81,
+            funcId: 82,
             port: port_,
           );
         },
@@ -2866,7 +2937,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 82,
+            funcId: 83,
             port: port_,
           );
         },
@@ -2902,7 +2973,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 83,
+            funcId: 84,
             port: port_,
           );
         },
@@ -2931,7 +3002,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 84,
+            funcId: 85,
             port: port_,
           );
         },
@@ -2958,7 +3029,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 85,
+            funcId: 86,
             port: port_,
           );
         },
@@ -2986,7 +3057,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 86,
+            funcId: 87,
             port: port_,
           );
         },
@@ -3013,7 +3084,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 87,
+            funcId: 88,
             port: port_,
           );
         },
@@ -3040,7 +3111,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 88,
+            funcId: 89,
             port: port_,
           );
         },
@@ -3059,6 +3130,353 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       const TaskConstMeta(debugName: "task_info_default", argNames: []);
 
   @override
+  Future<TerracottaConfigInfo> crateApiTerracottaConfig() {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 90,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_terracotta_config_info,
+          decodeErrorData: sse_decode_String,
+        ),
+        constMeta: kCrateApiTerracottaConfigConstMeta,
+        argValues: [],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiTerracottaConfigConstMeta =>
+      const TaskConstMeta(debugName: "terracotta_config", argNames: []);
+
+  @override
+  Future<TerracottaConfigInfo> crateApiTypesTerracottaConfigInfoDefault() {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 91,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_terracotta_config_info,
+          decodeErrorData: null,
+        ),
+        constMeta: kCrateApiTypesTerracottaConfigInfoDefaultConstMeta,
+        argValues: [],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiTypesTerracottaConfigInfoDefaultConstMeta =>
+      const TaskConstMeta(
+        debugName: "terracotta_config_info_default",
+        argNames: [],
+      );
+
+  @override
+  Future<TerracottaStatus> crateApiTerracottaEnsureReady() {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 92,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_terracotta_status,
+          decodeErrorData: sse_decode_String,
+        ),
+        constMeta: kCrateApiTerracottaEnsureReadyConstMeta,
+        argValues: [],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiTerracottaEnsureReadyConstMeta =>
+      const TaskConstMeta(debugName: "terracotta_ensure_ready", argNames: []);
+
+  @override
+  Future<TerracottaStatus> crateApiTerracottaInstall() {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 93,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_terracotta_status,
+          decodeErrorData: sse_decode_String,
+        ),
+        constMeta: kCrateApiTerracottaInstallConstMeta,
+        argValues: [],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiTerracottaInstallConstMeta =>
+      const TaskConstMeta(debugName: "terracotta_install", argNames: []);
+
+  @override
+  Future<TerracottaStatus> crateApiTerracottaJoin({
+    required String room,
+    required String playerName,
+    required List<String> publicNodes,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_String(room, serializer);
+          sse_encode_String(playerName, serializer);
+          sse_encode_list_String(publicNodes, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 94,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_terracotta_status,
+          decodeErrorData: sse_decode_String,
+        ),
+        constMeta: kCrateApiTerracottaJoinConstMeta,
+        argValues: [room, playerName, publicNodes],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiTerracottaJoinConstMeta => const TaskConstMeta(
+    debugName: "terracotta_join",
+    argNames: ["room", "playerName", "publicNodes"],
+  );
+
+  @override
+  Future<TerracottaMemberInfo> crateApiTypesTerracottaMemberInfoDefault() {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 95,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_terracotta_member_info,
+          decodeErrorData: null,
+        ),
+        constMeta: kCrateApiTypesTerracottaMemberInfoDefaultConstMeta,
+        argValues: [],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiTypesTerracottaMemberInfoDefaultConstMeta =>
+      const TaskConstMeta(
+        debugName: "terracotta_member_info_default",
+        argNames: [],
+      );
+
+  @override
+  Future<TerracottaStatus> crateApiTerracottaRefresh() {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 96,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_terracotta_status,
+          decodeErrorData: sse_decode_String,
+        ),
+        constMeta: kCrateApiTerracottaRefreshConstMeta,
+        argValues: [],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiTerracottaRefreshConstMeta =>
+      const TaskConstMeta(debugName: "terracotta_refresh", argNames: []);
+
+  @override
+  Future<TerracottaStatus> crateApiTerracottaReset() {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 97,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_terracotta_status,
+          decodeErrorData: sse_decode_String,
+        ),
+        constMeta: kCrateApiTerracottaResetConstMeta,
+        argValues: [],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiTerracottaResetConstMeta =>
+      const TaskConstMeta(debugName: "terracotta_reset", argNames: []);
+
+  @override
+  Future<TerracottaStatus> crateApiTerracottaStartHost({
+    required String playerName,
+    required List<String> publicNodes,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_String(playerName, serializer);
+          sse_encode_list_String(publicNodes, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 98,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_terracotta_status,
+          decodeErrorData: sse_decode_String,
+        ),
+        constMeta: kCrateApiTerracottaStartHostConstMeta,
+        argValues: [playerName, publicNodes],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiTerracottaStartHostConstMeta =>
+      const TaskConstMeta(
+        debugName: "terracotta_start_host",
+        argNames: ["playerName", "publicNodes"],
+      );
+
+  @override
+  Future<TerracottaStatus> crateApiTerracottaStatus() {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 99,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_terracotta_status,
+          decodeErrorData: sse_decode_String,
+        ),
+        constMeta: kCrateApiTerracottaStatusConstMeta,
+        argValues: [],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiTerracottaStatusConstMeta =>
+      const TaskConstMeta(debugName: "terracotta_status", argNames: []);
+
+  @override
+  Future<TerracottaStatus> crateApiTypesTerracottaStatusDefault() {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 100,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_terracotta_status,
+          decodeErrorData: null,
+        ),
+        constMeta: kCrateApiTypesTerracottaStatusDefaultConstMeta,
+        argValues: [],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiTypesTerracottaStatusDefaultConstMeta =>
+      const TaskConstMeta(debugName: "terracotta_status_default", argNames: []);
+
+  @override
+  Future<TerracottaStatus> crateApiTerracottaStop() {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 101,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_terracotta_status,
+          decodeErrorData: sse_decode_String,
+        ),
+        constMeta: kCrateApiTerracottaStopConstMeta,
+        argValues: [],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiTerracottaStopConstMeta =>
+      const TaskConstMeta(debugName: "terracotta_stop", argNames: []);
+
+  @override
   Future<InstanceDetail> crateApiUpdateInstance({
     required UpdateInstanceRequest request,
   }) {
@@ -3070,7 +3488,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 89,
+            funcId: 102,
             port: port_,
           );
         },
@@ -3097,7 +3515,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 90,
+            funcId: 103,
             port: port_,
           );
         },
@@ -3128,7 +3546,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 91,
+            funcId: 104,
             port: port_,
           );
         },
@@ -3156,7 +3574,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 92,
+            funcId: 105,
             port: port_,
           );
         },
@@ -3183,7 +3601,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 93,
+            funcId: 106,
             port: port_,
           );
         },
@@ -3210,7 +3628,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 94,
+            funcId: 107,
             port: port_,
           );
         },
@@ -3312,6 +3730,12 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   DependencyInfo dco_decode_box_autoadd_dependency_info(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return dco_decode_dependency_info(raw);
+  }
+
+  @protected
+  double dco_decode_box_autoadd_f_64(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return raw as double;
   }
 
   @protected
@@ -3709,6 +4133,16 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  List<TerracottaMemberInfo> dco_decode_list_terracotta_member_info(
+    dynamic raw,
+  ) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return (raw as List<dynamic>)
+        .map(dco_decode_terracotta_member_info)
+        .toList();
+  }
+
+  @protected
   List<VersionInfo> dco_decode_list_version_info(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return (raw as List<dynamic>).map(dco_decode_version_info).toList();
@@ -3783,6 +4217,12 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   bool? dco_decode_opt_box_autoadd_bool(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return raw == null ? null : dco_decode_box_autoadd_bool(raw);
+  }
+
+  @protected
+  double? dco_decode_opt_box_autoadd_f_64(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return raw == null ? null : dco_decode_box_autoadd_f_64(raw);
   }
 
   @protected
@@ -3912,6 +4352,58 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       finishedAt: dco_decode_opt_box_autoadd_i_64(arr[10]),
       speed: dco_decode_f_64(arr[11]),
       files: dco_decode_list_task_file_info(arr[12]),
+    );
+  }
+
+  @protected
+  TerracottaConfigInfo dco_decode_terracotta_config_info(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 2)
+      throw Exception('unexpected arr length: expect 2 but see ${arr.length}');
+    return TerracottaConfigInfo(
+      binaryPath: dco_decode_opt_String(arr[0]),
+      publicNodes: dco_decode_list_String(arr[1]),
+    );
+  }
+
+  @protected
+  TerracottaMemberInfo dco_decode_terracotta_member_info(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 4)
+      throw Exception('unexpected arr length: expect 4 but see ${arr.length}');
+    return TerracottaMemberInfo(
+      machineId: dco_decode_String(arr[0]),
+      name: dco_decode_String(arr[1]),
+      vendor: dco_decode_String(arr[2]),
+      kind: dco_decode_String(arr[3]),
+    );
+  }
+
+  @protected
+  TerracottaStatus dco_decode_terracotta_status(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 16)
+      throw Exception('unexpected arr length: expect 16 but see ${arr.length}');
+    return TerracottaStatus(
+      installed: dco_decode_bool(arr[0]),
+      running: dco_decode_bool(arr[1]),
+      starting: dco_decode_bool(arr[2]),
+      busy: dco_decode_bool(arr[3]),
+      installing: dco_decode_bool(arr[4]),
+      downloadProgress: dco_decode_opt_box_autoadd_f_64(arr[5]),
+      state: dco_decode_String(arr[6]),
+      version: dco_decode_opt_String(arr[7]),
+      room: dco_decode_opt_String(arr[8]),
+      url: dco_decode_opt_String(arr[9]),
+      difficulty: dco_decode_opt_String(arr[10]),
+      exceptionType: dco_decode_opt_box_autoadd_u_32(arr[11]),
+      members: dco_decode_list_terracotta_member_info(arr[12]),
+      binaryPath: dco_decode_opt_String(arr[13]),
+      error: dco_decode_opt_String(arr[14]),
+      logTail: dco_decode_list_String(arr[15]),
     );
   }
 
@@ -4104,6 +4596,12 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   ) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     return (sse_decode_dependency_info(deserializer));
+  }
+
+  @protected
+  double sse_decode_box_autoadd_f_64(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    return (sse_decode_f_64(deserializer));
   }
 
   @protected
@@ -4682,6 +5180,20 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  List<TerracottaMemberInfo> sse_decode_list_terracotta_member_info(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    var len_ = sse_decode_i_32(deserializer);
+    var ans_ = <TerracottaMemberInfo>[];
+    for (var idx_ = 0; idx_ < len_; ++idx_) {
+      ans_.add(sse_decode_terracotta_member_info(deserializer));
+    }
+    return ans_;
+  }
+
+  @protected
   List<VersionInfo> sse_decode_list_version_info(SseDeserializer deserializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
 
@@ -4789,6 +5301,17 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
 
     if (sse_decode_bool(deserializer)) {
       return (sse_decode_box_autoadd_bool(deserializer));
+    } else {
+      return null;
+    }
+  }
+
+  @protected
+  double? sse_decode_opt_box_autoadd_f_64(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    if (sse_decode_bool(deserializer)) {
+      return (sse_decode_box_autoadd_f_64(deserializer));
     } else {
       return null;
     }
@@ -4970,6 +5493,75 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       finishedAt: var_finishedAt,
       speed: var_speed,
       files: var_files,
+    );
+  }
+
+  @protected
+  TerracottaConfigInfo sse_decode_terracotta_config_info(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_binaryPath = sse_decode_opt_String(deserializer);
+    var var_publicNodes = sse_decode_list_String(deserializer);
+    return TerracottaConfigInfo(
+      binaryPath: var_binaryPath,
+      publicNodes: var_publicNodes,
+    );
+  }
+
+  @protected
+  TerracottaMemberInfo sse_decode_terracotta_member_info(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_machineId = sse_decode_String(deserializer);
+    var var_name = sse_decode_String(deserializer);
+    var var_vendor = sse_decode_String(deserializer);
+    var var_kind = sse_decode_String(deserializer);
+    return TerracottaMemberInfo(
+      machineId: var_machineId,
+      name: var_name,
+      vendor: var_vendor,
+      kind: var_kind,
+    );
+  }
+
+  @protected
+  TerracottaStatus sse_decode_terracotta_status(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_installed = sse_decode_bool(deserializer);
+    var var_running = sse_decode_bool(deserializer);
+    var var_starting = sse_decode_bool(deserializer);
+    var var_busy = sse_decode_bool(deserializer);
+    var var_installing = sse_decode_bool(deserializer);
+    var var_downloadProgress = sse_decode_opt_box_autoadd_f_64(deserializer);
+    var var_state = sse_decode_String(deserializer);
+    var var_version = sse_decode_opt_String(deserializer);
+    var var_room = sse_decode_opt_String(deserializer);
+    var var_url = sse_decode_opt_String(deserializer);
+    var var_difficulty = sse_decode_opt_String(deserializer);
+    var var_exceptionType = sse_decode_opt_box_autoadd_u_32(deserializer);
+    var var_members = sse_decode_list_terracotta_member_info(deserializer);
+    var var_binaryPath = sse_decode_opt_String(deserializer);
+    var var_error = sse_decode_opt_String(deserializer);
+    var var_logTail = sse_decode_list_String(deserializer);
+    return TerracottaStatus(
+      installed: var_installed,
+      running: var_running,
+      starting: var_starting,
+      busy: var_busy,
+      installing: var_installing,
+      downloadProgress: var_downloadProgress,
+      state: var_state,
+      version: var_version,
+      room: var_room,
+      url: var_url,
+      difficulty: var_difficulty,
+      exceptionType: var_exceptionType,
+      members: var_members,
+      binaryPath: var_binaryPath,
+      error: var_error,
+      logTail: var_logTail,
     );
   }
 
@@ -5183,6 +5775,12 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   ) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     sse_encode_dependency_info(self, serializer);
+  }
+
+  @protected
+  void sse_encode_box_autoadd_f_64(double self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_f_64(self, serializer);
   }
 
   @protected
@@ -5644,6 +6242,18 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  void sse_encode_list_terracotta_member_info(
+    List<TerracottaMemberInfo> self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_i_32(self.length, serializer);
+    for (final item in self) {
+      sse_encode_terracotta_member_info(item, serializer);
+    }
+  }
+
+  @protected
   void sse_encode_list_version_info(
     List<VersionInfo> self,
     SseSerializer serializer,
@@ -5725,6 +6335,16 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     sse_encode_bool(self != null, serializer);
     if (self != null) {
       sse_encode_box_autoadd_bool(self, serializer);
+    }
+  }
+
+  @protected
+  void sse_encode_opt_box_autoadd_f_64(double? self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    sse_encode_bool(self != null, serializer);
+    if (self != null) {
+      sse_encode_box_autoadd_f_64(self, serializer);
     }
   }
 
@@ -5850,6 +6470,52 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     sse_encode_opt_box_autoadd_i_64(self.finishedAt, serializer);
     sse_encode_f_64(self.speed, serializer);
     sse_encode_list_task_file_info(self.files, serializer);
+  }
+
+  @protected
+  void sse_encode_terracotta_config_info(
+    TerracottaConfigInfo self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_opt_String(self.binaryPath, serializer);
+    sse_encode_list_String(self.publicNodes, serializer);
+  }
+
+  @protected
+  void sse_encode_terracotta_member_info(
+    TerracottaMemberInfo self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_String(self.machineId, serializer);
+    sse_encode_String(self.name, serializer);
+    sse_encode_String(self.vendor, serializer);
+    sse_encode_String(self.kind, serializer);
+  }
+
+  @protected
+  void sse_encode_terracotta_status(
+    TerracottaStatus self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_bool(self.installed, serializer);
+    sse_encode_bool(self.running, serializer);
+    sse_encode_bool(self.starting, serializer);
+    sse_encode_bool(self.busy, serializer);
+    sse_encode_bool(self.installing, serializer);
+    sse_encode_opt_box_autoadd_f_64(self.downloadProgress, serializer);
+    sse_encode_String(self.state, serializer);
+    sse_encode_opt_String(self.version, serializer);
+    sse_encode_opt_String(self.room, serializer);
+    sse_encode_opt_String(self.url, serializer);
+    sse_encode_opt_String(self.difficulty, serializer);
+    sse_encode_opt_box_autoadd_u_32(self.exceptionType, serializer);
+    sse_encode_list_terracotta_member_info(self.members, serializer);
+    sse_encode_opt_String(self.binaryPath, serializer);
+    sse_encode_opt_String(self.error, serializer);
+    sse_encode_list_String(self.logTail, serializer);
   }
 
   @protected

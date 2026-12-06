@@ -54,6 +54,7 @@ class QelvoLocalizations {
   String get home => t('Home');
   String get versions => t('Versions');
   String get downloads => t('Downloads');
+  String get multiplayer => t('Multiplayer');
   String get tasks => t('Tasks');
   String get settings => t('Settings');
   String get accounts => t('Accounts');
@@ -96,6 +97,7 @@ const _zhTranslations = <String, String>{
   'Home': '首页',
   'Versions': '版本管理',
   'Downloads': '下载',
+  'Multiplayer': '联机',
   'Tasks': '任务',
   'Settings': '设置',
   'Accounts': '账户',
@@ -448,6 +450,165 @@ const _zhTranslations = <String, String>{
   'Update anyway': '仍然更新',
   'No builds found for this loader and game version.': '该加载器与游戏版本没有可用构建。',
   'Apply and install': '应用并安装',
+
+  // Terracotta multiplayer.
+  'Multiplayer components are ready': '联机组件已就绪',
+  'Downloads use mainland-China-friendly mirrors and are verified by SHA-256 before running.':
+      '下载优先使用中国大陆可访问的镜像，并在运行前校验 SHA-256。',
+  'EasyTier core': 'EasyTier 核心',
+  'EasyTier core updated': 'EasyTier 核心已更新',
+  'Exit multiplayer': '退出联机',
+  'Qelvo is starting the native multiplayer engine.': 'Qelvo 正在启动原生联机引擎。',
+  'Hang on while the room code is created.': '正在创建房间码，请稍候。',
+  'Creating room…': '正在创建房间…',
+  'Install multiplayer components': '安装联机组件',
+  'Qelvo implements the Terracotta/Scaffolding protocol directly and downloads the official EasyTier engine as the network layer. No separate Terracotta client is needed.':
+      'Qelvo 直接实现陶瓦联机使用的 Scaffolding 协议，并下载官方 EasyTier 作为网络层，无需单独的陶瓦客户端。',
+  'Downloading EasyTier…': '正在下载 EasyTier…',
+  'Downloading EasyTier… {percent}%': '正在下载 EasyTier… {percent}%',
+  'Multiplayer components are not ready': '联机组件未就绪',
+  'EasyTier starts automatically when you create or join a room.':
+      '创建或加入房间时会自动启动 EasyTier。',
+  'Check components': '检查组件',
+  'Launch Minecraft first, open a world and choose “Open to LAN”. Qelvo will find it automatically.':
+      '请先启动 Minecraft，打开一个世界并选择“对局域网开放”，Qelvo 会自动发现它。',
+  'The multiplayer engine reported an unknown error.': '联机引擎报告了未知错误。',
+  'Scaffolding protocol · EasyTier {version} · PCL-CE (Apache-2.0)':
+      'Scaffolding 协议 · EasyTier {version} · 参考 PCL-CE (Apache-2.0)',
+  'Could not install Terracotta.': '无法安装联机组件。',
+  'Could not install Terracotta: {error}': '无法安装联机组件：{error}',
+  'Terracotta multiplayer': '陶瓦联机',
+  'Play together with a room code.': '使用房间码与好友联机。',
+  'EasyTier network components are required.': '需要下载 EasyTier 网络组件。',
+  'Open a world to LAN first.': '请先在游戏中将世界开放到局域网。',
+  'Switch account': '切换账户',
+  'End room': '关闭房间',
+  'NAT difficulty: {difficulty}': 'NAT 难度：{difficulty}',
+  'Friends can join from the multiplayer list using “Terracotta LAN”.':
+      '好友可在多人游戏列表中通过“陶瓦联机大厅”加入。',
+  'Add a Minecraft account before playing with friends': '请先添加 Minecraft 账户再联机',
+  'Play with friends without port forwarding. Share a room code and join like a LAN world.':
+      '无需端口映射即可与好友联机。分享房间码，像局域网世界一样加入。',
+  'Connected': '已连接',
+  'Starting…': '正在启动…',
+  'Error': '错误',
+  'Ready': '就绪',
+  'Not running': '未运行',
+  'Install Terracotta': '安装陶瓦联机',
+  'Qelvo can download Terracotta automatically. It creates a virtual LAN so friends can join without port forwarding.':
+      'Qelvo 可以自动下载陶瓦联机。它会创建虚拟局域网，好友无需端口映射即可加入。',
+  'Downloading Terracotta…': '正在下载陶瓦联机…',
+  'Downloading Terracotta… {percent}%': '正在下载陶瓦联机… {percent}%',
+  'Download and install': '下载并安装',
+  'Choose executable': '选择可执行文件',
+  'Terracotta executable': '陶瓦联机可执行文件',
+  'Terracotta executable updated': '陶瓦联机可执行文件已更新',
+  'Terracotta is ready': '陶瓦联机已就绪',
+  'Terracotta is not running': '陶瓦联机未运行',
+  'Start the local service to create or join a room.': '启动本地服务后即可创建或加入房间。',
+  'Start Terracotta': '启动陶瓦联机',
+  'Starting Terracotta…': '正在启动陶瓦联机…',
+  'Qelvo is preparing the local Terracotta service.': 'Qelvo 正在准备本地陶瓦联机服务。',
+  'Player name': '玩家名称',
+  'Shown to other players in the room.': '显示在房间内的其他玩家面前。',
+  'Player': '玩家',
+  'Create room': '创建房间',
+  'Launch Minecraft first, open a world and choose “Open to LAN”. Terracotta will find it automatically.':
+      '请先启动 Minecraft，打开一个世界并选择“对局域网开放”，陶瓦联机会自动发现它。',
+  'Join room': '加入房间',
+  'Enter the room code shared by the host.': '输入房主分享的房间码。',
+  'Scanning for a LAN world…': '正在扫描局域网世界…',
+  'Open a world in Minecraft and choose “Open to LAN”. The room will be created as soon as the world is found.':
+      '在 Minecraft 中打开一个世界并选择“对局域网开放”，发现世界后会自动创建房间。',
+  'Room ready': '房间已就绪',
+  'Return to home': '返回主页',
+  'Share this room code with your friends.': '把房间码分享给好友。',
+  'Friends join from the Minecraft multiplayer list by double-clicking “Terracotta LAN”.':
+      '好友可以在 Minecraft 的多人游戏列表中双击“陶瓦联机大厅”加入。',
+  'Joining room…': '正在加入房间…',
+  'Connecting to the host. This can take a few seconds.': '正在连接房主，可能需要几秒钟。',
+  'Connecting to the host · NAT difficulty: {difficulty}':
+      '正在连接房主 · NAT 难度：{difficulty}',
+  'Leave room': '离开房间',
+  'Open the Minecraft multiplayer list and double-click “Terracotta LAN” to join. If it does not appear, use the direct address below.':
+      '打开 Minecraft 的多人游戏列表并双击“陶瓦联机大厅”加入。若未出现，请使用下方的直连地址。',
+  'Direct address': '直连地址',
+  'Connection problem': '连接问题',
+  'Could not connect to the host. The room may be closed.': '无法连接房主，房间可能已关闭。',
+  'The connection to the host was lost.': '与房主的连接已中断。',
+  'EasyTier crashed on the guest side.': '加入方的 EasyTier 崩溃了。',
+  'EasyTier crashed on the host side.': '房主的 EasyTier 崩溃了。',
+  'The host Minecraft server is offline. The room was closed.':
+      '房主的 Minecraft 服务器已离线，房间已关闭。',
+  'Scaffolding protocol error. Please report this to the developers.':
+      '脚手架协议错误，请向开发者反馈。',
+  'Terracotta reported an unknown error.': '陶瓦联机报告了未知错误。',
+  'Room members': '房间成员',
+  'Unknown player': '未知玩家',
+  'Host': '房主',
+  'You': '你',
+  'Guest': '玩家',
+  'Advanced': '高级',
+  'Public relay nodes': '公共节点',
+  'Optional. One EasyTier public node per line; built-in nodes are always used.':
+      '可选，每行一个 EasyTier 公共节点；内置节点始终会使用。',
+  'Executable': '可执行文件',
+  'Not configured': '未配置',
+  'Terracotta © BurningTNT | LAN multiplayer': '陶瓦联机 © BurningTNT | 局域网联机',
+  'Terracotta {version} © BurningTNT | LAN multiplayer':
+      '陶瓦联机 {version} © BurningTNT | 局域网联机',
+  'Exit Terracotta': '退出陶瓦联机',
+  'The room will be closed and everyone connected through it will be disconnected.':
+      '房间将被关闭，所有通过该房间连接的玩家都会断开。',
+  'Exit': '退出',
+  'Enter a room code.': '请输入房间码。',
+  'Copied': '已复制',
+  'The room code is invalid or Terracotta is not ready.': '房间码无效，或陶瓦联机尚未就绪。',
+  'Could not create the room: {error}': '无法创建房间：{error}',
+  'Could not join the room: {error}': '无法加入房间：{error}',
+  'Could not start Terracotta: {error}': '无法启动陶瓦联机：{error}',
+  'Could not create the room.': '无法创建房间。',
+  'Could not join the room.': '无法加入房间。',
+  'Could not start Terracotta.': '无法启动陶瓦联机。',
+  'Terracotta did not start in time.': '陶瓦联机未能及时启动。',
+  'Terracotta is not installed.': '尚未安装陶瓦联机。',
+  'Terracotta did not start in time.{details}': '陶瓦联机未能及时启动。{details}',
+  'The data directory is not ready yet.': '数据目录尚未就绪。',
+  'Terracotta stopped responding.': '陶瓦联机已停止响应。',
+  'Not installed': '未安装',
+  'Downloading…': '正在下载…',
+  'Scanning…': '扫描中…',
+  'Connecting…': '连接中…',
+  'Create a room, or join one with a code.': '创建房间，或使用房间码加入。',
+  'A Minecraft account is required to host or join.':
+      '需要 Minecraft 账户才能创建或加入房间。',
+  'Scan for a LAN world and generate a room code.': '扫描局域网世界并生成房间码。',
+  'Room code': '房间码',
+  'Copy': '复制',
+  'Copy room code': '复制房间码',
+  'Close room': '关闭房间',
+  'Copy direct address': '复制直连地址',
+  'Share this address if “Terracotta LAN” does not appear.':
+      '若“陶瓦联机大厅”没有出现，请分享此地址。',
+  'Return to the room chooser.': '返回房间选择。',
+  'Stop scanning and return to the room chooser.': '停止扫描并返回房间选择。',
+  'Stop creating the room and return to the room chooser.': '停止创建房间并返回房间选择。',
+  'Stop connecting and return to the room chooser.': '停止连接并返回房间选择。',
+  'Disconnect from the room and return to the room chooser.': '断开房间并返回房间选择。',
+  'Minecraft is not running': 'Minecraft 未运行',
+  'Minecraft is running: {name}': 'Minecraft 正在运行：{name}',
+  'Start Minecraft first, open a world and choose “Open to LAN”, then create the room. You can also keep scanning and open the world later.':
+      '请先启动 Minecraft，打开世界并选择“对局域网开放”，然后创建房间。也可以先开始扫描，稍后再开放世界。',
+  'Continue anyway': '仍然继续',
+  'Estimated from both sides’ NAT type. A higher difficulty may take longer to connect.':
+      '根据双方的 NAT 类型估算。难度越高，连接可能需要越久。',
+  'Easiest': '最简单',
+  'Simple': '简单',
+  'Medium': '中等',
+  'Tough': '困难',
+  'The connection failed. You can return and try again.': '连接失败，你可以返回后重试。',
+  'Use a local EasyTier core if the download fails.':
+      '如果下载失败，可使用本地的 EasyTier 核心。',
 
   // Settings.
   'Auto-save': '自动保存',

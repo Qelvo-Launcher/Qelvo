@@ -57,6 +57,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   DependencyInfo dco_decode_box_autoadd_dependency_info(dynamic raw);
 
   @protected
+  double dco_decode_box_autoadd_f_64(dynamic raw);
+
+  @protected
   PlatformInt64 dco_decode_box_autoadd_i_64(dynamic raw);
 
   @protected
@@ -176,6 +179,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   List<TaskInfo> dco_decode_list_task_info(dynamic raw);
 
   @protected
+  List<TerracottaMemberInfo> dco_decode_list_terracotta_member_info(
+    dynamic raw,
+  );
+
+  @protected
   List<VersionInfo> dco_decode_list_version_info(dynamic raw);
 
   @protected
@@ -195,6 +203,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   bool? dco_decode_opt_box_autoadd_bool(dynamic raw);
+
+  @protected
+  double? dco_decode_opt_box_autoadd_f_64(dynamic raw);
 
   @protected
   PlatformInt64? dco_decode_opt_box_autoadd_i_64(dynamic raw);
@@ -222,6 +233,15 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   TaskInfo dco_decode_task_info(dynamic raw);
+
+  @protected
+  TerracottaConfigInfo dco_decode_terracotta_config_info(dynamic raw);
+
+  @protected
+  TerracottaMemberInfo dco_decode_terracotta_member_info(dynamic raw);
+
+  @protected
+  TerracottaStatus dco_decode_terracotta_status(dynamic raw);
 
   @protected
   int dco_decode_u_16(dynamic raw);
@@ -284,6 +304,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   DependencyInfo sse_decode_box_autoadd_dependency_info(
     SseDeserializer deserializer,
   );
+
+  @protected
+  double sse_decode_box_autoadd_f_64(SseDeserializer deserializer);
 
   @protected
   PlatformInt64 sse_decode_box_autoadd_i_64(SseDeserializer deserializer);
@@ -427,6 +450,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   List<TaskInfo> sse_decode_list_task_info(SseDeserializer deserializer);
 
   @protected
+  List<TerracottaMemberInfo> sse_decode_list_terracotta_member_info(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   List<VersionInfo> sse_decode_list_version_info(SseDeserializer deserializer);
 
   @protected
@@ -446,6 +474,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   bool? sse_decode_opt_box_autoadd_bool(SseDeserializer deserializer);
+
+  @protected
+  double? sse_decode_opt_box_autoadd_f_64(SseDeserializer deserializer);
 
   @protected
   PlatformInt64? sse_decode_opt_box_autoadd_i_64(SseDeserializer deserializer);
@@ -473,6 +504,19 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   TaskInfo sse_decode_task_info(SseDeserializer deserializer);
+
+  @protected
+  TerracottaConfigInfo sse_decode_terracotta_config_info(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  TerracottaMemberInfo sse_decode_terracotta_member_info(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  TerracottaStatus sse_decode_terracotta_status(SseDeserializer deserializer);
 
   @protected
   int sse_decode_u_16(SseDeserializer deserializer);
@@ -550,6 +594,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
     DependencyInfo self,
     SseSerializer serializer,
   );
+
+  @protected
+  void sse_encode_box_autoadd_f_64(double self, SseSerializer serializer);
 
   @protected
   void sse_encode_box_autoadd_i_64(
@@ -741,6 +788,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void sse_encode_list_task_info(List<TaskInfo> self, SseSerializer serializer);
 
   @protected
+  void sse_encode_list_terracotta_member_info(
+    List<TerracottaMemberInfo> self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_list_version_info(
     List<VersionInfo> self,
     SseSerializer serializer,
@@ -769,6 +822,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_encode_opt_box_autoadd_bool(bool? self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_opt_box_autoadd_f_64(double? self, SseSerializer serializer);
 
   @protected
   void sse_encode_opt_box_autoadd_i_64(
@@ -805,6 +861,24 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_encode_task_info(TaskInfo self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_terracotta_config_info(
+    TerracottaConfigInfo self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_terracotta_member_info(
+    TerracottaMemberInfo self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_terracotta_status(
+    TerracottaStatus self,
+    SseSerializer serializer,
+  );
 
   @protected
   void sse_encode_u_16(int self, SseSerializer serializer);

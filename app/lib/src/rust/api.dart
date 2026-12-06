@@ -306,6 +306,53 @@ Future<ServerStatusInfo> pingServer({
   required int port,
 }) => RustLib.instance.api.crateApiPingServer(host: host, port: port);
 
+Future<TerracottaConfigInfo> terracottaConfig() =>
+    RustLib.instance.api.crateApiTerracottaConfig();
+
+Future<TerracottaConfigInfo> saveTerracottaConfig({
+  required List<String> publicNodes,
+  String? binaryPath,
+}) => RustLib.instance.api.crateApiSaveTerracottaConfig(
+  publicNodes: publicNodes,
+  binaryPath: binaryPath,
+);
+
+Future<TerracottaStatus> terracottaStatus() =>
+    RustLib.instance.api.crateApiTerracottaStatus();
+
+Future<TerracottaStatus> terracottaRefresh() =>
+    RustLib.instance.api.crateApiTerracottaRefresh();
+
+Future<TerracottaStatus> terracottaEnsureReady() =>
+    RustLib.instance.api.crateApiTerracottaEnsureReady();
+
+Future<TerracottaStatus> terracottaStartHost({
+  required String playerName,
+  required List<String> publicNodes,
+}) => RustLib.instance.api.crateApiTerracottaStartHost(
+  playerName: playerName,
+  publicNodes: publicNodes,
+);
+
+Future<TerracottaStatus> terracottaJoin({
+  required String room,
+  required String playerName,
+  required List<String> publicNodes,
+}) => RustLib.instance.api.crateApiTerracottaJoin(
+  room: room,
+  playerName: playerName,
+  publicNodes: publicNodes,
+);
+
+Future<TerracottaStatus> terracottaReset() =>
+    RustLib.instance.api.crateApiTerracottaReset();
+
+Future<TerracottaStatus> terracottaStop() =>
+    RustLib.instance.api.crateApiTerracottaStop();
+
+Future<TerracottaStatus> terracottaInstall() =>
+    RustLib.instance.api.crateApiTerracottaInstall();
+
 Future<List<TaskInfo>> listTasks() => RustLib.instance.api.crateApiListTasks();
 
 Future<bool> cancelTask({required String id}) =>
