@@ -16,7 +16,9 @@ pub struct Store {
 
 impl Store {
     pub fn new() -> Result<Self> {
-        let project = ProjectDirs::from("dev", "Qelvo", "Qelvo")
+        // Reverse-DNS identity, kept in sync with the platform app id
+        // (bundle identifier / GTK application id): top.helloswx.qelvo.
+        let project = ProjectDirs::from("top", "helloswx", "qelvo")
             .context("cannot determine the Qelvo data directory")?;
         let data_dir = project.data_dir().to_path_buf();
         fs::create_dir_all(&data_dir)?;

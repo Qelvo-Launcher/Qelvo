@@ -1,0 +1,147 @@
+name: Build desktop bundles
+
+# Reusable workflow shared by build.yml (continuous builds) and
+# release.yml (tag builds). It produces one packaged archive per platform.
+
+on:
+  workflow_call:
+    inputs:
+      build_name:
+        description: App version to embed (for example 1.2.3). Defaults to pubspec.yaml.
+        required: false
+        type: string
+        default: ''
+      build_number:
+        description: App build number to embed. Defaults to pubspec.yaml.
+        required: false
+        type: string
+        default: ''
+      retention_days:
+        description: How many days the packaged artifacts are retained.
+        required: false
+        type: number
+        default: 7
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: ${{ matrix.label }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # ubuntu-22.04 keeps the glibc requirement lower than 24.04.
+          - os: ubuntu-22.04
+            label: Linux x64
+            platform: linux
+            artifact: qelvo-linux-x64
+          - os: windows-latest
+            label: Windows x64
+            platform: windows
+            artifact: qelvo-windows-x64
+          - os: macos-latest
+            label: macOS
+            platform: macos
+            artifact: qelvo-macos
+    env:
+      BUILD_NAME: ${{ inputs.build_name }}
+      BUILD_NUMBER: ${{ inputs.build_number }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Read Flutter version from .fvmrc
+        id: fvm
+        shell: bash
+        run: echo "version=$(jq -r '.flutter' .fvmrc)" >> "$GITHUB_OUTPUT"
+
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: ${{ steps.fvm.outputs.version }}
+          channel: stable
+          cache: true
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: app/rust -> target
+
+      - name: Install Linux build dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            clang cmake ninja-build pkg-config libgtk-3-dev liblzma-dev
+
+      - name: Resolve app version
+        id: version
+        shell: bash
+        working-directory: app
+        run: |
+          set -euo pipefail
+          version="${BUILD_NAME:-$(sed -n 's/^version:[[:space:]]*\([^+]*\).*/\1/p' pubspec.yaml)}"
+          if [[ -z "$version" ]]; then
+            echo "::error::Could not determine the app version from pubspec.yaml"
+            exit 1
+          fi
+          echo "value=$version" >> "$GITHUB_OUTPUT"
+
+      - name: Install dependencies
+        working-directory: app
+        run: flutter pub get
+
+      - name: Build ${{ matrix.platform }} release
+        shell: bash
+        working-directory: app
+        run: |
+          set -euo pipefail
+          args=(--release)
+          if [[ -n "${BUILD_NAME:-}" ]]; then
+            args+=(--build-name "$BUILD_NAME")
+          fi
+          if [[ -n "${BUILD_NUMBER:-}" ]]; then
+            args+=(--build-number "$BUILD_NUMBER")
+          fi
+          flutter build ${{ matrix.platform }} "${args[@]}"
+
+      - name: Package (Linux)
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          set -euo pipefail
+          name="qelvo-${{ steps.version.outputs.value }}-linux-x64"
+          mkdir -p dist
+          cp -R app/build/linux/x64/release/bundle "dist/$name"
+          tar -C dist -czf "dist/$name.tar.gz" "$name"
+
+      - name: Package (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $name = "qelvo-${{ steps.version.outputs.value }}-windows-x64"
+          New-Item -ItemType Directory -Force dist | Out-Null
+          Copy-Item -Recurse "app\build\windows\x64\runner\Release" "dist\$name"
+          Compress-Archive -Path "dist\$name" -DestinationPath "dist\$name.zip"
+
+      - name: Package (macOS)
+        if: runner.os == 'macOS'
+        shell: bash
+        run: |
+          set -euo pipefail
+          name="qelvo-${{ steps.version.outputs.value }}-macos-$(uname -m)"
+          mkdir -p dist
+          ditto -c -k --keepParent \
+            "app/build/macos/Build/Products/Release/Qelvo.app" \
+            "dist/$name.zip"
+
+      - name: Upload bundle
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.artifact }}
+          path: dist/*
+          if-no-files-found: error
+          retention-days: ${{ inputs.retention_days }}

@@ -1,0 +1,133 @@
+name: Release
+
+# Build unsigned release bundles for Linux, Windows and macOS, then publish
+# them, together with SHA-256 checksums, as a GitHub release.
+#
+# Trigger a release by pushing a version tag, for example:
+#   git tag v0.2.0 && git push origin v0.2.0
+# or run the workflow manually and provide the version.
+
+on:
+  push:
+    tags:
+      - 'v*.*.*'
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Version to release, without the leading "v" (for example 0.2.0)
+        required: true
+        type: string
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  prepare:
+    name: Prepare release metadata
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      tag: ${{ steps.meta.outputs.tag }}
+      version: ${{ steps.meta.outputs.version }}
+      build_name: ${{ steps.meta.outputs.build_name }}
+      build_number: ${{ steps.meta.outputs.build_number }}
+      prerelease: ${{ steps.meta.outputs.prerelease }}
+    steps:
+      - name: Resolve tag and version
+        id: meta
+        shell: bash
+        env:
+          # Use github.event.inputs so tag pushes (where the inputs context is
+          # not populated) resolve to an empty string instead of failing.
+          INPUT_VERSION: ${{ github.event.inputs.version }}
+          RUN_NUMBER: ${{ github.run_number }}
+        run: |
+          set -euo pipefail
+          if [[ -n "${INPUT_VERSION:-}" ]]; then
+            version="${INPUT_VERSION#v}"
+            tag="v${version}"
+          else
+            tag="${GITHUB_REF_NAME}"
+            version="${tag#v}"
+          fi
+
+          if [[ ! "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+([-+][0-9A-Za-z.-]+)?$ ]]; then
+            echo "::error::'$version' is not a valid semantic version (expected 1.2.3 or 1.2.3-beta.1)"
+            exit 1
+          fi
+
+          # Windows file versions only accept a numeric x.y.z value, so drop
+          # pre-release / build metadata before passing it to Flutter.
+          build_name="${version%%[-+]*}"
+          prerelease=false
+          if [[ "$version" == *-* ]]; then
+            prerelease=true
+          fi
+
+          {
+            echo "tag=$tag"
+            echo "version=$version"
+            echo "build_name=$build_name"
+            echo "build_number=$RUN_NUMBER"
+            echo "prerelease=$prerelease"
+          } >> "$GITHUB_OUTPUT"
+
+  build:
+    name: Build release bundles
+    needs: prepare
+    uses: ./.github/workflows/_build-desktop.yml
+    with:
+      build_name: ${{ needs.prepare.outputs.build_name }}
+      build_number: ${{ needs.prepare.outputs.build_number }}
+      retention_days: 1
+
+  publish:
+    name: Publish GitHub release
+    needs: [prepare, build]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Download bundles
+        uses: actions/download-artifact@v4
+        with:
+          path: dist
+          pattern: qelvo-*
+          merge-multiple: true
+
+      - name: Generate SHA-256 checksums
+        shell: bash
+        working-directory: dist
+        run: |
+          set -euo pipefail
+          sha256sum ./qelvo-* > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+
+      - name: Write job summary
+        shell: bash
+        run: |
+          set -euo pipefail
+          {
+            echo "## Qelvo ${{ needs.prepare.outputs.version }}"
+            echo ""
+            echo "| File | Size |"
+            echo "| --- | ---: |"
+            cd dist
+            for file in qelvo-* SHA256SUMS.txt; do
+              printf '| `%s` | %s |\n' "$file" "$(du -h "$file" | cut -f1)"
+            done
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Create release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ needs.prepare.outputs.tag }}
+          name: Qelvo ${{ needs.prepare.outputs.version }}
+          target_commitish: ${{ github.sha }}
+          prerelease: ${{ needs.prepare.outputs.prerelease == 'true' }}
+          generate_release_notes: true
+          fail_on_unmatched_files: true
+          files: dist/*

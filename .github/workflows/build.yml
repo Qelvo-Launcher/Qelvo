@@ -1,0 +1,30 @@
+name: Build
+
+# Continuous desktop builds: proves the Flutter + Rust app still compiles and
+# links on all three target platforms, and keeps the bundles downloadable.
+
+on:
+  push:
+    branches: [main]
+    paths-ignore:
+      - '**/*.md'
+      - 'LICENSE'
+  pull_request:
+    paths-ignore:
+      - '**/*.md'
+      - 'LICENSE'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  desktop:
+    name: Desktop
+    uses: ./.github/workflows/_build-desktop.yml
+    with:
+      retention_days: 7

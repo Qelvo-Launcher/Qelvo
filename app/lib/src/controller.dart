@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/foundation.dart';
+import 'package:package_info_plus/package_info_plus.dart';
 import 'package:window_manager/legacy.dart';
 
 import 'model.dart';
@@ -63,6 +64,7 @@ class AppController extends ChangeNotifier {
       await RustLib.init();
       final snapshot = await rust.bootstrap();
       _applySnapshot(snapshot);
+      version = await _resolveVersion(snapshot.version);
       _events = rust.eventStream().listen(_onEvent);
       initialized = true;
       notifyListeners();
@@ -73,8 +75,22 @@ class AppController extends ChangeNotifier {
     }
   }
 
+  /// Prefer the version embedded in the platform bundle (pubspec `version` or
+  /// `flutter build --build-name`) so release tags control the displayed
+  /// version. Fall back to the Rust core's version if the platform has no
+  /// package metadata available.
+  Future<String> _resolveVersion(String fallback) async {
+    try {
+      final info = await PackageInfo.fromPlatform();
+      final version = info.version.trim();
+      if (version.isNotEmpty) return version;
+    } catch (_) {
+      // The plugin is best-effort; never let it block startup.
+    }
+    return fallback;
+  }
+
   void _applySnapshot(rt.AppSnapshot snapshot) {
-    version = snapshot.version;
     os = snapshot.os;
     arch = snapshot.arch;
     dataDir = snapshot.dataDir;
