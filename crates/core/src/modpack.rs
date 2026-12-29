@@ -68,7 +68,11 @@ impl ModpackInfo {
 pub fn detect_format(archive: &mut zip::ZipArchive<std::fs::File>) -> Result<(PackFormat, String)> {
     let mut names = Vec::new();
     for index in 0..archive.len() {
-        let name = archive.by_index(index)?.name().to_string();
+        let name = archive
+            .by_index(index)?
+            .name()
+            .map(|n| n.into_owned())
+            .map_err(|e| anyhow::anyhow!("整合包条目名称无效：{e}"))?;
         names.push(name);
     }
     let has = |target: &str| {
@@ -596,7 +600,7 @@ fn archive_has(archive: &mut zip::ZipArchive<std::fs::File>, prefix: &str) -> bo
     (0..archive.len()).any(|i| {
         archive
             .by_index_raw(i)
-            .map(|e| e.name().starts_with(prefix))
+            .map(|e| e.name().is_ok_and(|n| n.starts_with(prefix)))
             .unwrap_or(false)
     })
 }
@@ -633,10 +637,13 @@ pub fn extract_overrides(path: &Path, prefix: &str, target_dir: &Path) -> Result
     let mut count = 0;
     for index in 0..archive.len() {
         let mut entry = archive.by_index(index)?;
+        let name = entry
+            .name()
+            .map(|n| n.into_owned())
+            .map_err(|e| anyhow::anyhow!("整合包条目名称无效：{e}"))?;
         if entry.unix_mode().is_some_and(|m| m & 0o170000 == 0o120000) {
-            bail!("整合包包含符号链接，已拒绝：{}", entry.name());
+            bail!("整合包包含符号链接，已拒绝：{name}");
         }
-        let name = entry.name().to_string();
         let Some(rel_name) = name.strip_prefix(prefix) else {
             continue;
         };

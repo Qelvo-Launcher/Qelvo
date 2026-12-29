@@ -76,17 +76,20 @@ pub fn import_theme_pack(path: &Path) -> Result<ThemePack> {
     let mut found: Option<Vec<u8>> = None;
     for index in 0..archive.len() {
         let mut entry = archive.by_index(index)?;
+        let name = entry
+            .name()
+            .map(|n| n.into_owned())
+            .map_err(|e| anyhow::anyhow!("主题包条目名称无效：{e}"))?;
         if is_symlink(&entry) {
-            bail!("主题包包含符号链接，已拒绝：{}", entry.name());
+            bail!("主题包包含符号链接，已拒绝：{name}");
         }
-        let name = entry.name().to_string();
         let rel = safe_relative_path(name.trim_end_matches('/'))?;
         let normalized = rel.to_string_lossy().replace('\\', "/");
         if entry.is_dir() {
             continue;
         }
         if normalized != THEME_PACK_ENTRY {
-            bail!("主题包包含未知文件，已拒绝：{}", entry.name());
+            bail!("主题包包含未知文件，已拒绝：{name}");
         }
         if entry.size() > MAX_THEME_PACK_ENTRY_BYTES {
             bail!("主题包配置过大，已拒绝");

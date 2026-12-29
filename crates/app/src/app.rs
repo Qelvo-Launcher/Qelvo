@@ -9,7 +9,7 @@ use crate::state::*;
 use crate::theme;
 use gpui_kit::gpui::prelude::*;
 use gpui_kit::gpui::*;
-use gpui_kit_material::icons::{IconName, Symbol};
+use gpui_kit_material::icons::Symbol;
 use gpui_kit_material::prelude::*;
 use qelvo_core::accounts::AuthlibStore;
 use qelvo_core::config::{AppPaths, load_client_id};
@@ -130,6 +130,8 @@ pub struct UiPrefs {
     pub shader_items: Vec<ContentItem>,
     pub settings_preset_loaded: Option<String>,
     pub settings_appearance_loaded: bool,
+    pub authlib_selected_server: Option<String>,
+    pub authlib_logging: bool,
 }
 
 impl Default for UiPrefs {
@@ -165,6 +167,8 @@ impl Default for UiPrefs {
             shader_items: Vec::new(),
             settings_preset_loaded: None,
             settings_appearance_loaded: false,
+            authlib_selected_server: None,
+            authlib_logging: false,
         }
     }
 }
@@ -358,6 +362,14 @@ impl AppView {
             window,
             cx,
         );
+        if let Some(jar) = &settings.authlib_injector {
+            inputs.set(
+                "acct_authlib_injector",
+                jar.to_string_lossy().into_owned(),
+                window,
+                cx,
+            );
+        }
         let status = secrets.warning_message().map(|text| StatusMessage {
             text: text.to_string(),
             error: false,
@@ -951,6 +963,30 @@ impl AppView {
                             true,
                             cx,
                         );
+                    }
+                }
+            }
+            Event::AuthlibLogged { result } => {
+                self.pending_refreshes = self.pending_refreshes.saturating_sub(1);
+                self.ui.authlib_logging = false;
+                match result {
+                    Ok(account) => {
+                        let mut record = AccountRecord::from_core(&account);
+                        record.access_token = account.access_token.clone();
+                        self.persist_account_tokens(&record);
+                        self.current_account = Some(record.id.clone());
+                        self.accounts.push(record);
+                        self.save_accounts(cx);
+                        self.ui.account_error = None;
+                        self.set_status(
+                            "外置账户已登录并保存（令牌存入系统密钥环/内存）",
+                            false,
+                            cx,
+                        );
+                    }
+                    Err(e) => {
+                        self.ui.account_error = Some(e.clone());
+                        self.set_status(e, true, cx);
                     }
                 }
             }
@@ -1630,7 +1666,7 @@ impl Render for AppView {
         let mut title_children: Vec<AnyElement> = Vec::new();
         if layout == LayoutMode::Drawer {
             title_children.push(
-                IconButton::new("title-menu", IconName::ChevronRight.icon(), "打开导航")
+                IconButton::new("title-menu", symbol("menu"), "打开导航")
                     .variant(IconButtonVariant::Standard)
                     .on_click(cx.listener(|this, _, _, cx| {
                         this.drawer_open = !this.drawer_open;

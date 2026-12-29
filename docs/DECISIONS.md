@@ -14,13 +14,18 @@
   GPUI（来源即该仓库 `8c8f858c...`），补丁让整个应用使用这份修改版 GPUI，以匹配组件库
   依赖的 GPUI 接口（例如平台后端与部分渲染/输入 API）。不是我们自行修改 GPUI。
 - **工具链**：固定 `rust-toolchain.toml` 为库要求的 `1.100.1`。
-- **feature 最小化**：`gpui-kit-material` 只启用 `full` 和 `serde`，不启用会编入四套
-  Material Symbols 字体（约 50MB）的 `embedded-symbols`。界面所有图标统一使用 Rounded
-  样式，因此只直接依赖 `gpui-material-symbols-rounded = "=0.1.0"`，启动时用
-  `Asset::Font(Style::Rounded).provide(...)` 注册该字体；这使 release 体积从约 79MB 降到
-  50MB 以内（实测数字见 README/PROGRESS）。`dynamic-color` 包含在 `full` 中。
+- **feature 最小化**：`gpui-kit-material` 只启用实际用到的组件 feature：`buttons`（含
+  `menus`/`progress` 依赖）、`containment`、`dialogs`、`dynamic-color`、`feedback`、`inputs`、
+  `selection`、`window-chrome`、`serde`；不启用 `full`、`adaptive`、`loading`、`navigation`、
+  `pickers`、`shapes`，也不启用会编入四套 Material Symbols 字体（原始约 50MB）的
+  `embedded-symbols`。界面所有图标统一使用 Rounded 样式，因此直接依赖
+  `gpui-material-symbols-rounded = "=0.1.0"`，启动时用
+  `Asset::Font(Style::Rounded).provide(...)` 注册该 15MB 字体；这使 release 体积从约 79MB
+  降到 50MB 以内（实测数字见 README/PROGRESS）。
 - **构建配置**：dev 依赖 `opt-level = 3`（GPUI 在未优化依赖下很慢）；release 开启
-  `lto = "fat"`、`codegen-units = 1`、`strip = true`、`panic = "abort"`，控制体积。
+  `opt-level = "s"`、`lto = "fat"`、`codegen-units = 1`、`strip = true`、`panic = "abort"`，
+  控制体积；这是为了满足 ≤50MB 发布包目标所做的体积/性能权衡（界面交互仍保持响应，实测见
+  README）。
   构建时 Cargo 会提示 `[patch.crates-io]` 中的 `gpui-fast` 未使用：这是库 README 固定
   补丁清单的一部分，未启用 `gpui-kit/gpui-fast` feature，因此保留提示而不启用额外后端。
 - **TLS**：`reqwest` 关闭默认 feature，仅用 `rustls-tls`，不链接系统 OpenSSL。
@@ -72,6 +77,17 @@
   不写入 `settings.json`。
 - **下载源与镜像**：官方源为默认；镜像必须填写 `https://` 且默认关闭，启用后只替换 URL，
   哈希仍来自官方元数据且校验开关固定开启。CurseForge 文件缺少官方 SHA-1 时拒绝下载。
+- **外置登录（authlib-injector）**：认证服务器由用户主动添加（默认强制 HTTPS、界面提示
+  第三方风险、必须先有微软正版账户验证）。登录使用 Yggdrasil `/authserver/authenticate`，
+  密码只用于单次请求、不保存、不写日志，错误信息截断并脱敏；返回的访问令牌按普通账户
+  存入系统密钥环/内存（不写明文）。启动时如果账户属于外置服务器，`prepare_launch_plan`
+  在本机用户配置的 `authlib-injector.jar` 路径上校验 zip/jar 文件头与大小，并生成
+  `-javaagent:<jar>=<url>` 参数。Qelvo **不自动下载** authlib-injector 第三方程序
+  （避免引入无哈希保证的第三方二进制）；未配置 jar 时启动前会给出中文错误。该流程的真实
+  第三方服务器与真实启动注入未验证。
+- **皮肤**：离线账户可设置本地 PNG 皮肤路径用于启动器内预览，并可切换 Classic/Slim
+  模型；皮肤文件仅本机读取，不上传。微软账户的皮肤与披风由官方档案管理，当前没有在
+  启动器内真实渲染 3D 皮肤模型（未验证/已知限制）。
 
 ## 4. 设计相关
 
@@ -102,4 +118,39 @@
 
 ## 6. cargo audit / deny 记录
 
-（将在安装/运行工具后补充；若环境无法获取工具或数据库，会写明“未运行”及原因。）
+### cargo audit（实际运行）
+
+`cargo-audit 0.23.0`，扫描 825 个依赖（RustSec 数据库 1701 条公告）：
+
+- 首次运行发现 `zip 2.6.1` 存在 6 条漏洞公告（RUSTSEC-2026-0429/0368/0369/0367/0545/0548，
+  涉及 zip 解压符号链接/权限/流解析等）。**已升级 `zip` 到 `9.10.1`**，并适配其 `entry.name()`
+  返回 `Result` 的 API（非法条目名按不可信输入拒绝）。升级后重新运行 `cargo audit`：
+  **0 个漏洞，exit 0**。
+- 剩余 5 条“unmaintained”警告均来自传递依赖，无可用修复版本，本项目不直接调用：
+  - `paste 1.0.15`（RUSTSEC-2024-0436）
+  - `ttf-parser 0.25.1`（RUSTSEC-2026-0192）
+  - `zbus_names 4.3.5` / `zvariant 5.15.1` / `zvariant_derive 5.15.1`
+    （RUSTSEC-2026-0371/0370/0372）
+  这些警告保留在 `cargo audit` 输出中，属于上游维护状态提示，不是已知可利用漏洞。
+
+### cargo deny（实际运行）
+
+`cargo-deny 0.22.3`（`deny.toml` 随仓库提交；配置 `targets = x86_64-unknown-linux-gnu`，
+仅显式允许 `https://github.com/mizorewww/gpui-kit-material` git 源，允许 MIT/Apache-2.0/
+BSD/ISC/Unicode-3.0/Zlib/MPL-2.0/BSL-1.0/CC0/CDLA/0BSD 等许可证）：
+
+```
+advisories ok, bans ok, licenses ok, sources ok
+```
+
+- 首次运行拦截了 `enum-iterator`/`enum-iterator-derive` 的 `0BSD` 许可证（已加入允许列表
+  并记录）以及只允许 crates.io 默认源导致的 pinned git 依赖 `source-not-allowed`（已显式
+  只允许 gpui-kit-material 仓库）。
+- 输出 37 条 `warning[duplicate]`（例如 `ashpd`、`base64`、`fontdb`、`hashbrown`、`syn`、
+  `zbus` 等各有两个版本）：来自固定 revision 的 gpui-kit-material 依赖图与其传递依赖
+  版本差异，属于警告而非漏洞；`licenses`/`advisories`/`sources` 均通过，因此保留记录，
+  不强行用 `cargo update` 破坏固定补丁的兼容性。
+- `--offline` 运行使用本地缓存的 advisory 数据库与 `cargo metadata --filter-platform`
+  输出（首次非离线 `cargo fetch` 会尝试下载未使用的 Windows 目标依赖，故 CI/本机验证采用
+  Linux 目标过滤），完整命令与输出见 README。
+

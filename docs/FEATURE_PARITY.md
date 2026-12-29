@@ -41,8 +41,8 @@
 | 常见登录错误中文解释/解决办法 | `account.failed.*` | 5 | 已验证 | `AuthError` 中文标题/解释/解决与打码测试覆盖 |
 | 多账户切换/刷新/删除 | `account` | 5 | 已完成（未验证） | 单元测试覆盖账户持久化；界面已实现并截图，完整刷新（真实微软）需手动验收 |
 | 离线账户（自定义 UUID） | `account.create.offline` | 10 | 已完成（未验证） | 代码与测试覆盖所有权门槛与自定义 UUID；界面交互未逐一点击验证 |
-| 外置登录 authlib-injector | `account.create.authlibInjector` | 10 | 已完成（未验证） | 认证服务器添加/URL 校验/元数据读取有测试；真实第三方服务器联调未验证 |
-| 皮肤预览与离线皮肤设置 | `account.cape` | 10 | 已完成（未验证） | 账户卡片展示皮肤模型标记与切换按钮；真实皮肤渲染/上传未实现与未验证 |
+| 外置登录 authlib-injector | `account.create.authlibInjector` | 10 | 已完成（未验证） | 添加认证服务器（HTTPS 校验、所有权门槛）、Yggdrasil 用户名/密码登录（模拟 HTTP 测试覆盖成功与 403 脱敏错误）、本机 authlib-injector.jar 路径配置与 `-javaagent` 注入参数测试均已实现；真实第三方认证服务器与真实启动注入未验证，需要你提供可信的 authlib-injector.jar 并联调 |
+| 皮肤预览与离线皮肤设置 | `account.cape` | 10 | 已完成（未验证） | 离线账户可选择 Classic/Slim 模型并指定本地 PNG 皮肤纹理预览（不上传）；微软账户皮肤由官方档案管理（在线皮肤模型渲染未实现）；本地图片显示需在真实桌面手动确认 |
 | 不绕过正版验证 | 安全 | 5 | 已验证 | 离线/外置添加均要求已有微软正版验证；无绕过验证代码路径 |
 
 ## 2. 版本与下载（HMCL `ui/download`, `game`）

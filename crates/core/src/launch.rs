@@ -394,13 +394,16 @@ pub fn extract_natives(jars: &[NativeJar], natives_dir: &Path) -> Result<usize> 
             if entry.is_dir() {
                 continue;
             }
+            let name = entry
+                .name()
+                .map(|n| n.into_owned())
+                .map_err(|e| anyhow::anyhow!("原生库条目名称无效：{e}"))?;
             if entry
                 .unix_mode()
                 .is_some_and(|mode| mode & 0o170000 == 0o120000)
             {
-                bail!("原生库包含符号链接，已拒绝：{}", entry.name());
+                bail!("原生库包含符号链接，已拒绝：{name}");
             }
-            let name = entry.name().to_string();
             if name.starts_with("META-INF/") {
                 continue;
             }

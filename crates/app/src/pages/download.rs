@@ -675,16 +675,12 @@ impl AppView {
                     .child(div().w(px(170.)).child(text_field(
                         "download-search-game-version",
                         self.inputs.entity("search_game_version"),
-                        "游戏版本（如 1.21.1）",
+                        "游戏版本",
                     )))
                     .child(div().w(px(180.)).child(text_field(
                         "download-search-category",
                         self.inputs.entity("search_category"),
-                        if is_curse {
-                            "CurseForge 类别 ID（可选）"
-                        } else {
-                            "Modrinth 类别（如 optimization）"
-                        },
+                        if is_curse { "类别 ID" } else { "类别" },
                     ))),
             );
         let mut sort_row = div()

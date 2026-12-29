@@ -103,8 +103,11 @@ pub fn text_field(
     state: &Entity<InputState>,
     label: impl Into<SharedString>,
 ) -> TextField {
+    // Material TextField defaults to a fixed 210dp width and flex-shrink 0;
+    // fill the wrapper instead so flex_1 / explicit widths in pages control layout.
     TextField::new(id, state)
         .label(label)
         .outlined()
         .density(TextFieldDensity::Compact)
+        .w_full()
 }

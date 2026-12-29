@@ -575,6 +575,7 @@ impl AppView {
         .density(ListDensity::Compact)
         .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
             this.sidebar_activate(action.clone(), window, cx);
+            this.drawer_open = false;
             cx.notify();
         }))
     }
@@ -593,6 +594,7 @@ impl AppView {
             .child(item.label.clone());
         button.on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
             this.sidebar_activate(action.clone(), window, cx);
+            this.drawer_open = false;
             cx.notify();
         }))
     }

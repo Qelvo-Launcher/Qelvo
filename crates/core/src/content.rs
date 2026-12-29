@@ -269,7 +269,10 @@ fn validate_archive(path: &Path, kind: ContentKind) -> Result<()> {
     let mut archive = zip::ZipArchive::new(file).context("不是有效的 zip/jar 压缩包")?;
     for index in 0..archive.len() {
         let entry = archive.by_index(index)?;
-        let name = entry.name().to_string();
+        let name = entry
+            .name()
+            .map(|n| n.into_owned())
+            .map_err(|e| anyhow::anyhow!("压缩包条目名称无效：{e}"))?;
         if entry.unix_mode().is_some_and(|m| m & 0o170000 == 0o120000) {
             bail!("压缩包包含符号链接，已拒绝：{name}");
         }
@@ -500,13 +503,16 @@ pub fn extract_zip_safe(archive_path: &Path, target_dir: &Path) -> Result<usize>
     let mut count = 0usize;
     for index in 0..archive.len() {
         let mut entry = archive.by_index(index)?;
+        let name = entry
+            .name()
+            .map(|n| n.into_owned())
+            .map_err(|e| anyhow::anyhow!("压缩包条目名称无效：{e}"))?;
         if entry.unix_mode().is_some_and(|m| m & 0o170000 == 0o120000) {
-            bail!("压缩包包含符号链接，已拒绝解压：{}", entry.name());
+            bail!("压缩包包含符号链接，已拒绝解压：{name}");
         }
         if entry.is_dir() {
             continue;
         }
-        let name = entry.name().to_string();
         let rel = safe_relative_path(&name)?;
         let dest = safe_join(target_dir, &rel.to_string_lossy())?;
         if let Some(parent) = dest.parent() {

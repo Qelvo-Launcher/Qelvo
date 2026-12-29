@@ -1595,7 +1595,7 @@ impl AppView {
                         div().flex_1().min_w(px(200.)).child(text_field(
                             "settings-proxy-url-field",
                             self.inputs.entity("settings_proxy_url"),
-                            t::SETTINGS_PROXY_URL_PH,
+                            t::SETTINGS_PROXY_URL,
                         )),
                     )
                     .child(

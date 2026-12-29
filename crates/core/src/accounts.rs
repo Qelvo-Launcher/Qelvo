@@ -975,6 +975,123 @@ pub async fn fetch_authlib_metadata(
     bail!("响应不是 authlib-injector 元数据（缺少 meta 字段）")
 }
 
+/// Authenticate against an authlib-injector (Yggdrasil) server using
+/// username/password. The returned account carries the server URL so the
+/// launcher can inject the authlib-injector agent at launch. Passwords and
+/// tokens are never logged; server error messages are capped and redacted.
+pub async fn authlib_authenticate(
+    client: &reqwest::Client,
+    server_url: &str,
+    username: &str,
+    password: &str,
+    allow_insecure_http: bool,
+) -> Result<MinecraftAccount> {
+    let url = validate_authlib_url(server_url, allow_insecure_http)?;
+    let username = username.trim();
+    if username.is_empty() {
+        bail!("外置登录用户名不能为空");
+    }
+    if password.is_empty() {
+        bail!("外置登录密码不能为空");
+    }
+    let endpoint = format!("{url}/authserver/authenticate");
+    let payload = serde_json::json!({
+        "agent": {"name": "Minecraft", "version": 1},
+        "username": username,
+        "password": password,
+        "requestUser": false
+    });
+    let response = client
+        .post(&endpoint)
+        .header("Accept", "application/json")
+        .json(&payload)
+        .send()
+        .await
+        .context("无法连接认证服务器")?;
+    let status = response.status();
+    let text = response.text().await.unwrap_or_default();
+    if !status.is_success() {
+        let message = serde_json::from_str::<serde_json::Value>(&text)
+            .ok()
+            .and_then(|v| {
+                v.get("errorMessage")
+                    .and_then(|m| m.as_str())
+                    .map(String::from)
+            })
+            .map(|m| {
+                let m: String = m.chars().take(200).collect();
+                redact_exact(&m, &[password.to_string(), username.to_string()])
+            })
+            .unwrap_or_default();
+        let code = status.as_u16();
+        match code {
+            403 => bail!(
+                "外置登录失败：用户名或密码错误（部分认证服务器要求填写邮箱作为用户名）。（HTTP 403）"
+            ),
+            429 => bail!("外置登录失败：请求过于频繁，请稍后重试。（HTTP 429）"),
+            _ => bail!("外置登录失败（HTTP {code}）：{message}"),
+        }
+    }
+    let body: serde_json::Value =
+        serde_json::from_str(&text).context("认证服务器返回的不是有效 JSON")?;
+    let token = body
+        .get("accessToken")
+        .and_then(serde_json::Value::as_str)
+        .filter(|s| !s.is_empty())
+        .context("认证服务器没有返回 accessToken")?
+        .to_string();
+    let profile = body
+        .get("selectedProfile")
+        .and_then(serde_json::Value::as_object)
+        .context("该账户在此认证服务器上没有可用的游戏角色（selectedProfile 为空）")?;
+    let name = profile
+        .get("name")
+        .and_then(serde_json::Value::as_str)
+        .filter(|s| !s.is_empty())
+        .unwrap_or(username)
+        .to_string();
+    let raw_uuid = profile
+        .get("id")
+        .and_then(serde_json::Value::as_str)
+        .context("认证服务器没有返回角色 UUID")?;
+    let uuid = normalize_uuid(raw_uuid)?;
+    Ok(MinecraftAccount {
+        username: name,
+        uuid,
+        access_token: token,
+        refresh_token: String::new(),
+        xuid: String::new(),
+        user_type: "mojang".into(),
+        skin_model: "classic".into(),
+        skins: Vec::new(),
+        capes: Vec::new(),
+        offline: false,
+        authlib_server: Some(url),
+    })
+}
+
+/// Build the JVM argument that injects a user-supplied authlib-injector jar
+/// for an external authentication server. The jar is untrusted input: only a
+/// readable zip/jar header is accepted here; running it requires the explicit
+/// path configured by the user in settings.
+pub fn authlib_injector_arg(jar: &std::path::Path, server_url: &str) -> Result<String> {
+    let url = validate_authlib_url(server_url, false)?;
+    if !jar.is_file() {
+        bail!(
+            "找不到 authlib-injector.jar：{}。请在“账户列表 → 认证服务器”中填写你信任的 authlib-injector.jar 路径。",
+            jar.display()
+        );
+    }
+    let bytes = std::fs::read(jar).with_context(|| format!("无法读取 {}", jar.display()))?;
+    if bytes.len() < 4 || &bytes[..2] != b"PK" {
+        bail!("authlib-injector.jar 不是有效的 jar/zip 文件");
+    }
+    if bytes.len() > 64 * 1024 * 1024 {
+        bail!("authlib-injector.jar 过大（超过 64 MiB），已拒绝");
+    }
+    Ok(format!("-javaagent:{}={}", jar.display(), url))
+}
+
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub struct AuthlibStore {
     pub servers: Vec<AuthlibServer>,
@@ -1449,5 +1566,94 @@ mod tests {
         assert!(public.access_token.is_empty());
         assert!(public.refresh_token.is_empty());
         assert_eq!(public.username, "Tester");
+    }
+
+    #[test]
+    fn authlib_injector_arg_validates_jar_and_url() {
+        let dir = std::env::temp_dir().join(format!("qelvo-authlib-test-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let jar = dir.join("authlib-injector.jar");
+        std::fs::write(&jar, b"PK\x03\x04dummy").unwrap();
+        let arg = authlib_injector_arg(&jar, "https://auth.example.com/api/yggdrasil").unwrap();
+        assert!(arg.starts_with("-javaagent:"));
+        assert!(arg.ends_with("=https://auth.example.com/api/yggdrasil"));
+        assert!(authlib_injector_arg(&jar, "http://auth.example.com").is_err());
+        let bad = dir.join("bad.jar");
+        std::fs::write(&bad, b"not a zip").unwrap();
+        assert!(authlib_injector_arg(&bad, "https://auth.example.com").is_err());
+        assert!(
+            authlib_injector_arg(&dir.join("missing.jar"), "https://auth.example.com").is_err()
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[tokio::test]
+    async fn authlib_authenticate_uses_yggdrasil_endpoint_and_parses_profile() {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        use tokio::net::TcpListener;
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let handle = tokio::spawn(async move {
+            let (mut socket, _) = listener.accept().await.unwrap();
+            let mut buf = vec![0u8; 8192];
+            let n = socket.read(&mut buf).await.unwrap();
+            let request = String::from_utf8_lossy(&buf[..n]).to_string();
+            assert!(request.starts_with("POST /authserver/authenticate"));
+            assert!(request.contains("hunter2-secret"));
+            let body = r#"{"accessToken":"tok-123","selectedProfile":{"id":"12345678123456781234567812345678","name":"Alex"}}"#;
+            let resp = format!(
+                "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                body.len(),
+                body
+            );
+            socket.write_all(resp.as_bytes()).await.unwrap();
+        });
+        let client = reqwest::Client::builder().no_proxy().build().unwrap();
+        let http_url = format!("http://127.0.0.1:{port}");
+        // Insecure HTTP is only accepted when explicitly allowed.
+        assert!(
+            authlib_authenticate(&client, &http_url, "alex", "hunter2-secret", false)
+                .await
+                .is_err()
+        );
+        let account = authlib_authenticate(&client, &http_url, "alex", "hunter2-secret", true)
+            .await
+            .unwrap();
+        assert_eq!(account.username, "Alex");
+        assert_eq!(account.uuid, "12345678-1234-5678-1234-567812345678");
+        assert_eq!(account.access_token, "tok-123");
+        assert_eq!(account.authlib_server.as_deref(), Some(http_url.as_str()));
+        assert!(!account.offline);
+        handle.abort();
+
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let handle = tokio::spawn(async move {
+            let (mut socket, _) = listener.accept().await.unwrap();
+            let mut buf = vec![0u8; 8192];
+            let _ = socket.read(&mut buf).await;
+            let body = r#"{"error":"ForbiddenOperationException","errorMessage":"bad hunter2-secret or alex"}"#;
+            let resp = format!(
+                "HTTP/1.1 403 Forbidden\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                body.len(),
+                body
+            );
+            socket.write_all(resp.as_bytes()).await.unwrap();
+        });
+        let err = authlib_authenticate(
+            &client,
+            &format!("http://127.0.0.1:{port}"),
+            "alex",
+            "hunter2-secret",
+            true,
+        )
+        .await
+        .unwrap_err()
+        .to_string();
+        assert!(err.contains("用户名或密码错误"));
+        assert!(!err.contains("hunter2-secret"));
+        assert!(!err.contains("alex"));
+        handle.abort();
     }
 }

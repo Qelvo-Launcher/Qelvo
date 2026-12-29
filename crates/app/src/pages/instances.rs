@@ -197,6 +197,158 @@ impl AppView {
             t::INSTANCES_SEARCH_PH,
         )));
 
+        if selected_folder.is_some() {
+            // Instances list.
+            column = column.child(ui::section_title("实例"));
+            if instances.is_empty() {
+                column = column.child(ui::empty_state(
+                    "instances-empty",
+                    t::INSTANCES_EMPTY_FOLDER,
+                ));
+            } else {
+                for (index, instance) in instances.iter().enumerate() {
+                    let id_open = instance.id.clone();
+                    let id_launch = instance.id.clone();
+                    let current = self.current_instance.as_deref() == Some(instance.id.as_str());
+                    let loader = instance
+                        .loader
+                        .as_ref()
+                        .map(|l| format!("{} {}", l.kind.label(), l.version))
+                        .unwrap_or_else(|| "原版".to_string());
+                    let last = instance
+                        .last_played
+                        .map(|ms| {
+                            let secs =
+                                (qelvo_core::instances::now_millis() as i64 - ms).max(0) / 1000;
+                            if secs < 60 {
+                                format!("{secs} 秒前")
+                            } else if secs < 3600 {
+                                format!("{} 分钟前", secs / 60)
+                            } else if secs < 86_400 {
+                                format!("{} 小时前", secs / 3600)
+                            } else {
+                                format!("{} 天前", secs / 86_400)
+                            }
+                        })
+                        .unwrap_or_else(|| t::INSTANCES_NEVER.to_string());
+                    let mut buttons = div().flex().items_center().gap(rem(4.)).flex_wrap().child(
+                        MaterialButton::new(("instance-open", index))
+                            .variant(ButtonVariant::Tonal)
+                            .button_size(ButtonSize::Small)
+                            .child(t::OPEN)
+                            .on_click(cx.listener(move |this, _, _, cx| {
+                                this.current_instance = Some(id_open.clone());
+                                this.refresh_instance_data(cx);
+                                this.navigate(Page::Manage(ManageTab::GameSettings), cx);
+                            })),
+                    );
+                    buttons = buttons.child(
+                        MaterialButton::new(("instance-launch", index))
+                            .variant(ButtonVariant::Filled)
+                            .button_size(ButtonSize::Small)
+                            .icon(crate::app::symbol("play_arrow"))
+                            .child(t::HOME_LAUNCH)
+                            .on_click(cx.listener(move |this, _, _, cx| {
+                                this.current_instance = Some(id_launch.clone());
+                                this.launch_selected(cx);
+                            })),
+                    );
+                    if !listed_versions.iter().any(|v| v == &instance.version_id) {
+                        let version_for_import = instance.version_id.clone();
+                        let folder_for_import = instance.folder_id.clone();
+                        buttons = buttons.child(
+                            MaterialButton::new(("instance-reimport", index))
+                                .variant(ButtonVariant::Text)
+                                .button_size(ButtonSize::Small)
+                                .child("重新导入版本")
+                                .on_click(cx.listener(move |this, _, _, cx| {
+                                    match this
+                                        .store
+                                        .import_version_dir(&folder_for_import, &version_for_import)
+                                    {
+                                        Ok(instance_id) => {
+                                            this.current_instance = Some(instance_id);
+                                            this.save_store(cx);
+                                            this.refresh_instances(cx);
+                                            this.set_status(
+                                                format!("已重新导入版本 {}", version_for_import),
+                                                false,
+                                                cx,
+                                            );
+                                        }
+                                        Err(e) => this.set_status(
+                                            format!("{}：{e}", t::ERROR_PREFIX),
+                                            true,
+                                            cx,
+                                        ),
+                                    }
+                                })),
+                        );
+                    }
+                    column = column.child(
+                        ui::card(("instance-card", index))
+                            .p(rem(12.))
+                            .when(current, |c| c.selected(true))
+                            .child(
+                                div()
+                                    .flex()
+                                    .items_center()
+                                    .justify_between()
+                                    .gap(rem(12.))
+                                    .flex_wrap()
+                                    .child(
+                                        div()
+                                            .flex()
+                                            .flex_col()
+                                            .gap(rem(2.))
+                                            .min_w(px(200.))
+                                            .child(
+                                                div()
+                                                    .flex()
+                                                    .items_center()
+                                                    .gap(rem(8.))
+                                                    .child(
+                                                        div()
+                                                            .text_size(rem(15.))
+                                                            .font_weight(FontWeight::MEDIUM)
+                                                            .child(instance.name.clone()),
+                                                    )
+                                                    .when(current, |d| {
+                                                        d.child(
+                                                            div()
+                                                                .px(rem(8.))
+                                                                .rounded_full()
+                                                                .bg(color(
+                                                                    ColorRole::PRIMARY_CONTAINER,
+                                                                ))
+                                                                .text_color(color(
+                                                                    ColorRole::ON_PRIMARY_CONTAINER,
+                                                                ))
+                                                                .text_size(rem(11.))
+                                                                .child("当前"),
+                                                        )
+                                                    }),
+                                            )
+                                            .child(ui::secondary(format!(
+                                                "{} · {} · 上次启动：{} · {}",
+                                                instance.version_id,
+                                                loader,
+                                                last,
+                                                match instance.kind {
+                                                    Some(qelvo_core::instances::InstanceKind::Vanilla) => "原版实例",
+                                                    Some(qelvo_core::instances::InstanceKind::Modded) => "模组实例",
+                                                    Some(qelvo_core::instances::InstanceKind::Modpack { format }) => format.label(),
+                                                    None => "实例",
+                                                }
+                                            ))),
+                                    )
+                                    .child(buttons),
+                            ),
+                    );
+                }
+            }
+        }
+
         // Folder list in content area as well (useful on narrow layouts).
         let mut folder_card = ui::card("instances-folders-card")
             .p(rem(16.))
@@ -369,136 +521,6 @@ impl AppView {
                     .child(versions_row);
             }
             column = column.child(new_card);
-
-            // Instances list.
-            column = column.child(ui::section_title("实例"));
-            if instances.is_empty() {
-                column = column.child(ui::empty_state(
-                    "instances-empty",
-                    t::INSTANCES_EMPTY_FOLDER,
-                ));
-            } else {
-                for (index, instance) in instances.iter().enumerate() {
-                    let id_open = instance.id.clone();
-                    let id_launch = instance.id.clone();
-                    let id_import = instance.id.clone();
-                    let current = self.current_instance.as_deref() == Some(instance.id.as_str());
-                    let loader = instance
-                        .loader
-                        .as_ref()
-                        .map(|l| format!("{} {}", l.kind.label(), l.version))
-                        .unwrap_or_else(|| "原版".to_string());
-                    let last = instance
-                        .last_played
-                        .map(|ms| {
-                            let secs =
-                                (qelvo_core::instances::now_millis() as i64 - ms).max(0) / 1000;
-                            if secs < 60 {
-                                format!("{secs} 秒前")
-                            } else if secs < 3600 {
-                                format!("{} 分钟前", secs / 60)
-                            } else if secs < 86_400 {
-                                format!("{} 小时前", secs / 3600)
-                            } else {
-                                format!("{} 天前", secs / 86_400)
-                            }
-                        })
-                        .unwrap_or_else(|| t::INSTANCES_NEVER.to_string());
-                    let mut buttons = div().flex().items_center().gap(rem(4.)).flex_wrap().child(
-                        MaterialButton::new(("instance-open", index))
-                            .variant(ButtonVariant::Tonal)
-                            .button_size(ButtonSize::Small)
-                            .child(t::OPEN)
-                            .on_click(cx.listener(move |this, _, _, cx| {
-                                this.current_instance = Some(id_open.clone());
-                                this.refresh_instance_data(cx);
-                                this.navigate(Page::Manage(ManageTab::GameSettings), cx);
-                            })),
-                    );
-                    buttons = buttons.child(
-                        MaterialButton::new(("instance-launch", index))
-                            .variant(ButtonVariant::Filled)
-                            .button_size(ButtonSize::Small)
-                            .icon(crate::app::symbol("play_arrow"))
-                            .child(t::HOME_LAUNCH)
-                            .on_click(cx.listener(move |this, _, _, cx| {
-                                this.current_instance = Some(id_launch.clone());
-                                this.launch_selected(cx);
-                            })),
-                    );
-                    if !listed_versions.iter().any(|v| v == &instance.version_id) {
-                        buttons = buttons.child(
-                            MaterialButton::new(("instance-reimport", index))
-                                .variant(ButtonVariant::Text)
-                                .button_size(ButtonSize::Small)
-                                .child("重新导入版本")
-                                .on_click(cx.listener(move |this, _, _, cx| {
-                                    let _ = &id_import;
-                                    this.set_status("版本文件缺失：请检查 versions 目录", true, cx);
-                                })),
-                        );
-                    }
-                    column = column.child(
-                        ui::card(("instance-card", index))
-                            .p(rem(12.))
-                            .when(current, |c| c.selected(true))
-                            .child(
-                                div()
-                                    .flex()
-                                    .items_center()
-                                    .justify_between()
-                                    .gap(rem(12.))
-                                    .flex_wrap()
-                                    .child(
-                                        div()
-                                            .flex()
-                                            .flex_col()
-                                            .gap(rem(2.))
-                                            .min_w(px(200.))
-                                            .child(
-                                                div()
-                                                    .flex()
-                                                    .items_center()
-                                                    .gap(rem(8.))
-                                                    .child(
-                                                        div()
-                                                            .text_size(rem(15.))
-                                                            .font_weight(FontWeight::MEDIUM)
-                                                            .child(instance.name.clone()),
-                                                    )
-                                                    .when(current, |d| {
-                                                        d.child(
-                                                            div()
-                                                                .px(rem(8.))
-                                                                .rounded_full()
-                                                                .bg(color(
-                                                                    ColorRole::PRIMARY_CONTAINER,
-                                                                ))
-                                                                .text_color(color(
-                                                                    ColorRole::ON_PRIMARY_CONTAINER,
-                                                                ))
-                                                                .text_size(rem(11.))
-                                                                .child("当前"),
-                                                        )
-                                                    }),
-                                            )
-                                            .child(ui::secondary(format!(
-                                                "{} · {} · {} {} · 上次启动：{}",
-                                                instance.version_id,
-                                                loader,
-                                                t::INSTANCES_LAST_PLAYED,
-                                                last,
-                                                instance
-                                                    .kind
-                                                    .map(|k| format!("{k:?}"))
-                                                    .unwrap_or_default()
-                                            ))),
-                                    )
-                                    .child(buttons),
-                            ),
-                    );
-                }
-            }
         }
 
         // Add folder card.

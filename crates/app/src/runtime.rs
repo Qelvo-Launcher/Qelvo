@@ -143,6 +143,9 @@ pub enum Event {
         loader: LoaderKind,
         result: Result<Vec<AvailableLoader>, String>,
     },
+    AuthlibLogged {
+        result: Result<MinecraftAccount, String>,
+    },
     ModpackInspected {
         path: PathBuf,
         result: Result<ModpackInfo, String>,
@@ -203,6 +206,12 @@ pub enum Command {
         client_id: String,
         http: reqwest::Client,
         cancel: CancellationToken,
+    },
+    AuthlibLogin {
+        server_url: String,
+        username: String,
+        password: String,
+        http: reqwest::Client,
     },
     RefreshAccount {
         account_id: String,
@@ -543,6 +552,23 @@ async fn handle_command(
                     });
                 }
             }
+        }
+        Command::AuthlibLogin {
+            server_url,
+            username,
+            password,
+            http,
+        } => {
+            let result = qelvo_core::accounts::authlib_authenticate(
+                &http,
+                &server_url,
+                &username,
+                &password,
+                false,
+            )
+            .await
+            .map_err(|e| e.to_string());
+            let _ = tx.send(Event::AuthlibLogged { result });
         }
         Command::RefreshAccount {
             account_id,
@@ -1223,6 +1249,15 @@ pub fn prepare_launch_plan(
             }
             qelvo_core::settings::QuickPlayConfig::Realms(s) => QuickPlay::Realms(s.clone()),
         });
+    let mut extra_jvm_args = game_settings.jvm_args.clone();
+    if let Some(server) = &account.authlib_server {
+        let jar = settings.authlib_injector.as_ref().ok_or_else(|| {
+            "该账户使用外置登录，但尚未配置 authlib-injector.jar。请在“账户列表 → 认证服务器”中填写你信任的 authlib-injector.jar 路径".to_string()
+        })?;
+        let arg =
+            qelvo_core::accounts::authlib_injector_arg(jar, server).map_err(|e| e.to_string())?;
+        extra_jvm_args.insert(0, arg);
+    }
     let cfg = LaunchConfig {
         version_id: version.id.clone(),
         version_type: version.version_type.clone(),
@@ -1235,7 +1270,7 @@ pub fn prepare_launch_plan(
         java_executable: java_path,
         memory_mb: Some(memory),
         min_memory_mb: None,
-        extra_jvm_args: game_settings.jvm_args.clone(),
+        extra_jvm_args,
         extra_game_args: game_settings.game_args.clone(),
         env: game_settings.env.clone(),
         window,

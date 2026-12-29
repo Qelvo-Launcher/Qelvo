@@ -21,6 +21,8 @@ pub struct AccountRecord {
     #[serde(default)]
     pub skin_model: String,
     #[serde(default)]
+    pub skin_path: Option<std::path::PathBuf>,
+    #[serde(default)]
     pub xuid: Option<String>,
     #[serde(skip)]
     pub access_token: String,
@@ -78,6 +80,7 @@ impl AccountRecord {
             uuid: account.uuid.clone(),
             kind,
             skin_model: account.skin_model.clone(),
+            skin_path: None,
             xuid: (!account.xuid.is_empty()).then(|| account.xuid.clone()),
             access_token: account.access_token.clone(),
             refresh_token: account.refresh_token.clone(),

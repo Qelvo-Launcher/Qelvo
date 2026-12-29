@@ -8,6 +8,10 @@ use std::collections::HashMap;
 pub const FIELDS: &[(&str, &str)] = &[
     ("acct_authlib_name", ""),
     ("acct_authlib_url", ""),
+    ("acct_authlib_user", ""),
+    ("acct_authlib_pass", ""),
+    ("acct_authlib_injector", ""),
+    ("acct_skin_path", ""),
     ("acct_offline_name", ""),
     ("acct_offline_uuid", ""),
     ("inst_search", ""),

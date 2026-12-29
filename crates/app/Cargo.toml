@@ -13,7 +13,7 @@ path = "src/main.rs"
 qelvo-core.workspace = true
 gpui-kit.workspace = true
 gpui-base.workspace = true
-gpui-kit-material = { workspace = true, features = ["full", "serde"] }
+gpui-kit-material = { workspace = true, features = ["buttons", "containment", "dialogs", "dynamic-color", "feedback", "inputs", "selection", "window-chrome", "serde"] }
 gpui-material-symbols-rounded.workspace = true
 anyhow.workspace = true
 serde.workspace = true

@@ -421,6 +421,9 @@ pub struct LauncherSettings {
     pub download: DownloadSettings,
     pub appearance: AppearanceSettings,
     pub java_installations: Vec<JavaInstallation>,
+    /// User-supplied authlib-injector.jar used for external authentication.
+    #[serde(default)]
+    pub authlib_injector: Option<PathBuf>,
     pub presets: Vec<GamePreset>,
     pub active_preset_id: String,
     pub log_window: LogWindowSettings,
@@ -435,6 +438,7 @@ impl Default for LauncherSettings {
             download: DownloadSettings::default(),
             appearance: AppearanceSettings::default(),
             java_installations: Vec::new(),
+            authlib_injector: None,
             presets: vec![GamePreset {
                 id: "default".into(),
                 name: "默认预设".into(),

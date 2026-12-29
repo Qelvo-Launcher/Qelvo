@@ -1338,6 +1338,7 @@ impl AppView {
                 )
                 .child(
                     MaterialSwitch::new("log-auto-scroll", t::LOG_AUTO_SCROLL)
+                        .show_label(true)
                         .checked(auto_scroll)
                         .on_change(cx.listener(|this, value: &bool, _, cx| {
                             this.logs.auto_scroll = *value;
@@ -1347,6 +1348,7 @@ impl AppView {
                 )
                 .child(
                     MaterialSwitch::new("log-wrap", t::LOG_WRAP)
+                        .show_label(true)
                         .checked(wrap)
                         .on_change(cx.listener(|this, value: &bool, _, cx| {
                             this.logs.wrap = *value;
@@ -1356,6 +1358,7 @@ impl AppView {
                 )
                 .child(
                     MaterialSwitch::new("log-on-top", t::LOG_ALWAYS_ON_TOP)
+                        .show_label(true)
                         .checked(always_on_top)
                         .on_change(cx.listener(|this, value: &bool, _, cx| {
                             this.logs.always_on_top = *value;
