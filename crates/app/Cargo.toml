@@ -1,0 +1,23 @@
+[package]
+name = "qelvo-app"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[[bin]]
+name = "qelvo"
+path = "src/main.rs"
+
+[dependencies]
+qelvo-core.workspace = true
+gpui-kit.workspace = true
+gpui-base.workspace = true
+gpui-kit-material = { workspace = true, features = ["full", "serde"] }
+gpui-material-symbols-rounded.workspace = true
+anyhow.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+tokio.workspace = true
+reqwest.workspace = true
+url.workspace = true

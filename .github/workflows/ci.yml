@@ -1,0 +1,88 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  linux:
+    name: Linux (fmt / clippy / test / release)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Linux system libraries
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            build-essential pkg-config cmake \
+            libwayland-dev libxkbcommon-dev libxkbcommon-x11-dev \
+            libx11-xcb-dev libxcb1-dev libxcb-xkb-dev libxcb-randr0-dev \
+            libxcb-render0-dev libxcb-shape0-dev libxcb-xfixes0-dev \
+            libxcb-present-dev libxcb-dri2-0-dev libxcb-dri3-dev \
+            libfontconfig1-dev libfreetype-dev libvulkan-dev \
+            libsecret-1-dev libssl-dev
+      - name: Install pinned Rust toolchain
+        uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: 1.100.1
+          components: rustfmt, clippy
+      - uses: Swatinem/rust-cache@v2
+      - name: Format check
+        run: cargo fmt --check
+      - name: Clippy
+        run: cargo clippy --all-targets -- -D warnings
+      - name: Tests
+        run: cargo test --workspace
+      - name: Release build
+        run: cargo build -p qelvo-app --release
+      - name: Package size check (<= 50MB)
+        run: |
+          size=$(stat -c%s target/release/qelvo)
+          echo "qelvo size: $size bytes ($((size / 1024 / 1024)) MiB)"
+          test "$size" -le 52428800
+
+  windows:
+    name: Windows (test / release)
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install pinned Rust toolchain
+        uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: 1.100.1
+          components: rustfmt, clippy
+      - uses: Swatinem/rust-cache@v2
+      - name: Tests
+        run: cargo test --workspace
+      - name: Release build
+        run: cargo build -p qelvo-app --release
+      - name: Package size check (<= 50MB)
+        shell: pwsh
+        run: |
+          $size = (Get-Item target/release/qelvo.exe).Length
+          Write-Host "qelvo.exe size: $size bytes ($([math]::Round($size/1MB,2)) MiB)"
+          if ($size -gt 52428800) { exit 1 }
+
+  macos:
+    name: macOS (test / release)
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install pinned Rust toolchain
+        uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: 1.100.1
+          components: rustfmt, clippy
+      - uses: Swatinem/rust-cache@v2
+      - name: Tests
+        run: cargo test --workspace
+      - name: Release build
+        run: cargo build -p qelvo-app --release
+      - name: Package size check (<= 50MB)
+        run: |
+          size=$(stat -f%z target/release/qelvo)
+          echo "qelvo size: $size bytes"
+          test "$size" -le 52428800

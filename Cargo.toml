@@ -1,0 +1,51 @@
+[workspace]
+resolver = "3"
+members = ["crates/core", "crates/app"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.100"
+license = "MIT"
+
+[workspace.dependencies]
+gpui-kit = "1.0.0"
+gpui-base = "1.0.0"
+gpui-kit-material = { git = "https://github.com/mizorewww/gpui-kit-material", rev = "8c8f858c37d347209861c225febd68b4b0bef223", default-features = false }
+gpui-material-symbols-rounded = "=0.1.0"
+qelvo-core = { path = "crates/core" }
+anyhow = "1"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha1 = "0.10"
+sha2 = "0.10"
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "sync", "time", "fs", "io-util", "net", "process"] }
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "json", "stream"] }
+url = "2"
+zip = { version = "2", default-features = false, features = ["deflate"] }
+flate2 = "1"
+keyring = "3"
+md-5 = "0.10"
+futures-util = "0.3"
+
+[profile.dev]
+debug = "line-tables-only"
+
+[profile.dev.package."*"]
+opt-level = 3
+
+[profile.dev.package.gpui]
+opt-level = 3
+
+[profile.release]
+lto = "fat"
+codegen-units = 1
+strip = true
+panic = "abort"
+
+[patch.crates-io]
+gpui-kit = { git = "https://github.com/mizorewww/gpui-kit-material", rev = "8c8f858c37d347209861c225febd68b4b0bef223" }
+gpui = { git = "https://github.com/mizorewww/gpui-kit-material", rev = "8c8f858c37d347209861c225febd68b4b0bef223" }
+gpui_platform_apple = { git = "https://github.com/mizorewww/gpui-kit-material", rev = "8c8f858c37d347209861c225febd68b4b0bef223" }
+gpui_platform_web = { git = "https://github.com/mizorewww/gpui-kit-material", rev = "8c8f858c37d347209861c225febd68b4b0bef223" }
+gpui-fast = { git = "https://github.com/mizorewww/gpui-kit-material", rev = "8c8f858c37d347209861c225febd68b4b0bef223" }
