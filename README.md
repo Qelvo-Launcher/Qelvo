@@ -146,22 +146,22 @@ download complete: completed=5474 skipped=1 verified=5475/5475 verified_bytes=61
 ### 性能实测（Linux，Xvfb 软件渲染）
 
 ```text
-（演示数据 QELVO_HOME）
-cold_start_to_window_mapped_ms=668
-VmHWM: 240844 kB
-VmRSS: 240844 kB
+（演示数据 QELVO_HOME，最终 release，文件缓存已热）
+cold_start_to_window_mapped_ms=262
+VmHWM: 240496 kB
+VmRSS: 240496 kB
 Threads: 43
 idle_cpu_percent_5s=0.20
 
-（空 QELVO_HOME，首次使用状态）
-cold_start_to_window_mapped_ms=218
-VmHWM: 240484 kB
-VmRSS: 240484 kB
+（空 QELVO_HOME，首次使用状态，最终 release）
+cold_start_to_window_mapped_ms=230
+VmHWM: 240548 kB
+VmRSS: 240548 kB
 Threads: 43
-idle_cpu_percent_5s=0.40
+idle_cpu_percent_5s=0.20
 ```
 
-说明：冷启动到窗口映射在 Xvfb 软件渲染环境下为 218–668ms（目标 ≤1s）；真实桌面 Wayland 也实际启动成功但未测精确毫秒值。RSS 约 235–235MiB（主要来自 wgpu/GPUI 与字体渲染，未在真实游戏中采样 CPU）。启动后空闲 CPU 5 秒平均 0.2–0.4%（事件驱动，不重绘空闲窗口）。
+说明：冷启动到窗口映射在 Xvfb 软件渲染环境下实测 218–668ms（首次冷文件缓存 668ms，热缓存 230–262ms，目标 ≤1s）；真实桌面 Wayland 也实际启动成功但未测精确毫秒值。RSS 约 235MiB（主要来自 wgpu/GPUI 与字体渲染，未在真实游戏中采样 CPU）。启动后空闲 CPU 5 秒平均 0.2–0.4%（事件驱动，不重绘空闲窗口）。
 
 ### cargo audit（cargo-audit 0.23.0，实际输出）
 
