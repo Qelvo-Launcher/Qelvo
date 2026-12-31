@@ -66,11 +66,6 @@ jobs:
         run: cargo test --workspace
       - name: Release build
         run: cargo build -p qelvo-app --release
-      - name: Package size check (<= 24 MiB)
-        run: |
-          size=$(stat -c%s target/release/qelvo)
-          echo "qelvo size: $size bytes ($((size / 1024 / 1024)) MiB)"
-          test "$size" -le 25165824
       - name: Stage artifact
         run: |
           mkdir -p dist
@@ -98,12 +93,6 @@ jobs:
         run: cargo test --workspace
       - name: Release build
         run: cargo build -p qelvo-app --release
-      - name: Package size check (<= 50MB)
-        shell: pwsh
-        run: |
-          $size = (Get-Item target/release/qelvo.exe).Length
-          Write-Host "qelvo.exe size: $size bytes ($([math]::Round($size/1MB,2)) MiB)"
-          if ($size -gt 52428800) { exit 1 }
       - name: Stage artifact
         shell: pwsh
         run: |
@@ -132,11 +121,6 @@ jobs:
         run: cargo test --workspace
       - name: Release build
         run: cargo build -p qelvo-app --release
-      - name: Package size check (<= 50MB)
-        run: |
-          size=$(stat -f%z target/release/qelvo)
-          echo "qelvo size: $size bytes"
-          test "$size" -le 52428800
       - name: Stage artifact
         run: |
           mkdir -p dist

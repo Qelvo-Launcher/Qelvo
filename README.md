@@ -141,9 +141,9 @@ $ stat -c '%s' target/release/qelvo | awk '{printf "%.2f MiB\n", $1/1048576}'
 （43.57 MiB）减少 24,510,784 字节（**-53.65%**）。在保留原生 Wayland/X11、D-Bus、
 Accessibility、Portal、Notification、Google Sans 400/500/700 与 Rounded Material
 Symbols，且**不修改上游库源码**的约束下，**15 MiB 目标无法安全达到**：当前体积距
-15 MiB（15,728,640 字节）仍多 5,444,952 字节（5.19 MiB）。因此 Linux CI 体积预算设为
-**24 MiB（25,165,824 字节）**，保留约 3.8 MiB 的链接器/工具链差异余量；Windows/macOS
-预算仍为 50 MiB（当前 Linux 环境未实测这两个平台的最终体积）。
+15 MiB（15,728,640 字节）仍多 5,444,952 字节（5.19 MiB）。此前曾设 Linux CI 体积
+预算 24 MiB（25,165,824 字节）、Windows/macOS 预算 50 MiB；现已移除 CI 层面的构件
+大小限制（当前 Linux 环境未实测 Windows/macOS 的最终体积）。
 
 已采用的非侵入式优化：
 
@@ -162,8 +162,8 @@ Symbols，且**不修改上游库源码**的约束下，**15 MiB 目标无法安
   `-Wl,-z,pack-relative-relocs`。`-z,pack-relative-relocs` 生成带 `GLIBC_ABI_DT_RELR`
   的 RELR 重定位（不使用会缺失该版本标记的 `--pack-dyn-relocs=relr`）；PIE、`BIND_NOW`、
   `GNU_RELRO` 均保留。release 与 dev/test 均保留 `.eh_frame`/`.eh_frame_hdr` 以支持回栈
-  与调试（重新启用后 Linux release 实测 24,080,368 bytes / 22.96 MiB，仍低于 24 MiB
-  预算）；release 仍使用 `panic = "abort"` 且不引入 C++ 异常运行时。
+  与调试（重新启用后 Linux release 实测 24,080,368 bytes / 22.96 MiB）；release 仍使用
+  `panic = "abort"` 且不引入 C++ 异常运行时。
 - 不使用 UPX；不将 Linux 退化为仅 X11；不删除 D-Bus/Accessibility/Portal/Notification；
   不修改 `gpui`、`gpui-base`、`gpui-component`、`gpui-kit`、`gpui_platform_linux` 等上游库
   源码。`image` 的 workspace feature 裁剪为 `png`/`jpeg` 不会改变最终链接（上游 GPUI
@@ -228,7 +228,7 @@ advisories ok, bans ok, licenses ok, sources ok
 
 ## 已验证项
 
-- Linux release 可构建并启动（Wayland 真实桌面会话持续运行至 8 秒超时，Xvfb 无头 X11 软件渲染下 221–287ms 找到窗口；截图确认 Google Sans 与 Material Symbols 正常渲染），实测体积 21,173,592 字节（20.19 MiB）；不修改上游库源码并保留原生 Wayland/X11 与 D-Bus/Accessibility/Portal/Notification，15 MiB 目标经实测无法安全达到（实际可达到体积与原因见上），Linux CI 预算 24 MiB。
+- Linux release 可构建并启动（Wayland 真实桌面会话持续运行至 8 秒超时，Xvfb 无头 X11 软件渲染下 221–287ms 找到窗口；截图确认 Google Sans 与 Material Symbols 正常渲染），实测体积 21,173,592 字节（20.19 MiB）；不修改上游库源码并保留原生 Wayland/X11 与 D-Bus/Accessibility/Portal/Notification，15 MiB 目标经实测无法安全达到（实际可达到体积与原因见上），当前 CI 不限制构件大小。
 - 实际拉取并下载最新正式版 `26.4.1`（5474 文件，约 584MiB）并逐文件官方哈希校验通过。
 - 5 项应用测试与 108 个核心单元测试通过；`cargo fmt --check`、`cargo clippy --all-targets -- -D warnings`、`cargo test` 全通过。
 - 安全测试覆盖：规则解析、启动参数生成、哈希校验、路径穿越/符号链接拒绝、日志/参数/导出打码、模拟微软登录全链路与错误分支、模拟 authlib 登录、Modrinth/CurseForge mock server、整合包/主题包安全解压。

@@ -48,10 +48,10 @@
   Portal/Notification 且不修改上游库源码的约束下，15 MiB 目标无法安全达到；最终实测
   release 为 21,173,592 字节（20.19 MiB，21.17 MB），比此前记录的 45,684,376 字节
   （43.57 MiB）减少 24,510,784 字节（-53.65%），距 15 MiB 仍多 5,444,952 字节
-  （5.19 MiB）。CI Linux 体积预算随后设为 24 MiB（25,165,824 字节），保留约 3.8 MiB 的
-  链接器/工具链差异余量；Windows/macOS 预算仍为 50 MiB（本次未在 Linux 环境实测其最终
-  体积）。`image` 的 workspace feature 裁剪为 `png`/`jpeg` 不会改变链接结果（上游 GPUI
-  硬编码启用其他格式 feature），作为防御性配置保留但不计入收益。
+  （5.19 MiB）。此前曾设 Linux CI 体积预算 24 MiB（25,165,824 字节）与 Windows/macOS
+  预算 50 MiB，但现已移除 CI 层面的构件大小限制（本次未在 Linux 环境实测 Windows/macOS
+  的最终体积）。`image` 的 workspace feature 裁剪为 `png`/`jpeg` 不会改变链接结果（上游
+  GPUI 硬编码启用其他格式 feature），作为防御性配置保留但不计入收益。
 - **TLS**：`reqwest` 关闭默认 feature，仅用 `rustls-tls`，不链接系统 OpenSSL。
 - **异步**：`qelvo-core` 使用 tokio；界面不直接跑网络/磁盘。应用启动一个独立 tokio
   运行时线程（`qelvo-app` 的 `runtime` 模块），通过 channel 与 GPUI 主线程通信，
