@@ -846,10 +846,16 @@ mod tests {
         let plan = build_launch_plan(&sample_modern(), &cfg(), &linux_ctx()).unwrap();
         assert_eq!(plan.program, PathBuf::from("java"));
         assert_eq!(plan.main_class, "net.minecraft.client.main.Main");
+        let expected_lib = cfg()
+            .libraries_dir
+            .join(safe_relative_path("com/example/lib/1.0/lib-1.0.jar").unwrap());
+        let expected_client = cfg().client_jar;
+        assert!(plan.classpath.contains(&expected_lib));
+        assert!(plan.classpath.contains(&expected_client));
         let cp_index = plan.args.iter().position(|a| a == "-cp").unwrap();
         let cp = &plan.args[cp_index + 1];
-        assert!(cp.contains("/games/mc/libraries/com/example/lib/1.0/lib-1.0.jar"));
-        assert!(cp.contains("/games/mc/versions/1.21/1.21.jar"));
+        assert!(cp.contains(&expected_lib.to_string_lossy().to_string()));
+        assert!(cp.contains(&expected_client.to_string_lossy().to_string()));
         assert!(!cp.contains("winonly"));
         assert!(!cp.contains("macjvm"));
         assert!(!plan.args.iter().any(|a| a == "-XstartOnFirstThread"));

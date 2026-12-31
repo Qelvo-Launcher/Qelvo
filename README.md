@@ -22,7 +22,7 @@ Qelvo 是一个用 **Rust + GPUI + gpui-kit-material** 编写的 Minecraft Java 
 
 - Rust 工具链：仓库用 `rust-toolchain.toml` 固定为 **1.100.1**（含 `clippy`、`rustfmt`）。
 - Linux 需要 Wayland/X11 开发库、xkbcommon、fontconfig/freetype、libsecret、Vulkan 开发头，以及 `clang`/`lld`（完整列表见 `.github/workflows/ci.yml`；Linux x86_64 的 `.cargo/config.toml` 使用 clang + lld）。
-- Windows / macOS 使用对应平台标准工具链；CI 配置见 `.github/workflows/ci.yml`。
+- Windows / macOS 使用对应平台标准工具链；工作流见 `.github/workflows/`（`ci.yml` 代码检查，`build.yml` 手动构建，`release.yml` 发布 Release）。
 
 ### 运行
 
@@ -159,12 +159,11 @@ Symbols，且**不修改上游库源码**的约束下，**15 MiB 目标无法安
   后嵌入（473,528 -> 229,878 字节），启动注册前解压；两项字体压缩合计节省 427,182 字节。
 - Linux x86_64 通过 `.cargo/config.toml` 使用 `clang` + `lld`；`crates/app/build.rs` 仅对
   Linux release 的 `qelvo` 可执行文件启用 `--gc-sections`、`--icf=all`、
-  `-Wl,-z,pack-relative-relocs`、`--no-eh-frame-hdr`，并通过
-  `crates/app/linker/discard-eh-frame.ld` 丢弃 `.eh_frame`/`.eh_frame_hdr`（约节省
-  2.56 MB）。`-z,pack-relative-relocs` 生成带 `GLIBC_ABI_DT_RELR` 的 RELR 重定位（不使用
-  会缺失该版本标记的 `--pack-dyn-relocs=relr`）；PIE、`BIND_NOW`、`GNU_RELRO` 均保留。
-  dev/test 构建不启用该 linker script，保留 `.eh_frame` 以支持测试与回栈；release 使用
-  `panic = "abort"` 且无 C++ 异常运行时，代价是不再包含 release DWARF 回栈元数据。
+  `-Wl,-z,pack-relative-relocs`。`-z,pack-relative-relocs` 生成带 `GLIBC_ABI_DT_RELR`
+  的 RELR 重定位（不使用会缺失该版本标记的 `--pack-dyn-relocs=relr`）；PIE、`BIND_NOW`、
+  `GNU_RELRO` 均保留。release 与 dev/test 均保留 `.eh_frame`/`.eh_frame_hdr` 以支持回栈
+  与调试（重新启用后 Linux release 实测 24,080,368 bytes / 22.96 MiB，仍低于 24 MiB
+  预算）；release 仍使用 `panic = "abort"` 且不引入 C++ 异常运行时。
 - 不使用 UPX；不将 Linux 退化为仅 X11；不删除 D-Bus/Accessibility/Portal/Notification；
   不修改 `gpui`、`gpui-base`、`gpui-component`、`gpui-kit`、`gpui_platform_linux` 等上游库
   源码。`image` 的 workspace feature 裁剪为 `png`/`jpeg` 不会改变最终链接（上游 GPUI
@@ -251,7 +250,7 @@ advisories ok, bans ok, licenses ok, sources ok
 9. **多人联机（陶瓦）**：依赖第三方程序及隧道服务。已说明来源、许可证与风险（见下方问题），在你明确决定前不下载、不捆绑、不执行任何第三方程序；当前只显示说明页（受阻）。
 10. **中文输入法（IME）**：使用 `gpui-base` InputState，但无头 Xvfb 与当前桌面无法自动验证真实系统中文输入法组合输入，需要真实桌面手动验证。
 11. **真实桌面视觉效果**：已通过 Xvfb 截图检查浅/深色与宽/窄/最小窗口；真实桌面（非软件渲染）的字体回退、DPI 缩放、窗口关闭动画未逐项验证。
-12. **Windows / macOS 构建与运行**：三平台 CI 配置已写（见 `.github/workflows/ci.yml`），但当前 Linux 环境无法实际运行该工作流，三平台构建未验证。
+12. **Windows / macOS 构建与运行**：三平台构建/发布配置已写（见 `.github/workflows/build.yml`、`.github/workflows/release.yml`），但当前 Linux 环境无法实际运行该工作流，三平台构建未验证。
 13. **列表虚拟化**：列表页具有工具栏与滚动容器，但未使用 GPUI `uniform_list` 虚拟化；下载版本页只渲染前 80 项并提示用搜索缩小范围（已知限制）。
 
 ## 逐步验收清单（需要你手动完成）

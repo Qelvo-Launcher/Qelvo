@@ -1193,7 +1193,9 @@ mod tests {
         ));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
-        dir
+        // Match `safe_join`, which resolves the base directory to its real path
+        // (e.g. /private/var on macOS and \\?\C:\... on Windows).
+        dir.canonicalize().unwrap()
     }
 
     fn write_simple_zip(path: &Path, files: &[(&str, &[u8])]) {

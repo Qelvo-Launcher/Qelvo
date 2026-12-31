@@ -22,7 +22,7 @@
 8. **内容管理**：已完成；模组/资源包/光影/世界/原理图/截图/服务器/NBT 核心与页面实现并截图；完整拖放/点击交互需手动验收。
 9. **Modrinth、CurseForge 下载中心与整合包**：Modrinth 与整合包格式测试通过；CurseForge 需用户提供 API Key（受阻）；Modrinth 中文名搜索缺合规数据源（受阻）；下载中心与详情页已实现并截图。
 10. **离线与外置登录、主题与背景、崩溃分析、更新检查、多人联机**：离线/外置登录、皮肤模型/本地 PNG 预览、主题与背景、崩溃分析已实现并测试；更新检查缺发布渠道与签名公钥（受阻）；多人联机（陶瓦）已先说明风险/来源/许可证问题，等待用户决定（受阻，不下载不执行）。
-11. **UI 打磨、性能测量、打包、CI、文档**：截图两轮复查、冷启动/内存/CPU 实测、`cargo audit`/`cargo deny`、README、docs 与三平台 CI 配置见 README 与 `docs/screenshots/`；体积通过 release profile、feature/依赖裁剪、clang/lld release 链接参数、丢弃 `.eh_frame` 与 gzip 内嵌字体从 45,684,376 bytes 降至 21,173,592 bytes（-53.65%），Linux CI 预算收紧为 24 MiB，Windows/macOS 仍为 50 MiB；Windows/macOS CI 未实际运行（未验证）。
+11. **UI 打磨、性能测量、打包、CI、文档**：截图两轮复查、冷启动/内存/CPU 实测、`cargo audit`/`cargo deny`、README、docs 与三平台 CI 配置见 README 与 `docs/screenshots/`；体积通过 release profile、feature/依赖裁剪、clang/lld release 链接参数与 gzip 内嵌字体从 45,684,376 bytes 降至 21,173,592 bytes（-53.65%；后续恢复保留 `.eh_frame`/`.eh_frame_hdr` 后 Linux release 实测 24,080,368 bytes / 22.96 MiB，仍低于 24 MiB 预算），Linux CI 预算收紧为 24 MiB，Windows/macOS 仍为 50 MiB；Windows/macOS CI 未实际运行（未验证）。
 
 ## 阻塞项（需要用户操作/决定）
 

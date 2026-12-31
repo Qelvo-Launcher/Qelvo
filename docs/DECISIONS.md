@@ -31,14 +31,11 @@
   `panic = "abort"`。Linux x86_64 通过 `.cargo/config.toml` 使用 `clang` + `lld`
   （Linux CI 安装 `clang`/`lld`）；
   `crates/app/build.rs` 仅对 Linux release 的 `qelvo` 二进制添加 `--gc-sections`、
-  `--icf=all`、`-Wl,-z,pack-relative-relocs`、`--no-eh-frame-hdr` 以及丢弃
-  `.eh_frame`/`.eh_frame_hdr` 的 linker script（`crates/app/linker/discard-eh-frame.ld`）。
-  `-Wl,-z,pack-relative-relocs` 会生成带 `GLIBC_ABI_DT_RELR` 的 RELR 重定位；不要改用
-  `--pack-dyn-relocs=relr`（在本机 glibc 2.44 上会缺失该版本标记）。链接结果保留 PIE、
-  `BIND_NOW` 与 `GNU_RELRO`。丢弃 `.eh_frame` 仅在 release 启用（dev/test 保留
-  `.eh_frame`/`.eh_frame_hdr` 供 `catch_unwind`、测试与回栈使用）；release 使用
-  `panic=abort` 且不引入 C++ 异常运行时，因此不依赖栈展开，代价是 release 不再包含
-  DWARF 回栈元数据（`.gcc_except_table` 保留）。不使用 UPX，不减少 Linux 的原生
+  `--icf=all`、`-Wl,-z,pack-relative-relocs`。`-Wl,-z,pack-relative-relocs` 会生成带
+  `GLIBC_ABI_DT_RELR` 的 RELR 重定位；不要改用 `--pack-dyn-relocs=relr`（在本机 glibc
+  2.44 上会缺失该版本标记）。链接结果保留 PIE、`BIND_NOW` 与 `GNU_RELRO`。release 与
+  dev/test 均保留 `.eh_frame`/`.eh_frame_hdr` 以支持回栈与调试；release 仍使用
+  `panic=abort` 且不引入 C++ 异常运行时。不使用 UPX，不减少 Linux 的原生
   Wayland/X11 支持，不删除 D-Bus/Accessibility/Portal/Notification 功能，也不修改
   `gpui`/`gpui-base`/`gpui-component`/`gpui-kit`/`gpui_platform_linux` 等上游库源码。
   构建时 Cargo 会提示 `[patch.crates-io]` 中的 `gpui-fast` 未使用：这是库 README 固定
