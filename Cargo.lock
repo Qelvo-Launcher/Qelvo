@@ -2616,9 +2616,6 @@ dependencies = [
 name = "gpui-kit-material-color"
 version = "0.1.1"
 source = "git+https://github.com/mizorewww/gpui-kit-material?rev=8c8f858c37d347209861c225febd68b4b0bef223#8c8f858c37d347209861c225febd68b4b0bef223"
-dependencies = [
- "serde",
-]
 
 [[package]]
 name = "gpui-macros"
@@ -2635,19 +2632,12 @@ dependencies = [
 [[package]]
 name = "gpui-material-symbols"
 version = "0.6.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "5d0ebc802734f0115acf99ae7cc97696f43ace80b701489d874c6309deed0a33"
 dependencies = [
  "anyhow",
+ "flate2",
  "gpui-kit",
  "ttf-parser",
 ]
-
-[[package]]
-name = "gpui-material-symbols-rounded"
-version = "0.1.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "124f5f8f97c034ca4666123891d2869625523770eae849958614594370068706"
 
 [[package]]
 name = "gpui-pre-macros"
@@ -5296,12 +5286,14 @@ name = "qelvo-app"
 version = "0.1.0"
 dependencies = [
  "anyhow",
+ "flate2",
  "gpui-base",
  "gpui-kit",
  "gpui-kit-material",
- "gpui-material-symbols-rounded",
+ "image",
  "qelvo-core",
  "reqwest",
+ "rust-i18n",
  "serde",
  "serde_json",
  "tokio",
@@ -5318,6 +5310,7 @@ dependencies = [
  "keyring",
  "md-5 0.10.6",
  "reqwest",
+ "rust-i18n",
  "serde",
  "serde_json",
  "sha1",

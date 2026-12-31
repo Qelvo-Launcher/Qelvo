@@ -12,7 +12,6 @@ license = "MIT"
 gpui-kit = "1.0.0"
 gpui-base = "1.0.0"
 gpui-kit-material = { git = "https://github.com/mizorewww/gpui-kit-material", rev = "8c8f858c37d347209861c225febd68b4b0bef223", default-features = false }
-gpui-material-symbols-rounded = "=0.1.0"
 qelvo-core = { path = "crates/core" }
 anyhow = "1"
 serde = { version = "1", features = ["derive"] }
@@ -22,11 +21,13 @@ sha2 = "0.10"
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "sync", "time", "fs", "io-util", "net", "process"] }
 reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "json", "stream"] }
 url = "2"
+image = { version = "0.25", default-features = false, features = ["png", "jpeg"] }
 zip = { version = "9", default-features = false, features = ["deflate"] }
 flate2 = "1"
 keyring = "3"
 md-5 = "0.10"
 futures-util = "0.3"
+rust-i18n = "4.2.4"
 
 [profile.dev]
 debug = "line-tables-only"
@@ -38,13 +39,14 @@ opt-level = 3
 opt-level = 3
 
 [profile.release]
-opt-level = "s"
+opt-level = "z"
 lto = "fat"
 codegen-units = 1
 strip = true
 panic = "abort"
 
 [patch.crates-io]
+gpui-material-symbols = { path = "crates/material-symbols" }
 gpui-kit = { git = "https://github.com/mizorewww/gpui-kit-material", rev = "8c8f858c37d347209861c225febd68b4b0bef223" }
 gpui = { git = "https://github.com/mizorewww/gpui-kit-material", rev = "8c8f858c37d347209861c225febd68b4b0bef223" }
 gpui_platform_apple = { git = "https://github.com/mizorewww/gpui-kit-material", rev = "8c8f858c37d347209861c225febd68b4b0bef223" }
