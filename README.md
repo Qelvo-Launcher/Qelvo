@@ -21,7 +21,7 @@ Qelvo 是一个用 **Rust + GPUI + gpui-kit-material** 编写的 Minecraft Java 
 ### 环境要求
 
 - Rust 工具链：仓库用 `rust-toolchain.toml` 固定为 **1.100.1**（含 `clippy`、`rustfmt`）。
-- Linux 需要 Wayland/X11 开发库、xkbcommon、fontconfig/freetype、libsecret、Vulkan 开发头等（完整列表见 `.github/workflows/ci.yml`）。
+- Linux 需要 Wayland/X11 开发库、xkbcommon、fontconfig/freetype、libsecret、Vulkan 开发头，以及 `clang`/`lld`（完整列表见 `.github/workflows/ci.yml`；Linux x86_64 的 `.cargo/config.toml` 使用 clang + lld）。
 - Windows / macOS 使用对应平台标准工具链；CI 配置见 `.github/workflows/ci.yml`。
 
 ### 运行
@@ -90,43 +90,85 @@ $ cargo fmt --check
 （无输出，退出码 0）
 ```
 
-### cargo clippy --workspace --all-targets -- -D warnings
+### cargo clippy --all-targets -- -D warnings
 
 ```text
-$ cargo clippy --workspace --all-targets -- -D warnings
+$ cargo clippy --all-targets -- -D warnings
 warning: patch `gpui-fast v0.1.23 (https://github.com/mizorewww/gpui-kit-material?rev=...8c8f858c...)` was not used in the crate graph
     Checking qelvo-core v0.1.0 (...)
     Checking qelvo-app v0.1.0 (...)
-    Finished `dev` profile [unoptimized + debuginfo] target(s) in 8.66s
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 8.93s
 （退出码 0；gpui-fast patch 未使用提示为固定补丁清单的既有警告，见 docs/DECISIONS.md）
 ```
 
-### cargo test --workspace
+### cargo test
 
 ```text
+$ cargo test
+running 5 tests
+test i18n::tests::current_percentage_format_interpolates ... ok
+test i18n::tests::language_switches_at_runtime_with_english_default ... ok
+test i18n::tests::catalogs_have_matching_keys_and_placeholders ... ok
+test i18n::tests::no_cjk_or_fullwidth_literals_outside_tests ... ok
+test i18n::tests::all_referenced_keys_exist_and_no_key_is_stale ... ok
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.16s
+
 running 108 tests
 ...
-test result: ok. 108 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.06s
+test result: ok. 108 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.14s
 
 running 0 tests
 test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
 （退出码 0）
 ```
 
-覆盖：规则解析、新旧版本参数、启动计划、哈希校验、路径穿越/符号链接防护、日志与启动参数打码、模拟微软设备代码/登录/XSTS/所有权错误、模拟 authlib Yggdrasil 登录、Modrinth/CurseForge mock server、整合包五种格式、主题包、NBT/原理图/世界信息、Java、实例/预设/设置。
+覆盖：规则解析、新旧版本参数、启动计划、哈希校验、路径穿越/符号链接防护、日志与启动参数打码、模拟微软设备代码/登录/XSTS/所有权错误、模拟 authlib Yggdrasil 登录、Modrinth/CurseForge mock server、整合包五种格式、主题包、NBT/原理图/世界信息、Java、实例/预设/设置，以及 i18n 目录一致性。
 
 ### Release 构建与发布包体积（Linux）
 
 ```text
 $ cargo build -p qelvo-app --release
-    Finished `release` profile [optimized] target(s) in 7m 04s
+    Finished `release` profile [optimized] target(s) in 4m 54s
 $ stat -c '%s bytes' target/release/qelvo
-45684376 bytes
+21173592 bytes
 $ stat -c '%s' target/release/qelvo | awk '{printf "%.2f MiB\n", $1/1048576}'
-43.57 MiB
+20.19 MiB
 ```
 
-`45684376 bytes = 43.57 MiB ≤ 50MB` 目标满足。构建配置：`opt-level = "s"`、`lto = "fat"`、`codegen-units = 1`、`strip = true`、`panic = "abort"`；`gpui-kit-material` 只启用实际组件 feature 并只嵌入 Rounded 图标字体（从最初约 79MB 降到 43.57MiB）。
+注：`4m 54s` 为最终增量重建耗时；包含依赖的完整首次 release 构建约 `12m 04s`。最终文件大小在 clippy 修正后重建仍保持 21,173,592 字节。
+
+最终实测 **21,173,592 字节（20.19 MiB / 21.17 MB）**，比此前记录的 45,684,376 字节
+（43.57 MiB）减少 24,510,784 字节（**-53.65%**）。在保留原生 Wayland/X11、D-Bus、
+Accessibility、Portal、Notification、Google Sans 400/500/700 与 Rounded Material
+Symbols，且**不修改上游库源码**的约束下，**15 MiB 目标无法安全达到**：当前体积距
+15 MiB（15,728,640 字节）仍多 5,444,952 字节（5.19 MiB）。因此 Linux CI 体积预算设为
+**24 MiB（25,165,824 字节）**，保留约 3.8 MiB 的链接器/工具链差异余量；Windows/macOS
+预算仍为 50 MiB（当前 Linux 环境未实测这两个平台的最终体积）。
+
+已采用的非侵入式优化：
+
+- release 配置：`opt-level = "z"`、`lto = "fat"`、`codegen-units = 1`、`strip = true`、
+  `panic = "abort"`；dev 依赖仍保持 `opt-level = 3` 以避免界面卡顿。
+- `gpui-kit-material` 只启用实际使用的 feature：`buttons`（含 `menus`/`progress`）、
+  `dialogs`、`dynamic-color`、`feedback`、`selection`、`window-chrome`；不启用
+  `embedded-symbols` 等重型 feature。`gpui-kit` 的默认 `assets` 由组件库传递启用，无法在
+  不修改库 manifest 的情况下关闭；其 SVG 数据基本被链接器丢弃。
+- 本地 `crates/material-symbols` 替换（用户已确认保留）只嵌入界面所需的 Rounded 符号可变
+  字体子集（保留矢量轮廓与 `FILL`/`wght`/`GRAD`/`opsz` 轴，未压缩 395,672 字节，gzip
+  后 212,140 字节），不携带旧完整字体或大目录。Google Sans 三个 TTF 保持完整，无损 gzip
+  后嵌入（473,528 -> 229,878 字节），启动注册前解压；两项字体压缩合计节省 427,182 字节。
+- Linux x86_64 通过 `.cargo/config.toml` 使用 `clang` + `lld`；`crates/app/build.rs` 仅对
+  Linux release 的 `qelvo` 可执行文件启用 `--gc-sections`、`--icf=all`、
+  `-Wl,-z,pack-relative-relocs`、`--no-eh-frame-hdr`，并通过
+  `crates/app/linker/discard-eh-frame.ld` 丢弃 `.eh_frame`/`.eh_frame_hdr`（约节省
+  2.56 MB）。`-z,pack-relative-relocs` 生成带 `GLIBC_ABI_DT_RELR` 的 RELR 重定位（不使用
+  会缺失该版本标记的 `--pack-dyn-relocs=relr`）；PIE、`BIND_NOW`、`GNU_RELRO` 均保留。
+  dev/test 构建不启用该 linker script，保留 `.eh_frame` 以支持测试与回栈；release 使用
+  `panic = "abort"` 且无 C++ 异常运行时，代价是不再包含 release DWARF 回栈元数据。
+- 不使用 UPX；不将 Linux 退化为仅 X11；不删除 D-Bus/Accessibility/Portal/Notification；
+  不修改 `gpui`、`gpui-base`、`gpui-component`、`gpui-kit`、`gpui_platform_linux` 等上游库
+  源码。`image` 的 workspace feature 裁剪为 `png`/`jpeg` 不会改变最终链接（上游 GPUI
+  硬编码启用其他图像格式 feature），作为防御性配置保留但不计入体积收益。
 
 ### 最新正式版实际下载与官方哈希校验
 
@@ -146,22 +188,15 @@ download complete: completed=5474 skipped=1 verified=5475/5475 verified_bytes=61
 ### 性能实测（Linux，Xvfb 软件渲染）
 
 ```text
-（演示数据 QELVO_HOME，最终 release，文件缓存已热）
-cold_start_to_window_mapped_ms=262
-VmHWM: 240496 kB
-VmRSS: 240496 kB
+（空 QELVO_HOME，最终 release 重建，3 次运行）
+cold_start_to_window_mapped_ms=287 / 221 / 259
+VmHWM: 174384–176176 kB
+VmRSS: 170260–171804 kB
 Threads: 43
-idle_cpu_percent_5s=0.20
-
-（空 QELVO_HOME，首次使用状态，最终 release）
-cold_start_to_window_mapped_ms=230
-VmHWM: 240548 kB
-VmRSS: 240548 kB
-Threads: 43
-idle_cpu_percent_5s=0.20
+idle_cpu_percent_5s=0.60 / 0.20 / 0.40
 ```
 
-说明：冷启动到窗口映射在 Xvfb 软件渲染环境下实测 218–668ms（首次冷文件缓存 668ms，热缓存 230–262ms，目标 ≤1s）；真实桌面 Wayland 也实际启动成功但未测精确毫秒值。RSS 约 235MiB（主要来自 wgpu/GPUI 与字体渲染，未在真实游戏中采样 CPU）。启动后空闲 CPU 5 秒平均 0.2–0.4%（事件驱动，不重绘空闲窗口）。
+说明：最终 release 在 Xvfb 软件渲染环境下冷启动到窗口映射实测 **221–287ms**（目标 ≤1s）；VmRSS 约 **166–168 MiB**、VmHWM 约 170–172 MiB（主要来自 wgpu/GPUI 与字体渲染，未在真实游戏中采样 CPU）；启动后空闲 CPU 5 秒平均 0.2–0.6%（事件驱动，不重绘空闲窗口）。真实桌面 Wayland 会话也实际启动成功并持续运行至 8 秒超时（未测精确毫秒值）；X11 截图确认 Google Sans 与 Rounded Material Symbols 正常渲染。
 
 ### cargo audit（cargo-audit 0.23.0，实际输出）
 
@@ -194,9 +229,9 @@ advisories ok, bans ok, licenses ok, sources ok
 
 ## 已验证项
 
-- Linux release 可构建并启动（Wayland 真实桌面与 Xvfb 无头软件渲染均运行成功），体积 43.57MiB ≤ 50MB。
+- Linux release 可构建并启动（Wayland 真实桌面会话持续运行至 8 秒超时，Xvfb 无头 X11 软件渲染下 221–287ms 找到窗口；截图确认 Google Sans 与 Material Symbols 正常渲染），实测体积 21,173,592 字节（20.19 MiB）；不修改上游库源码并保留原生 Wayland/X11 与 D-Bus/Accessibility/Portal/Notification，15 MiB 目标经实测无法安全达到（实际可达到体积与原因见上），Linux CI 预算 24 MiB。
 - 实际拉取并下载最新正式版 `26.4.1`（5474 文件，约 584MiB）并逐文件官方哈希校验通过。
-- 108 个核心单元测试通过；`cargo fmt --check`、`cargo clippy --all-targets -- -D warnings`、`cargo test` 全通过。
+- 5 项应用测试与 108 个核心单元测试通过；`cargo fmt --check`、`cargo clippy --all-targets -- -D warnings`、`cargo test` 全通过。
 - 安全测试覆盖：规则解析、启动参数生成、哈希校验、路径穿越/符号链接拒绝、日志/参数/导出打码、模拟微软登录全链路与错误分支、模拟 authlib 登录、Modrinth/CurseForge mock server、整合包/主题包安全解压。
 - 页面层级（标题栏 + 专属侧边栏 + 内容区）、响应式三档侧边栏、浅/深色、动态种子色、页面过渡、六种页面状态代码已实现并截图检查。
 - `cargo audit` 0 漏洞、`cargo deny` 四类检查通过（告警均已记录）。
@@ -255,6 +290,7 @@ crates/core/    纯逻辑库（无 UI 依赖）：清单/下载/哈希/规则/�
 crates/core/examples/verify_release.rs   实际下载并校验最新正式版的验证程序
 crates/app/     GPUI 应用：main、app(状态与事件)、runtime(后台 tokio worker)、shell(外壳/侧边栏)、
                 pages(每页一模块)、forms、i18n、nav、state、theme、ui
+crates/material-symbols/  本地 Material Symbols 字体 crate（Rounded 子集，gzip 内嵌）
 deny.toml       cargo-deny 配置（许可证/来源/重复版本/公告）
 docs/           决策记录、设计说明、申请指南、功能对照表、截图
 .github/        GitHub Actions 三平台 CI

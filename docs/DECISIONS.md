@@ -15,19 +15,46 @@
   依赖的 GPUI 接口（例如平台后端与部分渲染/输入 API）。不是我们自行修改 GPUI。
 - **工具链**：固定 `rust-toolchain.toml` 为库要求的 `1.100.1`。
 - **feature 最小化**：`gpui-kit-material` 只启用实际用到的组件 feature：`buttons`（含
-  `menus`/`progress` 依赖）、`containment`、`dialogs`、`dynamic-color`、`feedback`、`inputs`、
-  `selection`、`window-chrome`、`serde`；不启用 `full`、`adaptive`、`loading`、`navigation`、
-  `pickers`、`shapes`，也不启用会编入四套 Material Symbols 字体（原始约 50MB）的
-  `embedded-symbols`。界面所有图标统一使用 Rounded 样式，因此直接依赖
-  `gpui-material-symbols-rounded = "=0.1.0"`，启动时用
-  `Asset::Font(Style::Rounded).provide(...)` 注册该 15MB 字体；这使 release 体积从约 79MB
-  降到 50MB 以内（实测数字见 README/PROGRESS）。
-- **构建配置**：dev 依赖 `opt-level = 3`（GPUI 在未优化依赖下很慢）；release 开启
-  `opt-level = "s"`、`lto = "fat"`、`codegen-units = 1`、`strip = true`、`panic = "abort"`，
-  控制体积；这是为了满足 ≤50MB 发布包目标所做的体积/性能权衡（界面交互仍保持响应，实测见
-  README）。
+  `menus`/`progress` 依赖）、`dialogs`、`dynamic-color`、`feedback`、`selection`、
+  `window-chrome`；不启用 `full`、`adaptive`、`containment`、`inputs`、`loading`、
+  `navigation`、`pickers`、`serde`、`shapes`，也不启用会编入四套 Material Symbols 字体
+  （原始约 50MB）的 `embedded-symbols`。`gpui-kit` 的默认 `assets` feature 由
+  `gpui-kit-material` 传递启用，无法仅通过应用 manifest 关闭（除非修改上游库 manifest，
+  已禁止）；`gpui-kit-assets` 的 SVG 数据在链接期基本被丢弃，未构成主要体积来源。
+- **本地 Material Symbols 子集**：仓库内 `crates/material-symbols`（`gpui-material-symbols`
+  0.6.1 本地替换，用户已确认保留）只嵌入界面用到的 Rounded 符号可变字体子集，保留
+  `FILL`/`wght`/`GRAD`/`opsz` 可变轴与矢量轮廓（未压缩 395,672 字节，gzip 后 212,140
+  字节，运行时首次使用无损解压）。不引入旧 `gpui-material-symbols-rounded` 的完整字体或
+  `app_spark/materialsymbols` 大目录；该替换不修改任何上游库源码。
+- **构建配置与体积优化**：dev 依赖 `opt-level = 3`（GPUI 在未优化依赖下很慢）；release
+  使用 `opt-level = "z"`、`lto = "fat"`、`codegen-units = 1`、`strip = true`、
+  `panic = "abort"`。Linux x86_64 通过 `.cargo/config.toml` 使用 `clang` + `lld`
+  （Linux CI 安装 `clang`/`lld`）；
+  `crates/app/build.rs` 仅对 Linux release 的 `qelvo` 二进制添加 `--gc-sections`、
+  `--icf=all`、`-Wl,-z,pack-relative-relocs`、`--no-eh-frame-hdr` 以及丢弃
+  `.eh_frame`/`.eh_frame_hdr` 的 linker script（`crates/app/linker/discard-eh-frame.ld`）。
+  `-Wl,-z,pack-relative-relocs` 会生成带 `GLIBC_ABI_DT_RELR` 的 RELR 重定位；不要改用
+  `--pack-dyn-relocs=relr`（在本机 glibc 2.44 上会缺失该版本标记）。链接结果保留 PIE、
+  `BIND_NOW` 与 `GNU_RELRO`。丢弃 `.eh_frame` 仅在 release 启用（dev/test 保留
+  `.eh_frame`/`.eh_frame_hdr` 供 `catch_unwind`、测试与回栈使用）；release 使用
+  `panic=abort` 且不引入 C++ 异常运行时，因此不依赖栈展开，代价是 release 不再包含
+  DWARF 回栈元数据（`.gcc_except_table` 保留）。不使用 UPX，不减少 Linux 的原生
+  Wayland/X11 支持，不删除 D-Bus/Accessibility/Portal/Notification 功能，也不修改
+  `gpui`/`gpui-base`/`gpui-component`/`gpui-kit`/`gpui_platform_linux` 等上游库源码。
   构建时 Cargo 会提示 `[patch.crates-io]` 中的 `gpui-fast` 未使用：这是库 README 固定
   补丁清单的一部分，未启用 `gpui-kit/gpui-fast` feature，因此保留提示而不启用额外后端。
+- **内嵌字体压缩**：保留 Google Sans Regular/Medium/Bold（400/500/700）与 Rounded
+  Material Symbols；Google Sans 三个 TTF 原为 473,528 字节，无损 gzip 后 229,878 字节，
+  启动时在注册前解压；Material Symbols 子集同样 gzip 嵌入（395,672 -> 212,140 字节）。
+  两项合计在二进制中节省 427,182 字节，不改变字形、字体族或变量轴。
+- **体积目标与实测**：在保留上述字体/图标、原生 Wayland/X11、D-Bus/Accessibility/
+  Portal/Notification 且不修改上游库源码的约束下，15 MiB 目标无法安全达到；最终实测
+  release 为 21,173,592 字节（20.19 MiB，21.17 MB），比此前记录的 45,684,376 字节
+  （43.57 MiB）减少 24,510,784 字节（-53.65%），距 15 MiB 仍多 5,444,952 字节
+  （5.19 MiB）。CI Linux 体积预算随后设为 24 MiB（25,165,824 字节），保留约 3.8 MiB 的
+  链接器/工具链差异余量；Windows/macOS 预算仍为 50 MiB（本次未在 Linux 环境实测其最终
+  体积）。`image` 的 workspace feature 裁剪为 `png`/`jpeg` 不会改变链接结果（上游 GPUI
+  硬编码启用其他格式 feature），作为防御性配置保留但不计入收益。
 - **TLS**：`reqwest` 关闭默认 feature，仅用 `rustls-tls`，不链接系统 OpenSSL。
 - **异步**：`qelvo-core` 使用 tokio；界面不直接跑网络/磁盘。应用启动一个独立 tokio
   运行时线程（`qelvo-app` 的 `runtime` 模块），通过 channel 与 GPUI 主线程通信，
