@@ -3,7 +3,7 @@
 //! status snackbar.
 
 use crate::app::{AccountsAddMode, AppView, ConfirmAction, Modal, OverlayPanel, PackFormatChoice};
-use crate::pages::text_field;
+use crate::pages::{BrowseRequest, browse_button_for, text_field};
 use crate::runtime::Command;
 use crate::state::{DownloadJob, JobState};
 use crate::t;
@@ -721,7 +721,20 @@ impl AppView {
                                 .flex_col()
                                 .gap(rem(12.))
                                 .child(name_field)
-                                .child(path_field),
+                                .child(
+                                    div()
+                                        .flex()
+                                        .items_end()
+                                        .gap(rem(8.))
+                                        .w_full()
+                                        .child(div().flex_1().min_w(px(180.)).child(path_field))
+                                        .child(browse_button_for(
+                                            "add-folder-browse",
+                                            "folder_path",
+                                            BrowseRequest::folder(),
+                                            cx,
+                                        )),
+                                ),
                         )
                         .action(
                             MaterialButton::new("add-folder-cancel")
@@ -779,7 +792,23 @@ impl AppView {
                                         .child(t!("manage.export_modpack_format")),
                                 )
                                 .child(chips)
-                                .child(path_field),
+                                .child(
+                                    div()
+                                        .flex()
+                                        .items_end()
+                                        .gap(rem(8.))
+                                        .w_full()
+                                        .child(div().flex_1().min_w(px(180.)).child(path_field))
+                                        .child(browse_button_for(
+                                            "export-modpack-browse",
+                                            "export_path",
+                                            BrowseRequest::save().filter(
+                                                t!("common.browse_filter_modpack"),
+                                                &["zip", "mrpack"],
+                                            ),
+                                            cx,
+                                        )),
+                                ),
                         )
                         .action(
                             MaterialButton::new("export-cancel")
@@ -810,7 +839,21 @@ impl AppView {
                         self.inputs.entity("update_path"),
                         t!("manage.update_modpack_path"),
                     );
-                    let mut content = div().flex().flex_col().gap(rem(10.)).child(path_field);
+                    let mut content = div().flex().flex_col().gap(rem(10.)).child(
+                        div()
+                            .flex()
+                            .items_end()
+                            .gap(rem(8.))
+                            .w_full()
+                            .child(div().flex_1().min_w(px(180.)).child(path_field))
+                            .child(browse_button_for(
+                                "update-modpack-browse",
+                                "update_path",
+                                BrowseRequest::file()
+                                    .filter(t!("common.browse_filter_modpack"), &["zip", "mrpack"]),
+                                cx,
+                            )),
+                    );
                     if !info_line.is_empty() {
                         content = content.child(ui::secondary(info_line));
                     }
@@ -1559,7 +1602,23 @@ impl AppView {
                     .child(button_grid)
                     .child(ui::divider())
                     .child(set_icon)
-                    .child(icon_field)
+                    .child(
+                        div()
+                            .flex()
+                            .items_end()
+                            .gap(rem(8.))
+                            .w_full()
+                            .child(div().flex_1().min_w(px(180.)).child(icon_field))
+                            .child(browse_button_for(
+                                "manage-icon-browse",
+                                "inst_icon_path",
+                                BrowseRequest::file().filter(
+                                    t!("common.browse_filter_images"),
+                                    &["png", "jpg", "jpeg", "webp", "bmp", "gif"],
+                                ),
+                                cx,
+                            )),
+                    )
                     .child(ui::secondary(t!(
                         "overlays.custom_launch_commands_only_run_what"
                     ))),
@@ -1880,7 +1939,21 @@ impl AppView {
             .flex()
             .flex_col()
             .gap(rem(10.))
-            .child(path_field)
+            .child(
+                div()
+                    .flex()
+                    .items_end()
+                    .gap(rem(8.))
+                    .w_full()
+                    .child(div().flex_1().min_w(px(180.)).child(path_field))
+                    .child(browse_button_for(
+                        "nbt-path-browse",
+                        "nbt_path",
+                        BrowseRequest::file()
+                            .filter(t!("common.browse_filter_nbt"), &["nbt", "dat"]),
+                        cx,
+                    )),
+            )
             .child(div().flex().gap(rem(8.)).child(load).child(save));
         if let Some(status) = &self.ui.nbt_status {
             content = content.child(ui::secondary(status.clone()));

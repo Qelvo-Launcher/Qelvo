@@ -2,7 +2,7 @@
 //! servers, with clear ownership-verification gating.
 
 use crate::app::{AccountsAddMode, AppView, ConfirmAction, Modal};
-use crate::pages::{scroll_page, text_field};
+use crate::pages::{BrowseRequest, browse_button_for, scroll_page, text_field};
 use crate::runtime::Command;
 use crate::state::{AccountKind, AccountRecord, LoginDialog};
 use crate::t;
@@ -596,6 +596,13 @@ impl AppView {
                                 self.inputs.entity("acct_authlib_injector"),
                                 t!("accounts.authlib_injector"),
                             )))
+                            .child(browse_button_for(
+                                "accounts-authlib-browse",
+                                "acct_authlib_injector",
+                                BrowseRequest::file()
+                                    .filter(t!("common.browse_filter_jar"), &["jar"]),
+                                cx,
+                            ))
                             .child(
                                 MaterialButton::new("accounts-authlib-save-injector")
                                     .variant(ButtonVariant::Tonal)
@@ -804,6 +811,15 @@ impl AppView {
                     self.inputs.entity("acct_skin_path"),
                     t!("accounts.skin_path"),
                 )))
+                .child(browse_button_for(
+                    "accounts-skin-browse",
+                    "acct_skin_path",
+                    BrowseRequest::file().filter(
+                        t!("common.browse_filter_images"),
+                        &["png", "jpg", "jpeg", "webp", "bmp", "gif"],
+                    ),
+                    cx,
+                ))
                 .child(
                     MaterialButton::new("accounts-skin-apply")
                         .variant(ButtonVariant::Tonal)

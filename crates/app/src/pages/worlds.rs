@@ -4,7 +4,7 @@
 use crate::app::{AppView, ConfirmAction, Modal};
 use crate::components::{ItemRow, leading_icon, raw_tile, section_group};
 use crate::nav::*;
-use crate::pages::{scroll_page, text_field};
+use crate::pages::{BrowseRequest, browse_button_for, scroll_page, text_field};
 use crate::t;
 use crate::theme;
 use crate::ui;
@@ -414,6 +414,13 @@ impl AppView {
                                     t!("manage.worlds_import_ph"),
                                 ),
                             ))
+                            .child(browse_button_for(
+                                "worlds-import-browse",
+                                "world_import_path",
+                                BrowseRequest::file()
+                                    .filter(t!("common.browse_filter_zip"), &["zip"]),
+                                cx,
+                            ))
                             .child(
                                 MaterialButton::new("worlds-import-button")
                                     .variant(ButtonVariant::Filled)
@@ -600,6 +607,13 @@ impl AppView {
                                             t!("settings.export_theme_pack_ph"),
                                         ),
                                     ))
+                                    .child(browse_button_for(
+                                        "worlds-export-browse",
+                                        "world_export_path",
+                                        BrowseRequest::save()
+                                            .filter(t!("common.browse_filter_zip"), &["zip"]),
+                                        cx,
+                                    ))
                                     .child(
                                         MaterialButton::new("worlds-export-button")
                                             .variant(ButtonVariant::Tonal)
@@ -639,11 +653,26 @@ impl AppView {
                                         })),
                                 ),
                             )
-                            .child(text_field(
-                                "worlds-backup-export-field",
-                                self.inputs.entity("world_export_path"),
-                                t!("worlds.export_zip_path_leave_empty_to"),
-                            )),
+                            .child(
+                                div()
+                                    .flex()
+                                    .items_end()
+                                    .gap(rem(8.))
+                                    .flex_wrap()
+                                    .w_full()
+                                    .child(div().flex_1().min_w(px(220.)).child(text_field(
+                                        "worlds-backup-export-field",
+                                        self.inputs.entity("world_export_path"),
+                                        t!("worlds.export_zip_path_leave_empty_to"),
+                                    )))
+                                    .child(browse_button_for(
+                                        "worlds-backup-export-browse",
+                                        "world_export_path",
+                                        BrowseRequest::save()
+                                            .filter(t!("common.browse_filter_zip"), &["zip"]),
+                                        cx,
+                                    )),
+                            ),
                     );
                     let mut backup_tiles = vec![tools];
                     if backups.is_empty() {
@@ -767,6 +796,13 @@ impl AppView {
                                             self.inputs.entity("datapack_path"),
                                             t!("worlds.data_pack_zip_path"),
                                         ),
+                                    ))
+                                    .child(browse_button_for(
+                                        "worlds-datapack-browse",
+                                        "datapack_path",
+                                        BrowseRequest::file()
+                                            .filter(t!("common.browse_filter_zip"), &["zip"]),
+                                        cx,
                                     ))
                                     .child(
                                         MaterialButton::new("worlds-datapack-add")

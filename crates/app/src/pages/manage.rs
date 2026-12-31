@@ -5,10 +5,10 @@ use crate::app::{AppView, ConfirmAction, Modal, OverlayPanel};
 use crate::components::{
     ItemRow, SettingOption, dropdown_row, dropdown_row_with_extra, expandable_row,
     expandable_row_with_extra, leading_icon, raw_tile, section_group, section_rows,
-    toggle_settings_open,
+    set_settings_open, toggle_settings_open,
 };
 use crate::nav::*;
-use crate::pages::{scroll_page, text_field};
+use crate::pages::{BrowseRequest, browse_button_for, scroll_page, text_field};
 use crate::runtime::Command;
 use crate::t;
 use crate::theme::{self, *};
@@ -769,8 +769,8 @@ impl AppView {
                 None,
                 java_value,
                 java_open,
-                cx.listener(|this, _, _, cx| {
-                    toggle_settings_open(&mut this.ui.settings_open, "manage-gs-java");
+                cx.listener(|this, open: &bool, _, cx| {
+                    set_settings_open(&mut this.ui.settings_open, "manage-gs-java", *open);
                     cx.notify();
                 }),
                 java_options,
@@ -844,8 +844,8 @@ impl AppView {
                 t!("manage.memory_auto")
             },
             mem_open,
-            cx.listener(|this, _, _, cx| {
-                toggle_settings_open(&mut this.ui.settings_open, "manage-gs-mem-mode");
+            cx.listener(|this, open: &bool, _, cx| {
+                set_settings_open(&mut this.ui.settings_open, "manage-gs-mem-mode", *open);
                 cx.notify();
             }),
             mem_options,
@@ -965,8 +965,8 @@ impl AppView {
                     None,
                     window_mode_label(resolved.window.mode),
                     mode_open,
-                    cx.listener(|this, _, _, cx| {
-                        toggle_settings_open(&mut this.ui.settings_open, "manage-gs-wmode");
+                    cx.listener(|this, open: &bool, _, cx| {
+                        set_settings_open(&mut this.ui.settings_open, "manage-gs-wmode", *open);
                         cx.notify();
                     }),
                     mode_options,
@@ -1009,8 +1009,8 @@ impl AppView {
                     None,
                     visibility_label(resolved.launcher_visibility),
                     vis_open,
-                    cx.listener(|this, _, _, cx| {
-                        toggle_settings_open(&mut this.ui.settings_open, "manage-gs-vis");
+                    cx.listener(|this, open: &bool, _, cx| {
+                        set_settings_open(&mut this.ui.settings_open, "manage-gs-vis", *open);
                         cx.notify();
                     }),
                     vis_options,
@@ -1122,12 +1122,31 @@ impl AppView {
 
         // ---- Advanced ----
         macro_rules! text_override_row {
-            ($key:expr, $id:expr, $input:expr, $label:expr, $field:expr, $flag:expr, $icon:expr, $summary:expr, $support:expr) => {{
+            ($key:expr, $id:expr, $input:expr, $label:expr, $field:expr, $flag:expr, $icon:expr, $summary:expr, $support:expr $(, $browse:expr)?) => {{
                 let open = self.ui.settings_open.as_deref() == Some($key);
                 let extra =
                     self.override_toggle_button(concat!($id, "-override"), $flag, $field, cx);
                 let label_value = $label;
                 let field_label = label_value.clone();
+                let control = div()
+                    .flex()
+                    .items_end()
+                    .gap(rem(theme::SP8))
+                    .flex_wrap()
+                    .w_full()
+                    .child(div().flex_1().min_w(px(180.)).child(text_field(
+                        $id,
+                        self.inputs.entity($input),
+                        field_label,
+                    )));
+                $(
+                    let control = control.child(browse_button_for(
+                        format!("{}-browse", $key),
+                        $input,
+                        $browse,
+                        cx,
+                    ));
+                )?
                 expandable_row_with_extra(
                     $id,
                     $icon,
@@ -1139,9 +1158,7 @@ impl AppView {
                         toggle_settings_open(&mut this.ui.settings_open, $key);
                         cx.notify();
                     }),
-                    div()
-                        .w_full()
-                        .child(text_field($id, self.inputs.entity($input), field_label)),
+                    control,
                     Some(extra),
                 )
             }};
@@ -1156,7 +1173,8 @@ impl AppView {
             o.run_path.is_some(),
             Some("folder"),
             resolved.run_path.as_ref().map(|p| p.display().to_string()),
-            None
+            None,
+            BrowseRequest::folder()
         ));
         advanced_tiles.push(text_override_row!(
             "manage-gs-gameargs",
@@ -1273,8 +1291,8 @@ impl AppView {
             None,
             priority_label(resolved.process_priority),
             pri_open,
-            cx.listener(|this, _, _, cx| {
-                toggle_settings_open(&mut this.ui.settings_open, "manage-gs-priority");
+            cx.listener(|this, open: &bool, _, cx| {
+                set_settings_open(&mut this.ui.settings_open, "manage-gs-priority", *open);
                 cx.notify();
             }),
             pri_options,
@@ -1336,7 +1354,8 @@ impl AppView {
                     .natives_directory
                     .as_ref()
                     .map(|p| p.display().to_string()),
-                None
+                None,
+                BrowseRequest::folder()
             ));
         }
         advanced_tiles.push(bool_row!(
@@ -1405,8 +1424,8 @@ impl AppView {
                     None,
                     graphics_label(resolved.graphics.api),
                     api_open,
-                    cx.listener(|this, _, _, cx| {
-                        toggle_settings_open(&mut this.ui.settings_open, "manage-gs-api");
+                    cx.listener(|this, open: &bool, _, cx| {
+                        set_settings_open(&mut this.ui.settings_open, "manage-gs-api", *open);
                         cx.notify();
                     }),
                     api_options,
@@ -1727,8 +1746,8 @@ impl AppView {
             None,
             kind_value,
             kind_open,
-            cx.listener(|this, _, _, cx| {
-                toggle_settings_open(&mut this.ui.settings_open, "manage-ai-kind");
+            cx.listener(|this, open: &bool, _, cx| {
+                set_settings_open(&mut this.ui.settings_open, "manage-ai-kind", *open);
                 cx.notify();
             }),
             kind_options,
@@ -1798,8 +1817,8 @@ impl AppView {
             None,
             version_value,
             versions_open,
-            cx.listener(|this, _, _, cx| {
-                toggle_settings_open(&mut this.ui.settings_open, "manage-ai-version");
+            cx.listener(|this, open: &bool, _, cx| {
+                set_settings_open(&mut this.ui.settings_open, "manage-ai-version", *open);
                 cx.notify();
             }),
             version_options,
@@ -1865,6 +1884,15 @@ impl AppView {
                                 self.inputs.entity("local_installer_path"),
                                 t!("manage.local_installer_ph"),
                             )))
+                            .child(browse_button_for(
+                                "manage-ai-local-browse",
+                                "local_installer_path",
+                                BrowseRequest::file().filter(
+                                    t!("common.browse_filter_installer"),
+                                    &["jar", "zip", "msi", "exe", "dmg", "AppImage"],
+                                ),
+                                cx,
+                            ))
                             .child(
                                 MaterialButton::new("manage-ai-local-install")
                                     .variant(ButtonVariant::Tonal)

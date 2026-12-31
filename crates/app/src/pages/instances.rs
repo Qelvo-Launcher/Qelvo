@@ -2,7 +2,7 @@
 
 use crate::app::{AppView, ConfirmAction, Modal};
 use crate::nav::*;
-use crate::pages::{scroll_page, text_field};
+use crate::pages::{BrowseRequest, browse_button_for, scroll_page, text_field};
 use crate::t;
 use crate::theme;
 use crate::ui;
@@ -158,7 +158,7 @@ impl AppView {
     pub fn render_instances(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         use crate::components::{
             ItemRow, SettingOption, dropdown_row, form_tile, leading_icon, leading_monogram,
-            section_group, segmented_group, toggle_settings_open,
+            section_group, segmented_group, set_settings_open,
         };
         let handle = self.scroll_handle("instances");
         if self.selected_folder().is_none() {
@@ -485,8 +485,12 @@ impl AppView {
                         None,
                         folder.isolation.label(),
                         iso_open,
-                        cx.listener(|this, _, _, cx| {
-                            toggle_settings_open(&mut this.ui.settings_open, "instances-isolation");
+                        cx.listener(|this, open: &bool, _, cx| {
+                            set_settings_open(
+                                &mut this.ui.settings_open,
+                                "instances-isolation",
+                                *open,
+                            );
                             cx.notify();
                         }),
                         iso_options,
@@ -564,10 +568,11 @@ impl AppView {
                         current_version.trim().to_string()
                     },
                     versions_open,
-                    cx.listener(|this, _, _, cx| {
-                        toggle_settings_open(
+                    cx.listener(|this, open: &bool, _, cx| {
+                        set_settings_open(
                             &mut this.ui.settings_open,
                             "instances-installed-versions",
+                            *open,
                         );
                         cx.notify();
                     }),
@@ -599,6 +604,12 @@ impl AppView {
                     self.inputs.entity("folder_path"),
                     t!("instances.folder_path"),
                 )))
+                .child(browse_button_for(
+                    "instances-folder-browse",
+                    "folder_path",
+                    BrowseRequest::folder(),
+                    cx,
+                ))
                 .child(
                     MaterialButton::new("instances-add-folder")
                         .variant(ButtonVariant::Filled)

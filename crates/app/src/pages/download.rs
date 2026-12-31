@@ -7,7 +7,7 @@ use crate::components::{
     section_tiles, text_tile,
 };
 use crate::nav::*;
-use crate::pages::{scroll_page, text_field};
+use crate::pages::{BrowseRequest, browse_button_for, scroll_page, text_field};
 use crate::runtime::Command;
 use crate::state::{DownloadJob, JobState, ProjectDetailState, ProjectSource};
 use crate::t;
@@ -389,6 +389,13 @@ impl AppView {
                             self.inputs.entity("update_path"),
                             t!("download.import_modpack_ph"),
                         )))
+                        .child(browse_button_for(
+                            "download-modpack-browse",
+                            "update_path",
+                            BrowseRequest::file()
+                                .filter(t!("common.browse_filter_modpack"), &["zip", "mrpack"]),
+                            cx,
+                        ))
                         .child(
                             MaterialButton::new("download-modpack-inspect")
                                 .variant(ButtonVariant::Filled)

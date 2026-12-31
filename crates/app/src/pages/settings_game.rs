@@ -4,13 +4,14 @@
 
 use crate::app::{AppView, symbol};
 use crate::components::{
-    SettingOption, dropdown_row, expandable_row, section_group, switch_row, toggle_settings_open,
+    SettingOption, dropdown_row, expandable_row, section_group, set_settings_open, switch_row,
+    toggle_settings_open,
 };
 use crate::pages::manage::{
     format_env, graphics_label, parse_env, parse_list, priority_label, visibility_label,
     window_mode_label,
 };
-use crate::pages::text_field;
+use crate::pages::{BrowseRequest, browse_button_for, text_field};
 use crate::t;
 use crate::theme;
 use crate::ui;
@@ -317,8 +318,8 @@ impl AppView {
                 None,
                 active_name,
                 preset_open,
-                cx.listener(|this, _, _, cx| {
-                    toggle_settings_open(&mut this.ui.settings_open, "settings-preset");
+                cx.listener(|this, open: &bool, _, cx| {
+                    set_settings_open(&mut this.ui.settings_open, "settings-preset", *open);
                     cx.notify();
                 }),
                 preset_options,
@@ -456,8 +457,8 @@ impl AppView {
                 None,
                 java_value,
                 java_open,
-                cx.listener(|this, _, _, cx| {
-                    toggle_settings_open(&mut this.ui.settings_open, "settings-gs-java");
+                cx.listener(|this, open: &bool, _, cx| {
+                    set_settings_open(&mut this.ui.settings_open, "settings-gs-java", *open);
                     cx.notify();
                 }),
                 java_options,
@@ -540,8 +541,8 @@ impl AppView {
                 t!("manage.memory_auto")
             },
             mem_mode_open,
-            cx.listener(|this, _, _, cx| {
-                toggle_settings_open(&mut this.ui.settings_open, "settings-gs-mem-mode");
+            cx.listener(|this, open: &bool, _, cx| {
+                set_settings_open(&mut this.ui.settings_open, "settings-gs-mem-mode", *open);
                 cx.notify();
             }),
             mem_options,
@@ -630,8 +631,8 @@ impl AppView {
                     None,
                     window_mode_label(current.window.mode),
                     mode_open,
-                    cx.listener(|this, _, _, cx| {
-                        toggle_settings_open(&mut this.ui.settings_open, "settings-gs-wmode");
+                    cx.listener(|this, open: &bool, _, cx| {
+                        set_settings_open(&mut this.ui.settings_open, "settings-gs-wmode", *open);
                         cx.notify();
                     }),
                     mode_options,
@@ -674,8 +675,8 @@ impl AppView {
                     None,
                     visibility_label(current.launcher_visibility),
                     vis_open,
-                    cx.listener(|this, _, _, cx| {
-                        toggle_settings_open(&mut this.ui.settings_open, "settings-gs-vis");
+                    cx.listener(|this, open: &bool, _, cx| {
+                        set_settings_open(&mut this.ui.settings_open, "settings-gs-vis", *open);
                         cx.notify();
                     }),
                     vis_options,
@@ -765,10 +766,29 @@ impl AppView {
         // ---- Advanced ----
         let mut advanced_tiles = Vec::new();
         macro_rules! expandable_field {
-            ($key:expr, $icon:expr, $label:expr, $input:expr, $id:expr, $support:expr) => {{
+            ($key:expr, $icon:expr, $label:expr, $input:expr, $id:expr, $support:expr $(, $browse:expr)?) => {{
                 let is_open = self.ui.settings_open.as_deref() == Some($key);
                 let label = $label;
                 let field_label = label.clone();
+                let control = div()
+                    .flex()
+                    .items_end()
+                    .gap(rem(theme::SP8))
+                    .flex_wrap()
+                    .w_full()
+                    .child(div().flex_1().min_w(px(180.)).child(text_field(
+                        $id,
+                        self.inputs.entity($input),
+                        field_label,
+                    )));
+                $(
+                    let control = control.child(browse_button_for(
+                        format!("{}-browse", $key),
+                        $input,
+                        $browse,
+                        cx,
+                    ));
+                )?
                 expandable_row(
                     $key,
                     (!$icon.is_empty()).then_some($icon),
@@ -780,9 +800,7 @@ impl AppView {
                         toggle_settings_open(&mut this.ui.settings_open, $key);
                         cx.notify();
                     }),
-                    div()
-                        .w_full()
-                        .child(text_field($id, self.inputs.entity($input), field_label)),
+                    control,
                 )
             }};
         }
@@ -792,7 +810,8 @@ impl AppView {
             t!("manage.run_path"),
             "game_run_path",
             "settings-gs-runpath-field",
-            None
+            None,
+            BrowseRequest::folder()
         ));
         advanced_tiles.push(expandable_field!(
             "settings-gs-gameargs",
@@ -883,8 +902,8 @@ impl AppView {
             None,
             priority_label(current.process_priority),
             pri_open,
-            cx.listener(|this, _, _, cx| {
-                toggle_settings_open(&mut this.ui.settings_open, "settings-gs-priority");
+            cx.listener(|this, open: &bool, _, cx| {
+                set_settings_open(&mut this.ui.settings_open, "settings-gs-priority", *open);
                 cx.notify();
             }),
             pri_options,
@@ -945,7 +964,8 @@ impl AppView {
                 t!("settings.game.natives_directory"),
                 "game_natives_dir",
                 "settings-gs-natives-dir-field",
-                None
+                None,
+                BrowseRequest::folder()
             ));
         }
         advanced_tiles.push(bool_tile!(
@@ -997,8 +1017,8 @@ impl AppView {
                     None,
                     graphics_label(current.graphics.api),
                     api_open,
-                    cx.listener(|this, _, _, cx| {
-                        toggle_settings_open(&mut this.ui.settings_open, "settings-gs-api");
+                    cx.listener(|this, open: &bool, _, cx| {
+                        set_settings_open(&mut this.ui.settings_open, "settings-gs-api", *open);
                         cx.notify();
                     }),
                     api_options,

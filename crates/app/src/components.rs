@@ -6,16 +6,21 @@
 
 use crate::theme::*;
 use crate::ui;
+use gpui_kit::component::popover::Popover;
 use gpui_kit::gpui::prelude::*;
 use gpui_kit::gpui::*;
 use gpui_kit_material::icons::Icon;
+use gpui_kit_material::motion::{self, MotionToken};
 use gpui_kit_material::prelude::*;
+use std::cell::Cell;
 use std::rc::Rc;
 
 type Click = Rc<dyn Fn(&ClickEvent, &mut Window, &mut App)>;
+type OpenToggle = Rc<dyn Fn(&bool, &mut Window, &mut App)>;
 
 const ITEM_OUTER_RADIUS: f32 = 16.;
 const ITEM_INNER_RADIUS: f32 = 4.;
+const ITEM_SELECTED_RADIUS: f32 = 12.;
 
 /// One segment of a Material You segmented card group. Children can be an
 /// `ItemRow` or any custom settings/list content.
@@ -69,11 +74,11 @@ impl SegmentTile {
 }
 
 /// Render a segmented whole-card group: each tile sits on its own
-/// `surface_container_low` segment, 2px apart, with 16dp outer and 4dp inner
-/// corners. Selected segments use `secondary_container`.
+/// `surface_container_low` segment with no gap, 16dp outer and 4dp inner
+/// corners. Selected segments use `secondary_container` and a 12dp radius.
 pub fn segmented_group(tiles: Vec<SegmentTile>) -> Div {
     let count = tiles.len();
-    let mut group = div().flex().flex_col().gap(px(2.)).w_full();
+    let mut group = div().flex().flex_col().gap(px(0.)).w_full();
     for (index, tile) in tiles.into_iter().enumerate() {
         let first = index == 0;
         let last = index + 1 >= count;
@@ -110,10 +115,34 @@ pub fn segmented_group(tiles: Vec<SegmentTile>) -> Div {
                 })
                 .opacity(if tile.selected { 1.0 } else { 0.55 }),
             )
-            .rounded_tl(if first { outer } else { inner })
-            .rounded_tr(if first { outer } else { inner })
-            .rounded_bl(if last { outer } else { inner })
-            .rounded_br(if last { outer } else { inner })
+            .rounded_tl(if tile.selected {
+                px(ITEM_SELECTED_RADIUS)
+            } else if first {
+                outer
+            } else {
+                inner
+            })
+            .rounded_tr(if tile.selected {
+                px(ITEM_SELECTED_RADIUS)
+            } else if first {
+                outer
+            } else {
+                inner
+            })
+            .rounded_bl(if tile.selected {
+                px(ITEM_SELECTED_RADIUS)
+            } else if last {
+                outer
+            } else {
+                inner
+            })
+            .rounded_br(if tile.selected {
+                px(ITEM_SELECTED_RADIUS)
+            } else if last {
+                outer
+            } else {
+                inner
+            })
             .when(disabled, |d| d.opacity(0.55))
             .when(clickable, |d| {
                 d.cursor_pointer()
@@ -499,6 +528,17 @@ pub fn toggle_settings_open(open: &mut Option<String>, key: &str) {
     }
 }
 
+/// Apply the open state reported by a dropdown popup. Closing an older popup
+/// must not clear a newer row that was just opened, so only the matching key
+/// is closed.
+pub fn set_settings_open(open: &mut Option<String>, key: &str, is_open: bool) {
+    if is_open {
+        *open = Some(key.to_string());
+    } else if open.as_deref() == Some(key) {
+        *open = None;
+    }
+}
+
 fn setting_icon(name: &'static str, role: ColorRole) -> AnyElement {
     let icon: Icon = crate::app::symbol(name).into();
     div()
@@ -510,17 +550,14 @@ fn setting_icon(name: &'static str, role: ColorRole) -> AnyElement {
         .into_any_element()
 }
 
-#[allow(clippy::too_many_arguments)]
-fn setting_header_with_extra(
+fn setting_header_inner(
     id: &'static str,
     icon: Option<&'static str>,
     title: SharedString,
     supporting: Option<String>,
     summary: Option<SharedString>,
     trailing_icon: &'static str,
-    on_toggle: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
-    extra: Option<AnyElement>,
-) -> AnyElement {
+) -> Stateful<Div> {
     let mut text = div()
         .flex()
         .flex_col()
@@ -539,12 +576,12 @@ fn setting_header_with_extra(
     if let Some(summary) = summary.filter(|s| !s.is_empty()) {
         trailing = trailing.child(
             div()
-                .max_w(px(220.))
+                .max_w(px(240.))
                 .overflow_hidden()
                 .whitespace_nowrap()
                 .text_ellipsis()
                 .child(ui::styled(
-                    LABEL_LARGE,
+                    TITLE_MEDIUM,
                     ColorRole::ON_SURFACE_VARIANT,
                     summary,
                 )),
@@ -557,13 +594,14 @@ fn setting_header_with_extra(
         .items_center()
         .gap(rem(12.))
         .flex_1()
-        .min_w_0()
-        .cursor_pointer()
-        .on_click(move |event, window, cx| on_toggle(event, window, cx));
+        .min_w_0();
     if let Some(icon) = icon {
         header = header.child(div().flex_shrink_0().child(leading_icon(icon, false)));
     }
-    let header = header.child(text).child(trailing);
+    header.child(text).child(trailing)
+}
+
+fn setting_header_row(header: impl IntoElement, extra: Option<AnyElement>) -> AnyElement {
     match extra {
         Some(extra) => div()
             .flex()
@@ -579,8 +617,9 @@ fn setting_header_with_extra(
 }
 
 /// A Material 3 settings item whose value is chosen from a dropdown list.
-/// The row itself only shows icon, title, supporting text, the current value
-/// and a dropdown indicator; opening it reveals an inset list of options.
+/// The row shows icon, title, supporting text, the current value and a
+/// dropdown indicator; opening it shows a floating Material menu right-aligned
+/// to the row.
 #[allow(clippy::too_many_arguments)]
 pub fn dropdown_row(
     id: &'static str,
@@ -589,7 +628,7 @@ pub fn dropdown_row(
     supporting: Option<String>,
     value: impl Into<SharedString>,
     open: bool,
-    on_toggle: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
+    on_toggle: impl Fn(&bool, &mut Window, &mut App) + 'static,
     options: Vec<SettingOption>,
 ) -> SegmentTile {
     dropdown_row_with_extra(
@@ -598,8 +637,8 @@ pub fn dropdown_row(
 }
 
 /// Dropdown settings row with an extra trailing control (used by
-/// per-instance override switches). The extra control sits beside the
-/// clickable header so its clicks never open the dropdown.
+/// per-instance override switches). The extra control sits beside the popup
+/// trigger so its clicks never open the dropdown.
 #[allow(clippy::too_many_arguments)]
 pub fn dropdown_row_with_extra(
     id: &'static str,
@@ -608,11 +647,11 @@ pub fn dropdown_row_with_extra(
     supporting: Option<String>,
     value: impl Into<SharedString>,
     open: bool,
-    on_toggle: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
+    on_toggle: impl Fn(&bool, &mut Window, &mut App) + 'static,
     options: Vec<SettingOption>,
     extra: Option<AnyElement>,
 ) -> SegmentTile {
-    let header = setting_header_with_extra(
+    let trigger = setting_header_inner(
         id,
         icon,
         title.into(),
@@ -623,50 +662,219 @@ pub fn dropdown_row_with_extra(
         } else {
             "arrow_drop_down"
         },
-        on_toggle,
-        extra,
-    );
-    let mut body = div().flex().flex_col().gap(rem(SP8)).w_full().child(header);
-    if open {
-        let mut menu = div()
-            .flex()
-            .flex_col()
-            .gap(px(2.))
-            .p(px(4.))
-            .rounded(px(12.))
-            .bg(color(ColorRole::SURFACE_CONTAINER_HIGH))
-            .w_full();
-        for (index, option) in options.into_iter().enumerate() {
+    )
+    .w_full()
+    .cursor_pointer();
+
+    let popup = DropdownPopup {
+        id,
+        trigger: trigger.into_any_element(),
+        options,
+        open,
+        on_toggle: Rc::new(on_toggle),
+    };
+
+    let trigger_wrap = div().flex_1().min_w_0().child(popup);
+    let body = div()
+        .w_full()
+        .min_w_0()
+        .child(setting_header_row(trigger_wrap, extra));
+    SegmentTile::new(id, body)
+}
+
+const DROPDOWN_WIDTH: f32 = 260.;
+const DROPDOWN_ITEM_HEIGHT: f32 = 44.;
+const DROPDOWN_PAD: f32 = 8.;
+const DROPDOWN_GAP: f32 = 6.;
+const DROPDOWN_RADIUS: f32 = 24.;
+const DROPDOWN_ITEM_RADIUS: f32 = 16.;
+const DROPDOWN_ITEM_SELECTED_RADIUS: f32 = 12.;
+
+#[derive(gpui_kit::gpui::IntoElement)]
+struct DropdownPopup {
+    id: &'static str,
+    trigger: AnyElement,
+    options: Vec<SettingOption>,
+    open: bool,
+    on_toggle: OpenToggle,
+}
+
+impl RenderOnce for DropdownPopup {
+    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+        let id = self.id;
+        let target = if self.open { 1. } else { 0. };
+        let reveal = motion::token_value(
+            ElementId::Name(format!("{id}-menu-reveal").into()),
+            target,
+            MotionToken::DefaultSpatial,
+            window,
+            cx,
+        )
+        .clamp(0., 1.);
+        let fade = motion::token_value(
+            ElementId::Name(format!("{id}-menu-fade").into()),
+            target,
+            MotionToken::FastEffects,
+            window,
+            cx,
+        )
+        .clamp(0., 1.);
+        let visible = self.open || reveal > 0.001 || fade > 0.001;
+        let open = self.open;
+        let toggle = self.on_toggle.clone();
+        let item_count = self.options.len();
+        let natural_height = 2. * DROPDOWN_PAD
+            + item_count as f32 * DROPDOWN_ITEM_HEIGHT
+            + item_count.saturating_sub(1) as f32 * DROPDOWN_GAP;
+        let shown_height = natural_height * reveal;
+        let ring = fade * fade * fade;
+        let shadow: Vec<BoxShadow> = gpui_kit_material::tokens::elevation::level(3)
+            .into_iter()
+            .map(|mut shadow| {
+                shadow.color.a *= ring;
+                shadow
+            })
+            .collect();
+
+        let items = self.options.into_iter().enumerate().map(|(index, option)| {
             let selected = option.selected;
             let on_click = option.on_click;
+            let ink = if selected {
+                ColorRole::ON_SECONDARY_CONTAINER
+            } else {
+                ColorRole::ON_SURFACE
+            };
+            let leading = if selected {
+                let icon: Icon = crate::app::symbol("check").into();
+                icon.size(rem(20.)).color(color(ink)).into_any_element()
+            } else {
+                div().size(rem(20.)).into_any_element()
+            };
+            let close = toggle.clone();
             let mut row = div()
                 .id(ElementId::Name(format!("{id}-option-{index}").into()))
                 .flex()
                 .items_center()
-                .gap(rem(8.))
+                .gap(rem(12.))
                 .w_full()
-                .min_h(px(36.))
-                .px(px(8.))
-                .py(px(4.))
-                .rounded(px(8.))
-                .cursor_pointer()
-                .hover(|d| d.bg(color(ColorRole::ON_SURFACE).opacity(0.08)))
-                .on_click(move |event, window, cx| on_click(event, window, cx));
-            if selected {
-                row = row.child(setting_icon("check", ColorRole::PRIMARY));
-            } else {
-                row = row.child(div().size(px(20.)).flex_shrink_0());
+                .h(rem(DROPDOWN_ITEM_HEIGHT))
+                .px(rem(12.))
+                .border_1()
+                .rounded(rem(if selected {
+                    DROPDOWN_ITEM_SELECTED_RADIUS
+                } else {
+                    DROPDOWN_ITEM_RADIUS
+                }))
+                .when(selected, |row| {
+                    row.bg(color(ColorRole::SECONDARY_CONTAINER))
+                        .border_color(color(ColorRole::SECONDARY_CONTAINER))
+                })
+                .when(!selected, |row| {
+                    row.bg(color(ColorRole::SURFACE_CONTAINER_LOW))
+                        .border_color(color(ColorRole::OUTLINE_VARIANT).opacity(0.55))
+                        .hover(|style| style.bg(color(ColorRole::SURFACE_CONTAINER_HIGH)))
+                })
+                .when(open, |row| row.cursor_pointer())
+                .child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .size(rem(20.))
+                        .flex_shrink_0()
+                        .text_color(color(ink))
+                        .child(leading),
+                )
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .font_family("Google Sans")
+                        .text_size(rem(14.))
+                        .line_height(rem(20.))
+                        .font_weight(if selected {
+                            FontWeight::MEDIUM
+                        } else {
+                            FontWeight::NORMAL
+                        })
+                        .text_color(color(ink))
+                        .truncate()
+                        .child(option.label),
+                );
+            if open {
+                row = row.on_click(move |event, window, cx| {
+                    on_click(event, window, cx);
+                    close(&false, window, cx);
+                });
             }
-            row = row.child(div().flex_1().min_w_0().child(ui::styled(
-                BODY_LARGE,
-                ColorRole::ON_SURFACE,
-                option.label,
-            )));
-            menu = menu.child(row);
-        }
-        body = body.child(menu);
+            row
+        });
+
+        let menu = div()
+            .flex()
+            .flex_col()
+            .w_full()
+            .h(rem(natural_height))
+            .p(rem(DROPDOWN_PAD))
+            .gap(rem(DROPDOWN_GAP))
+            .font_family("Google Sans")
+            .children(items);
+
+        let surface = div()
+            .w(rem(DROPDOWN_WIDTH))
+            .h(rem(shown_height))
+            .overflow_hidden()
+            .rounded(rem(DROPDOWN_RADIUS))
+            .bg(color(ColorRole::SURFACE).opacity(0.82))
+            .border_1()
+            .border_color(color(ColorRole::OUTLINE_VARIANT).opacity(0.28))
+            .shadow(shadow)
+            .opacity(fade)
+            .child(menu)
+            .into_any_element();
+        let surface = std::cell::RefCell::new(Some(surface));
+
+        let trigger = DropdownTrigger {
+            child: self.trigger,
+        };
+        Popover::new(ElementId::Name(format!("{id}-popup").into()))
+            .anchor(Anchor::TopRight)
+            .offset(rem(4.).to_pixels(window.rem_size()))
+            .open(visible)
+            .on_open_change(move |next, window, cx| {
+                if *next != open {
+                    toggle(next, window, cx);
+                }
+            })
+            .trigger(trigger)
+            .content(move |_, _, _| {
+                surface
+                    .borrow_mut()
+                    .take()
+                    .unwrap_or_else(|| div().into_any_element())
+            })
     }
-    SegmentTile::new(id, body)
+}
+
+#[derive(gpui_kit::gpui::IntoElement)]
+struct DropdownTrigger {
+    child: AnyElement,
+}
+
+impl gpui_kit::component::Selectable for DropdownTrigger {
+    fn selected(self, _: bool) -> Self {
+        self
+    }
+
+    fn is_selected(&self) -> bool {
+        false
+    }
+}
+
+impl RenderOnce for DropdownTrigger {
+    fn render(self, _: &mut Window, _: &mut App) -> impl IntoElement {
+        self.child
+    }
 }
 
 /// A Material 3 settings item that expands in place to reveal its controls.
@@ -701,7 +909,7 @@ pub fn expandable_row_with_extra(
     content: impl IntoElement,
     extra: Option<AnyElement>,
 ) -> SegmentTile {
-    let header = setting_header_with_extra(
+    let header = setting_header_inner(
         id,
         icon,
         title.into(),
@@ -712,19 +920,87 @@ pub fn expandable_row_with_extra(
         } else {
             "expand_more"
         },
-        on_toggle,
-        extra,
-    );
-    let mut body = div().flex().flex_col().gap(rem(SP8)).w_full().child(header);
-    if expanded {
-        body = body
+    )
+    .cursor_pointer()
+    .on_click(move |event, window, cx| on_toggle(event, window, cx));
+    let body = div()
+        .flex()
+        .flex_col()
+        .w_full()
+        .child(setting_header_row(header, extra))
+        .child(ExpandableBody {
+            id: ElementId::Name(format!("{id}-expand").into()),
+            open: expanded,
+            content: content.into_any_element(),
+        });
+    SegmentTile::new(id, body)
+}
+
+#[derive(gpui_kit::gpui::IntoElement)]
+struct ExpandableBody {
+    id: ElementId,
+    open: bool,
+    content: AnyElement,
+}
+
+impl RenderOnce for ExpandableBody {
+    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+        let progress = motion::value(
+            (self.id.clone(), "progress"),
+            if self.open { 1. } else { 0. },
+            window,
+            cx,
+        )
+        .clamp(0., 1.);
+        let height_state = window.use_keyed_state((self.id.clone(), "height"), cx, |_, _| {
+            Rc::new(Cell::new(0.0f32))
+        });
+        let measured = height_state.read(cx).clone();
+        let show_content = self.open || progress > 0.001;
+        let mut outer = div()
+            .relative()
+            .w_full()
+            .min_w_0()
+            .overflow_hidden()
+            .h(px(measured.get() * progress));
+        if !show_content {
+            return outer.h(px(0.));
+        }
+        let inner = div()
+            .flex()
+            .flex_col()
+            .gap(rem(SP8))
+            .w_full()
+            .min_w_0()
+            .pt(rem(SP8))
             .child(
                 div()
                     .h(px(1.))
                     .w_full()
                     .bg(color(ColorRole::OUTLINE_VARIANT).opacity(0.35)),
             )
-            .child(div().w_full().min_w_0().child(content));
+            .child(div().w_full().min_w_0().child(self.content))
+            .opacity(progress)
+            .relative()
+            .top(px(4. * (1. - progress)));
+        let measure = measured.clone();
+        outer = outer.child(
+            div()
+                .absolute()
+                .top_0()
+                .left_0()
+                .right_0()
+                .on_children_prepainted(move |bounds, window, _| {
+                    if let Some(bounds) = bounds.first() {
+                        let height = f32::from(bounds.size.height);
+                        if (height - measure.get()).abs() > 0.5 {
+                            measure.set(height);
+                            window.request_animation_frame();
+                        }
+                    }
+                })
+                .child(inner),
+        );
+        outer
     }
-    SegmentTile::new(id, body)
 }

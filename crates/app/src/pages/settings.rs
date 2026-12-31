@@ -4,10 +4,10 @@
 use crate::app::{AppView, symbol};
 use crate::components::{
     ItemRow, SettingOption, dropdown_row, expandable_row, form_tile, leading_icon, raw_tile,
-    section_group, section_rows, switch_row, toggle_settings_open,
+    section_group, section_rows, set_settings_open, switch_row, toggle_settings_open,
 };
 use crate::nav::*;
-use crate::pages::text_field;
+use crate::pages::{BrowseRequest, browse_button_for, text_field};
 use crate::runtime::Command;
 use crate::t;
 use crate::theme;
@@ -263,6 +263,12 @@ impl AppView {
                     .gap(rem(theme::SP8))
                     .flex_wrap()
                     .child(add_field)
+                    .child(browse_button_for(
+                        "settings-java-add-browse",
+                        "settings_java_add",
+                        BrowseRequest::file(),
+                        cx,
+                    ))
                     .child(add_button),
             ),
             form_tile(
@@ -473,8 +479,8 @@ impl AppView {
             None,
             crate::i18n::language_native_name(current_language),
             language_open,
-            cx.listener(|this, _, _, cx| {
-                toggle_settings_open(&mut this.ui.settings_open, "settings-language");
+            cx.listener(|this, open: &bool, _, cx| {
+                set_settings_open(&mut this.ui.settings_open, "settings-language", *open);
                 cx.notify();
             }),
             language_options,
@@ -519,8 +525,8 @@ impl AppView {
             None,
             update_channel_label(current_channel),
             channel_open,
-            cx.listener(|this, _, _, cx| {
-                toggle_settings_open(&mut this.ui.settings_open, "settings-update-channel");
+            cx.listener(|this, open: &bool, _, cx| {
+                set_settings_open(&mut this.ui.settings_open, "settings-update-channel", *open);
                 cx.notify();
             }),
             channel_options,
@@ -618,6 +624,12 @@ impl AppView {
                         self.inputs.entity("settings_export_logs"),
                         t!("settings.export_logs_ph"),
                     )))
+                    .child(browse_button_for(
+                        "settings-export-logs-browse",
+                        "settings_export_logs",
+                        BrowseRequest::save().filter(t!("common.browse_filter_log"), &["log"]),
+                        cx,
+                    ))
                     .child(
                         MaterialButton::new("settings-export-logs-button")
                             .variant(ButtonVariant::Tonal)
@@ -714,8 +726,8 @@ impl AppView {
             None,
             mode_label(appearance.theme_mode),
             mode_open,
-            cx.listener(|this, _, _, cx| {
-                toggle_settings_open(&mut this.ui.settings_open, "settings-theme-mode");
+            cx.listener(|this, open: &bool, _, cx| {
+                set_settings_open(&mut this.ui.settings_open, "settings-theme-mode", *open);
                 cx.notify();
             }),
             mode_options,
@@ -785,8 +797,8 @@ impl AppView {
             None,
             theme_color_label(&appearance.theme_color),
             color_open,
-            cx.listener(|this, _, _, cx| {
-                toggle_settings_open(&mut this.ui.settings_open, "settings-theme-color");
+            cx.listener(|this, open: &bool, _, cx| {
+                set_settings_open(&mut this.ui.settings_open, "settings-theme-color", *open);
                 cx.notify();
             }),
             color_options,
@@ -881,8 +893,8 @@ impl AppView {
             None,
             style_label(appearance.theme_color_style),
             style_open,
-            cx.listener(|this, _, _, cx| {
-                toggle_settings_open(&mut this.ui.settings_open, "settings-theme-style");
+            cx.listener(|this, open: &bool, _, cx| {
+                set_settings_open(&mut this.ui.settings_open, "settings-theme-style", *open);
                 cx.notify();
             }),
             style_options,
@@ -955,8 +967,8 @@ impl AppView {
             None,
             background_label(&appearance.background),
             bg_open,
-            cx.listener(|this, _, _, cx| {
-                toggle_settings_open(&mut this.ui.settings_open, "settings-background");
+            cx.listener(|this, open: &bool, _, cx| {
+                set_settings_open(&mut this.ui.settings_open, "settings-background", *open);
                 cx.notify();
             }),
             bg_options,
@@ -984,6 +996,15 @@ impl AppView {
                     self.inputs.entity("settings_bg_image"),
                     t!("settings.background_image_ph"),
                 )))
+                .child(browse_button_for(
+                    "settings-bg-browse",
+                    "settings_bg_image",
+                    BrowseRequest::file().filter(
+                        t!("common.browse_filter_images"),
+                        &["png", "jpg", "jpeg", "webp", "bmp", "gif"],
+                    ),
+                    cx,
+                ))
                 .child(
                     MaterialButton::new("settings-bg-apply")
                         .variant(ButtonVariant::Tonal)
@@ -1125,8 +1146,8 @@ impl AppView {
             None,
             format!("{:.0}%", appearance.text_scale * 100.0),
             scale_open,
-            cx.listener(|this, _, _, cx| {
-                toggle_settings_open(&mut this.ui.settings_open, "settings-text-scale");
+            cx.listener(|this, open: &bool, _, cx| {
+                set_settings_open(&mut this.ui.settings_open, "settings-text-scale", *open);
                 cx.notify();
             }),
             scale_options,
@@ -1276,6 +1297,12 @@ impl AppView {
                     self.inputs.entity("settings_theme_pack"),
                     t!("settings.theme_pack_ph"),
                 )))
+                .child(browse_button_for(
+                    "settings-theme-pack-browse",
+                    "settings_theme_pack",
+                    BrowseRequest::file().filter(t!("common.browse_filter_zip"), &["zip"]),
+                    cx,
+                ))
                 .child(
                     MaterialButton::new("settings-theme-pack-import-button")
                         .variant(ButtonVariant::Filled)
@@ -1333,6 +1360,12 @@ impl AppView {
                     self.inputs.entity("settings_export_theme"),
                     t!("settings.export_theme_pack_ph"),
                 )))
+                .child(browse_button_for(
+                    "settings-theme-export-browse",
+                    "settings_export_theme",
+                    BrowseRequest::save().filter(t!("common.browse_filter_zip"), &["zip"]),
+                    cx,
+                ))
                 .child(
                     MaterialButton::new("settings-theme-pack-export-button")
                         .variant(ButtonVariant::Tonal)
@@ -1570,10 +1603,11 @@ impl AppView {
                         t!("settings.download_source_mirror")
                     },
                     source_open,
-                    cx.listener(|this, _, _, cx| {
-                        toggle_settings_open(
+                    cx.listener(|this, open: &bool, _, cx| {
+                        set_settings_open(
                             &mut this.ui.settings_open,
                             "settings-download-source",
+                            *open,
                         );
                         cx.notify();
                     }),
@@ -1645,10 +1679,11 @@ impl AppView {
                         t!("settings.download_source_mirror")
                     },
                     version_open,
-                    cx.listener(|this, _, _, cx| {
-                        toggle_settings_open(
+                    cx.listener(|this, open: &bool, _, cx| {
+                        set_settings_open(
                             &mut this.ui.settings_open,
                             "settings-version-list-source",
+                            *open,
                         );
                         cx.notify();
                     }),
@@ -1664,10 +1699,11 @@ impl AppView {
                         AddonSource::CurseForge => t!("settings.addon_source_curseforge"),
                     },
                     addon_open,
-                    cx.listener(|this, _, _, cx| {
-                        toggle_settings_open(
+                    cx.listener(|this, open: &bool, _, cx| {
+                        set_settings_open(
                             &mut this.ui.settings_open,
                             "settings-default-addon-source",
+                            *open,
                         );
                         cx.notify();
                     }),
@@ -1718,6 +1754,12 @@ impl AppView {
                     self.inputs.entity("settings_cache"),
                     t!("settings.cache_dir_ph"),
                 )))
+                .child(browse_button_for(
+                    "settings-cache-browse",
+                    "settings_cache",
+                    BrowseRequest::folder(),
+                    cx,
+                ))
                 .child(
                     MaterialButton::new("settings-cache-clean")
                         .variant(ButtonVariant::Text)
@@ -1770,8 +1812,8 @@ impl AppView {
                 t!("settings.threads_custom")
             },
             threads_open,
-            cx.listener(|this, _, _, cx| {
-                toggle_settings_open(&mut this.ui.settings_open, "settings-threads-mode");
+            cx.listener(|this, open: &bool, _, cx| {
+                set_settings_open(&mut this.ui.settings_open, "settings-threads-mode", *open);
                 cx.notify();
             }),
             threads_options,
@@ -1798,8 +1840,8 @@ impl AppView {
                 None,
                 t!("settings.threads", value = (download.concurrency)),
                 conc_open,
-                cx.listener(|this, _, _, cx| {
-                    toggle_settings_open(&mut this.ui.settings_open, "settings-concurrency");
+                cx.listener(|this, open: &bool, _, cx| {
+                    set_settings_open(&mut this.ui.settings_open, "settings-concurrency", *open);
                     cx.notify();
                 }),
                 conc_options,
@@ -1840,8 +1882,8 @@ impl AppView {
                 ProxyMode::Socks => t!("settings.proxy_socks"),
             },
             proxy_open,
-            cx.listener(|this, _, _, cx| {
-                toggle_settings_open(&mut this.ui.settings_open, "settings-proxy-mode");
+            cx.listener(|this, open: &bool, _, cx| {
+                set_settings_open(&mut this.ui.settings_open, "settings-proxy-mode", *open);
                 cx.notify();
             }),
             proxy_options,

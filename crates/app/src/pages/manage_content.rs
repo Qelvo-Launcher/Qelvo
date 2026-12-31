@@ -5,7 +5,7 @@
 
 use crate::app::{AppView, ConfirmAction, Modal};
 use crate::components::{ItemRow, leading_icon, raw_tile, section_group};
-use crate::pages::{scroll_page, text_field};
+use crate::pages::{BrowseRequest, browse_button_for, scroll_page, text_field};
 use crate::t;
 use crate::theme;
 use crate::ui;
@@ -338,6 +338,15 @@ impl AppView {
                         t!("manage.content_add_ph"),
                     )),
             )
+            .child(browse_button_for(
+                "manage-content-add-browse",
+                "content_add_path",
+                BrowseRequest::file().filter(
+                    t!("common.browse_filter_content"),
+                    &["jar", "zip", "mcpack", "mcaddon"],
+                ),
+                cx,
+            ))
             .child(
                 MaterialButton::new("manage-content-add")
                     .variant(ButtonVariant::Filled)
