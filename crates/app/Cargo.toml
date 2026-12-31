@@ -23,3 +23,4 @@ url.workspace = true
 image.workspace = true
 flate2.workspace = true
 rust-i18n.workspace = true
+rfd = { version = "0.16.1", default-features = false, features = ["gtk3"] }

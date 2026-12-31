@@ -1324,307 +1324,6 @@ impl AppView {
         }
 
         // ------------------------------------------------------------
-        // Game log window
-        // ------------------------------------------------------------
-        if self.show_log_dialog {
-            let weak = cx.weak_entity();
-            let close_log = move |_window: &mut Window, cx: &mut App| {
-                let _ = weak.update(cx, |this, cx| {
-                    this.show_log_dialog = false;
-                    cx.notify();
-                });
-            };
-            let lines = self.logs.lines.clone();
-            let crash = self.logs.crash.clone();
-            let running = self.logs.game_running;
-            let max_lines = self.logs.max_lines;
-            let auto_scroll = self.logs.auto_scroll;
-            let wrap = self.logs.wrap;
-            let always_on_top = self.logs.always_on_top;
-            let export_path = self.inputs.text("log_export_path", cx);
-            let log_font = self
-                .settings
-                .appearance
-                .log_font_family
-                .clone()
-                .unwrap_or_else(|| "Noto Sans Mono CJK SC".to_string());
-
-            let mut content = div()
-                .flex()
-                .flex_col()
-                .gap(rem(12.))
-                .px(rem(24.))
-                .pb(rem(24.));
-            let mut tools = div().flex().items_center().gap(rem(8.)).flex_wrap();
-            tools = tools
-                .child(
-                    FilterChip::new("log-lines-500", t!("overlays.500_lines"))
-                        .selected(max_lines == 500)
-                        .on_toggle(cx.listener(|this, _, _, cx| {
-                            this.logs.max_lines = 500;
-                            this.settings.log_window.max_lines = 500;
-                            this.trim_logs();
-                            cx.notify();
-                        })),
-                )
-                .child(
-                    FilterChip::new("log-lines-2000", t!("overlays.2000_lines"))
-                        .selected(max_lines == 2000)
-                        .on_toggle(cx.listener(|this, _, _, cx| {
-                            this.logs.max_lines = 2000;
-                            this.settings.log_window.max_lines = 2000;
-                            this.trim_logs();
-                            cx.notify();
-                        })),
-                )
-                .child(
-                    FilterChip::new("log-lines-10000", t!("overlays.10000_lines"))
-                        .selected(max_lines == 10000)
-                        .on_toggle(cx.listener(|this, _, _, cx| {
-                            this.logs.max_lines = 10000;
-                            this.settings.log_window.max_lines = 10000;
-                            this.trim_logs();
-                            cx.notify();
-                        })),
-                );
-            content = content.child(tools);
-            // Switch rows: label left, control right, inside the dialog
-            // padding — a single wrapping row pushed them past the edge.
-            for (id, label_text, checked, tag) in [
-                ("log-auto-scroll", t!("logs.auto_scroll"), auto_scroll, 0),
-                ("log-wrap", t!("logs.wrap"), wrap, 1),
-                ("log-on-top", t!("logs.always_on_top"), always_on_top, 2),
-            ] {
-                let switch = MaterialSwitch::new(id, label_text.clone())
-                    .show_label(false)
-                    .checked(checked)
-                    .on_change(cx.listener(move |this, value: &bool, _, cx| {
-                        match tag {
-                            0 => {
-                                this.logs.auto_scroll = *value;
-                                this.settings.log_window.auto_scroll = *value;
-                            }
-                            1 => {
-                                this.logs.wrap = *value;
-                                this.settings.log_window.wrap_lines = *value;
-                            }
-                            _ => {
-                                this.logs.always_on_top = *value;
-                                this.settings.log_window.always_on_top = *value;
-                            }
-                        }
-                        cx.notify();
-                    }));
-                content = content.child(
-                    div()
-                        .flex()
-                        .items_center()
-                        .justify_between()
-                        .gap(rem(16.))
-                        .child(crate::ui::label(label_text))
-                        .child(switch),
-                );
-            }
-
-            let joined = lines.join("\n");
-            let log_handle = self.scroll_handle("log-dialog");
-            let mut log_box = div()
-                .id("log-lines-scroll")
-                .flex()
-                .flex_col()
-                .gap(px(1.))
-                .p(rem(8.))
-                .h(px(260.))
-                .overflow_y_scroll()
-                .track_scroll(&log_handle)
-                .rounded(RADIUS_CARD)
-                .bg(color(ColorRole::SURFACE_CONTAINER_HIGHEST))
-                .font_family(log_font)
-                .text_size(rem(12.));
-            if lines.is_empty() {
-                log_box = log_box.child(ui::secondary(t!("logs.empty")));
-            } else {
-                for (index, line) in lines.iter().enumerate() {
-                    log_box = log_box.child(
-                        div()
-                            .when(!wrap, |d| d.whitespace_nowrap())
-                            .when(wrap, |d| d.whitespace_normal())
-                            .child(line.clone())
-                            .into_any_element(),
-                    );
-                    let _ = index;
-                }
-            }
-            content = content.child(log_box);
-
-            if let Some(report) = &crash {
-                let mut crash_box = div()
-                    .flex()
-                    .flex_col()
-                    .gap(rem(4.))
-                    .p(rem(12.))
-                    .rounded(RADIUS_CARD)
-                    .bg(color(ColorRole::ERROR_CONTAINER))
-                    .child(
-                        div()
-                            .text_size(rem(15.))
-                            .font_weight(FontWeight::MEDIUM)
-                            .text_color(color(ColorRole::ON_ERROR_CONTAINER))
-                            .child(t!(
-                                "common.label_value",
-                                label = (t!("crash.analysis")),
-                                value = (report.cause.title())
-                            )),
-                    )
-                    .child(
-                        div()
-                            .text_size(rem(13.))
-                            .text_color(color(ColorRole::ON_ERROR_CONTAINER))
-                            .child(report.cause.explanation()),
-                    )
-                    .child(
-                        div()
-                            .text_size(rem(13.))
-                            .text_color(color(ColorRole::ON_ERROR_CONTAINER))
-                            .child(t!(
-                                "common.label_value",
-                                label = (t!("crash.fix")),
-                                value = (report.cause.solution())
-                            )),
-                    );
-                if !report.matched_line.is_empty() {
-                    crash_box = crash_box.child(
-                        div()
-                            .text_size(rem(11.))
-                            .text_color(color(ColorRole::ON_ERROR_CONTAINER))
-                            .child(qelvo_core::logs::redact_patterns(&report.matched_line)),
-                    );
-                }
-                content = content.child(crash_box);
-            }
-
-            let export_field = text_field(
-                "log-export-field",
-                self.inputs.entity("log_export_path"),
-                t!("logs.export_ph"),
-            );
-            content = content.child(export_field);
-            let default_target = if export_path.trim().is_empty() {
-                self.paths.logs_dir().join(format!(
-                    "qelvo-export-{}.log",
-                    qelvo_core::instances::now_millis()
-                ))
-            } else {
-                PathBuf::from(export_path.trim())
-            };
-            let target_copy = default_target.clone();
-            let joined_copy = joined.clone();
-            let mut action_buttons = div().flex().gap(rem(8.)).flex_wrap();
-            action_buttons = action_buttons
-                .child(
-                    MaterialButton::new("log-copy")
-                        .variant(ButtonVariant::Text)
-                        .icon(crate::app::symbol("content_copy"))
-                        .child(t!("logs.copy"))
-                        .on_click(cx.listener(move |this, _, _, cx| {
-                            cx.write_to_clipboard(ClipboardItem::new_string(joined_copy.clone()));
-                            this.set_status(t!("status.copied"), false, cx);
-                        })),
-                )
-                .child(
-                    MaterialButton::new("log-export")
-                        .variant(ButtonVariant::Outlined)
-                        .child(t!("logs.export"))
-                        .on_click(cx.listener({
-                            let target = default_target.clone();
-                            let text = joined.clone();
-                            move |this, _, _, cx| {
-                                this.export_log_task(
-                                    target.clone(),
-                                    text.clone(),
-                                    "export_logs",
-                                    cx,
-                                );
-                            }
-                        })),
-                )
-                .child(
-                    MaterialButton::new("log-export-threads")
-                        .variant(ButtonVariant::Outlined)
-                        .child(t!("logs.export_threads"))
-                        .on_click(cx.listener(move |this, _, _, cx| {
-                            this.export_thread_stack(target_copy.clone(), cx);
-                        })),
-                );
-            if crash.is_some() {
-                let text = joined.clone();
-                action_buttons = action_buttons.child(
-                    MaterialButton::new("log-export-crash")
-                        .variant(ButtonVariant::Outlined)
-                        .child(t!("crash.export"))
-                        .on_click(cx.listener(move |this, _, _, cx| {
-                            this.export_crash_task(
-                                default_target.with_extension("crash.txt"),
-                                text.clone(),
-                                cx,
-                            );
-                        })),
-                );
-            }
-            if running {
-                action_buttons = action_buttons.child(
-                    MaterialButton::new("log-kill")
-                        .variant(ButtonVariant::Filled)
-                        .tone(ButtonTone::Danger)
-                        .child(t!("logs.kill"))
-                        .on_click(cx.listener(|this, _, _, cx| {
-                            this.runtime.send(Command::KillGame);
-                            this.set_status(
-                                t!("overlays.requested_game_process_termination"),
-                                false,
-                                cx,
-                            );
-                        })),
-                );
-            }
-            content = content.child(action_buttons);
-
-            let supporting = match self.logs.last_exit {
-                Some(code) => Some(t!(
-                    "overlays.last_exit_code",
-                    code = (code),
-                    arg0 = (self
-                        .logs
-                        .log_path
-                        .as_ref()
-                        .map(|p| format!(" · {p}"))
-                        .unwrap_or_default())
-                )),
-                None => self.logs.log_path.clone(),
-            };
-            let mut dialog = MaterialDialog::new("qelvo-log-dialog")
-                .size(DialogSize::Medium)
-                .headline(t!("titlebar.log"))
-                .content(content);
-            if let Some(text) = supporting {
-                dialog = dialog.supporting_text(text);
-            }
-            let dialog = dialog
-                .action(
-                    MaterialButton::new("log-close")
-                        .variant(ButtonVariant::Text)
-                        .child(t!("common.close"))
-                        .on_click(cx.listener(|this, _, _, cx| {
-                            this.show_log_dialog = false;
-                            cx.notify();
-                        })),
-                )
-                .modal(true)
-                .on_dismiss(close_log);
-            root = root.child(dialog);
-        }
-
-        // ------------------------------------------------------------
         // Side panels: browse / manage / screenshots / servers / NBT
         // ------------------------------------------------------------
         if let Some(panel) = self.ui.panel {
@@ -2220,7 +1919,7 @@ impl AppView {
             )
     }
 
-    fn trim_logs(&mut self) {
+    pub(crate) fn trim_logs(&mut self) {
         let max = self.logs.max_lines.max(100);
         if self.logs.lines.len() > max {
             let excess = self.logs.lines.len() - max;
@@ -2228,7 +1927,7 @@ impl AppView {
         }
     }
 
-    fn export_log_task(
+    pub(crate) fn export_log_task(
         &mut self,
         target: PathBuf,
         text: String,
@@ -2253,7 +1952,12 @@ impl AppView {
         cx.notify();
     }
 
-    fn export_crash_task(&mut self, target: PathBuf, text: String, cx: &mut Context<Self>) {
+    pub(crate) fn export_crash_task(
+        &mut self,
+        target: PathBuf,
+        text: String,
+        cx: &mut Context<Self>,
+    ) {
         let crash = self.logs.crash.clone();
         self.pending_refreshes += 1;
         self.runtime.send(Command::RunTask {
@@ -2287,7 +1991,7 @@ impl AppView {
         cx.notify();
     }
 
-    fn export_thread_stack(&mut self, target: PathBuf, cx: &mut Context<Self>) {
+    pub(crate) fn export_thread_stack(&mut self, target: PathBuf, cx: &mut Context<Self>) {
         let pid = self.logs.game_pid;
         let lines = self.logs.lines.join("\n");
         self.pending_refreshes += 1;

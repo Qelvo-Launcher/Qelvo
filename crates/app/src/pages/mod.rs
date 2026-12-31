@@ -15,6 +15,7 @@ mod tasks;
 mod worlds;
 
 use crate::app::AppView;
+use crate::t;
 use crate::theme::*;
 use crate::ui;
 use gpui_base::input::InputState;
@@ -159,5 +160,154 @@ pub fn text_field(
         id: ElementId::Name(id.into()),
         state: state.clone(),
         label: label.into(),
+    }
+}
+
+/// What kind of system path picker to open.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum BrowseKind {
+    File,
+    Folder,
+    Save,
+}
+
+/// A file/folder/save picker request that can be built on the UI thread and
+/// executed on a background thread without blocking the GPUI render loop.
+#[derive(Clone)]
+pub struct BrowseRequest {
+    kind: BrowseKind,
+    title: String,
+    filters: Vec<(String, Vec<String>)>,
+    start_dir: Option<std::path::PathBuf>,
+    file_name: Option<String>,
+}
+
+impl BrowseRequest {
+    fn new(kind: BrowseKind, title: impl Into<String>) -> Self {
+        Self {
+            kind,
+            title: title.into(),
+            filters: Vec::new(),
+            start_dir: None,
+            file_name: None,
+        }
+    }
+
+    pub fn file() -> Self {
+        Self::new(BrowseKind::File, t!("common.browse_file_title"))
+    }
+
+    pub fn folder() -> Self {
+        Self::new(BrowseKind::Folder, t!("common.browse_folder_title"))
+    }
+
+    pub fn save() -> Self {
+        Self::new(BrowseKind::Save, t!("common.browse_save_title"))
+    }
+
+    pub fn filter(mut self, name: impl Into<String>, extensions: &[&str]) -> Self {
+        self.filters.push((
+            name.into(),
+            extensions.iter().map(|ext| (*ext).to_string()).collect(),
+        ));
+        self
+    }
+
+    pub fn with_current(mut self, current: &str) -> Self {
+        let current = current.trim();
+        if current.is_empty() {
+            return self;
+        }
+        let path = std::path::Path::new(current);
+        if path.is_dir() {
+            self.start_dir = Some(path.to_path_buf());
+        } else {
+            if let Some(parent) = path
+                .parent()
+                .filter(|parent| !parent.as_os_str().is_empty() && parent.is_dir())
+            {
+                self.start_dir = Some(parent.to_path_buf());
+            }
+            if let Some(name) = path.file_name() {
+                self.file_name = Some(name.to_string_lossy().into_owned());
+            }
+        }
+        self
+    }
+
+    pub fn pick(self) -> Option<std::path::PathBuf> {
+        let mut dialog = rfd::FileDialog::new();
+        if !self.title.is_empty() {
+            dialog = dialog.set_title(self.title);
+        }
+        if let Some(dir) = self.start_dir {
+            dialog = dialog.set_directory(dir);
+        }
+        if let Some(name) = self.file_name {
+            dialog = dialog.set_file_name(name);
+        }
+        for (name, extensions) in self.filters {
+            dialog = dialog.add_filter(name, &extensions);
+        }
+        match self.kind {
+            BrowseKind::File => dialog.pick_file(),
+            BrowseKind::Folder => dialog.pick_folder(),
+            BrowseKind::Save => dialog.save_file(),
+        }
+    }
+}
+
+/// The standard "Browse..." button placed beside a path field.
+pub fn browse_button(
+    id: impl Into<ElementId>,
+    on_click: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
+) -> MaterialButton {
+    MaterialButton::new(id)
+        .variant(ButtonVariant::Tonal)
+        .button_size(ButtonSize::Small)
+        .icon(crate::app::symbol("folder_open"))
+        .child(t!("common.browse"))
+        .on_click(on_click)
+}
+
+/// A "Browse..." button bound to one of the registered path inputs.
+pub fn browse_button_for(
+    id: impl Into<ElementId>,
+    key: &'static str,
+    request: BrowseRequest,
+    cx: &mut Context<AppView>,
+) -> MaterialButton {
+    browse_button(
+        id,
+        cx.listener(move |this, _, window, cx| {
+            this.browse_input(key, request.clone(), window, cx);
+        }),
+    )
+}
+
+impl AppView {
+    /// Open a system picker off the UI thread and write the chosen path back
+    /// into one of the registered text inputs.
+    pub fn browse_input(
+        &mut self,
+        key: &'static str,
+        request: BrowseRequest,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let current = self.inputs.text(key, cx);
+        let request = request.with_current(&current);
+        let task = cx.background_spawn(async move { request.pick() });
+        cx.spawn_in(window, async move |this, cx| {
+            let Some(path) = task.await else {
+                return;
+            };
+            let value = path.to_string_lossy().into_owned();
+            let _ = this.update_in(cx, |this, window, cx| {
+                this.inputs.set(key, value, window, cx);
+                cx.notify();
+            });
+        })
+        .detach();
     }
 }

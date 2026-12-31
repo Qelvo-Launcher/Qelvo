@@ -284,8 +284,7 @@ impl AppView {
                 .child(action_label)
                 .on_click(cx.listener(move |this, _, _, cx| {
                     if this.logs.game_running {
-                        this.show_log_dialog = true;
-                        cx.notify();
+                        this.open_log_window(cx);
                     } else if this.selected_account().is_none() {
                         this.navigate(Page::Accounts, cx);
                     } else if this.selected_instance().is_none() {
@@ -324,8 +323,7 @@ impl AppView {
                     .icon(crate::app::symbol("terminal"))
                     .child(t!("home.open_log"))
                     .on_click(cx.listener(|this, _, _, cx| {
-                        this.show_log_dialog = true;
-                        cx.notify();
+                        this.open_log_window(cx);
                     })),
             );
         }

@@ -226,7 +226,6 @@ impl Default for AppearanceSettings {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct LogWindowSettings {
     pub max_lines: usize,
-    pub always_on_top: bool,
     pub auto_scroll: bool,
     pub wrap_lines: bool,
 }
@@ -235,7 +234,6 @@ impl Default for LogWindowSettings {
     fn default() -> Self {
         Self {
             max_lines: 2000,
-            always_on_top: false,
             auto_scroll: true,
             wrap_lines: false,
         }

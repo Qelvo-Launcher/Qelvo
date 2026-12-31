@@ -167,7 +167,6 @@ pub struct LogState {
     pub crash: Option<qelvo_core::crash::CrashReport>,
     pub auto_scroll: bool,
     pub wrap: bool,
-    pub always_on_top: bool,
     pub log_path: Option<String>,
     pub game_pid: Option<u32>,
 }

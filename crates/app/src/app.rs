@@ -242,7 +242,8 @@ pub struct AppView {
     pub search: SearchState,
     pub detail: Option<ProjectDetailState>,
     pub logs: LogState,
-    pub show_log_dialog: bool,
+    pub log_window: Option<AnyWindowHandle>,
+    pub log_window_opening: bool,
     pub modal: Option<Modal>,
     pub status: Option<StatusMessage>,
     pub ui: UiPrefs,
@@ -491,11 +492,11 @@ impl AppView {
                 crash: None,
                 auto_scroll: true,
                 wrap: false,
-                always_on_top: false,
                 log_path: None,
                 game_pid: None,
             },
-            show_log_dialog: false,
+            log_window: None,
+            log_window_opening: false,
             modal: None,
             status,
             ui: UiPrefs {
@@ -1444,7 +1445,7 @@ impl AppView {
                             )
                         });
                     self.set_status(msg, true, cx);
-                    self.show_log_dialog = true;
+                    self.open_log_window(cx);
                 }
             }
         }
@@ -1799,10 +1800,8 @@ impl AppView {
             IconButton::new("title-log", symbol("terminal"), t!("titlebar.log"))
                 .variant(IconButtonVariant::Standard)
                 .button_size(ButtonSize::ExtraSmall)
-                .on_click(cx.listener(|this, _, window, cx| {
-                    this.show_log_dialog = true;
-                    window.refresh();
-                    cx.notify();
+                .on_click(cx.listener(|this, _, _, cx| {
+                    this.open_log_window(cx);
                 }))
                 .into_any_element(),
         );

@@ -1,9 +1,13 @@
 //! Qelvo — Minecraft Java Edition launcher entry point.
 
+// Release GUI builds on Windows must not allocate a console window.
+#![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
+
 mod app;
 mod components;
 mod forms;
 mod i18n;
+mod log_window;
 mod nav;
 mod pages;
 mod runtime;
