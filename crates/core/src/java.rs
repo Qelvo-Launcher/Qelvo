@@ -21,6 +21,9 @@ pub struct JavaInstallation {
     pub source: String,
     #[serde(default)]
     pub disabled: bool,
+    /// Whether a `javac` launcher exists next to this runtime's `java`.
+    #[serde(default)]
+    pub is_jdk: bool,
 }
 
 /// Parse a Java version string (`17.0.8`, `1.8.0_392`, `21-ea`, `25.0.1`) into
@@ -81,6 +84,13 @@ pub fn probe_java(path: &Path, source: &str) -> Option<JavaInstallation> {
     text.push('\n');
     text.push_str(&String::from_utf8_lossy(&output.stderr));
     let (version_string, major_version, vendor) = parse_java_version_output(&text)?;
+    let is_jdk = executable
+        .parent()
+        .map(|bin| {
+            let javac = if cfg!(windows) { "javac.exe" } else { "javac" };
+            bin.join(javac).is_file()
+        })
+        .unwrap_or(false);
     Some(JavaInstallation {
         path: executable,
         version_string,
@@ -89,6 +99,7 @@ pub fn probe_java(path: &Path, source: &str) -> Option<JavaInstallation> {
         arch: host_java_arch().to_string(),
         source: source.to_string(),
         disabled: false,
+        is_jdk,
     })
 }
 
@@ -238,6 +249,63 @@ fn collect_java_dirs_in(root: &Path, out: &mut Vec<(PathBuf, String)>) {
             out.push((exe, t!("core.java.directory", arg0 = (root.display()))));
         }
     }
+}
+
+fn java_path_key(path: &Path) -> PathBuf {
+    path.canonicalize().unwrap_or_else(|_| path.to_path_buf())
+}
+
+/// Merge freshly detected installations into the persisted list. Existing
+/// records win for `source` and `disabled` so manually added and downloaded
+/// runtimes survive a refresh, while detected metadata refreshes entries at
+/// the same path. Disabled records are kept even if the binary is currently
+/// missing so they can still be restored or removed from disabled management.
+pub fn merge_java_installations(
+    existing: Vec<JavaInstallation>,
+    detected: Vec<JavaInstallation>,
+) -> Vec<JavaInstallation> {
+    let detected_by_key: std::collections::HashMap<PathBuf, &JavaInstallation> = detected
+        .iter()
+        .map(|item| (java_path_key(&item.path), item))
+        .collect();
+    let mut result: Vec<JavaInstallation> = Vec::new();
+    let mut seen: BTreeSet<PathBuf> = BTreeSet::new();
+
+    for mut item in existing {
+        let key = java_path_key(&item.path);
+        if !item.disabled && !item.path.exists() {
+            continue;
+        }
+        if !seen.insert(key.clone()) {
+            if item.disabled
+                && let Some(existing_item) = result
+                    .iter_mut()
+                    .find(|candidate| java_path_key(&candidate.path) == key)
+            {
+                existing_item.disabled = true;
+            }
+            continue;
+        }
+        if !item.disabled
+            && let Some(fresh) = detected_by_key.get(&key)
+        {
+            item.version_string = fresh.version_string.clone();
+            item.major_version = fresh.major_version;
+            item.vendor = fresh.vendor.clone();
+            item.arch = fresh.arch.clone();
+            item.is_jdk = fresh.is_jdk;
+        }
+        result.push(item);
+    }
+
+    for item in detected {
+        let key = java_path_key(&item.path);
+        if seen.insert(key) {
+            result.push(item);
+        }
+    }
+    result.sort_by_key(|j| (j.major_version, j.path.clone()));
+    result
 }
 
 /// Prefer exactly the required major version; otherwise the smallest version
@@ -485,6 +553,45 @@ pub async fn fetch_runtime_files_manifest(
     Ok(serde_json::from_slice(&bytes)?)
 }
 
+/// Resolve a runtime symlink target relative to the link's own directory.
+/// Mojang manifests describe sibling links as `../java.base/...`, so `..` is
+/// allowed when it stays inside the runtime root but never above it.
+fn resolve_runtime_link_target(link_rel: &Path, target_text: &str) -> Result<PathBuf> {
+    if target_text.is_empty() || target_text.contains('\0') {
+        bail!("{}", t!("core.java.java_runtime_link_points_outside_the"));
+    }
+    let normalized = target_text.replace('\\', "/");
+    let bytes = normalized.as_bytes();
+    if normalized.starts_with('/')
+        || (bytes.len() >= 2 && bytes[0].is_ascii_alphabetic() && bytes[1] == b':')
+    {
+        bail!("{}", t!("core.java.java_runtime_link_points_outside_the"));
+    }
+    let mut out = PathBuf::new();
+    if let Some(parent) = link_rel.parent() {
+        for component in parent.components() {
+            if let std::path::Component::Normal(part) = component {
+                out.push(part);
+            }
+        }
+    }
+    for segment in normalized.split('/') {
+        match segment {
+            "" | "." => {}
+            ".." => {
+                if !out.pop() {
+                    bail!("{}", t!("core.java.java_runtime_link_points_outside_the"));
+                }
+            }
+            _ => out.push(segment),
+        }
+    }
+    if out.as_os_str().is_empty() {
+        bail!("{}", t!("core.java.java_runtime_link_points_outside_the"));
+    }
+    Ok(out)
+}
+
 /// Build downloads and post-actions for a Java runtime component under
 /// `runtime_dir`. Rejects unsafe file names and symlink targets escaping it.
 pub fn build_runtime_plan(
@@ -521,7 +628,7 @@ pub fn build_runtime_plan(
                 let target_text = entry.target.as_deref().with_context(|| {
                     t!("core.java.java_runtime_link_is_missing_a", name = (name))
                 })?;
-                let target_rel = safe_relative_path(target_text)?;
+                let target_rel = resolve_runtime_link_target(&rel, target_text)?;
                 actions.push(RuntimeFileAction::Link {
                     path: dest,
                     target: runtime_dir.join(target_rel),
@@ -644,6 +751,7 @@ mod tests {
                 arch: "x86_64".into(),
                 source: "test".into(),
                 disabled: false,
+                is_jdk: false,
             },
             JavaInstallation {
                 path: "/jdk17/bin/java".into(),
@@ -653,6 +761,7 @@ mod tests {
                 arch: "x86_64".into(),
                 source: "test".into(),
                 disabled: false,
+                is_jdk: false,
             },
             JavaInstallation {
                 path: "/jdk21/bin/java".into(),
@@ -662,6 +771,7 @@ mod tests {
                 arch: "x86_64".into(),
                 source: "test".into(),
                 disabled: false,
+                is_jdk: false,
             },
         ];
         assert_eq!(select_java(&installs, 17).unwrap().major_version, 17);
@@ -709,6 +819,74 @@ mod tests {
         let bad_link =
             serde_json::json!({"files": {"bin/java": {"type": "link", "target": "../../outside"}}});
         assert!(build_runtime_plan(&runtime, &bad_link, &dir).is_err());
+        let sibling_link = serde_json::json!({"files": {
+            "legal/java.compiler/ADDITIONAL_LICENSE_INFO": {
+                "type": "link",
+                "target": "../java.base/ADDITIONAL_LICENSE_INFO"
+            }
+        }});
+        let sibling_plan = build_runtime_plan(&runtime, &sibling_link, &dir).unwrap();
+        assert!(sibling_plan.actions.iter().any(|action| matches!(
+            action,
+            RuntimeFileAction::Link { path, target }
+                if *path == dir.join("legal/java.compiler/ADDITIONAL_LICENSE_INFO")
+                    && *target == dir.join("legal/java.base/ADDITIONAL_LICENSE_INFO")
+        )));
+    }
+
+    #[test]
+    fn merge_preserves_manual_downloaded_and_disabled_entries() {
+        let dir = std::env::temp_dir().join(format!("qelvo-java-merge-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let make = |name: &str, source: &str, disabled: bool| {
+            let path = dir.join(name);
+            std::fs::write(&path, b"x").unwrap();
+            JavaInstallation {
+                path,
+                version_string: "17.0.8".into(),
+                major_version: 17,
+                vendor: "OpenJDK".into(),
+                arch: "x86_64".into(),
+                source: source.into(),
+                disabled,
+                is_jdk: false,
+            }
+        };
+        let manual = make("manual-java", "manual_add", false);
+        let downloaded = make("managed-java", "mojang", false);
+        let missing = dir.join("missing-java");
+        let mut disabled = manual.clone();
+        disabled.path = missing.clone();
+        disabled.disabled = true;
+        let stale = dir.join("stale-java");
+        let mut stale_item = manual.clone();
+        stale_item.path = stale.clone();
+
+        let mut fresh_manual = manual.clone();
+        fresh_manual.version_string = "17.0.12".into();
+        fresh_manual.source = "PATH".into();
+        let fresh_downloaded = downloaded.clone();
+        let added = make("path-java", "PATH", false);
+
+        let merged = merge_java_installations(
+            vec![
+                manual.clone(),
+                downloaded.clone(),
+                disabled.clone(),
+                stale_item,
+            ],
+            vec![fresh_manual, fresh_downloaded, added.clone()],
+        );
+        assert!(merged.iter().all(|item| item.path != stale));
+        let kept_manual = merged.iter().find(|item| item.path == manual.path).unwrap();
+        assert_eq!(kept_manual.source, "manual_add");
+        assert_eq!(kept_manual.version_string, "17.0.12");
+        assert!(merged.iter().any(|item| item.path == downloaded.path));
+        let kept_disabled = merged.iter().find(|item| item.path == missing).unwrap();
+        assert!(kept_disabled.disabled);
+        assert!(merged.iter().any(|item| item.path == added.path));
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[cfg(unix)]

@@ -40,6 +40,8 @@ pub const RADIUS_OVERLAY: f32 = 16.;
 pub const RADIUS_DIALOG: f32 = 28.;
 /// Floating panel corner radius (carminium-style inset panels).
 pub const PANEL_RADIUS: f32 = 20.;
+/// Translucency of the floating navigation and content panels.
+pub const PANEL_OPACITY: f32 = 0.72;
 
 /// Type scale (UI_SPEC §1): (font size, line height, weight) per role.
 /// Nothing renders below 12; Chinese text gets no letter spacing.

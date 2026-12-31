@@ -21,8 +21,8 @@ use qelvo_core::download::CancellationToken;
 use qelvo_core::instances::LoaderKind;
 use qelvo_core::loaders::{self, companion_components};
 use qelvo_core::settings::{
-    GameSettingsPartial, GraphicsApi, JavaSelection, LauncherVisibility, MemorySetting,
-    ProcessPriority, QuickPlayConfig, WindowMode,
+    GraphicsApi, JavaSelection, LauncherVisibility, MemorySetting, ProcessPriority,
+    QuickPlayConfig, WindowMode,
 };
 use std::collections::BTreeMap;
 use std::path::PathBuf;
@@ -90,6 +90,24 @@ pub fn priority_label(p: ProcessPriority) -> String {
         ProcessPriority::Normal => t!("manage.normal"),
         ProcessPriority::AboveNormal => t!("manage.above_normal"),
         ProcessPriority::High => t!("manage.high"),
+    }
+}
+
+pub fn graphics_api_description(g: GraphicsApi) -> String {
+    match g {
+        GraphicsApi::Auto => t!("settings.game.graphics_api_auto_desc"),
+        GraphicsApi::OpenGl => t!("settings.game.graphics_api_opengl_desc"),
+        GraphicsApi::Vulkan => t!("settings.game.graphics_api_vulkan_desc"),
+    }
+}
+
+pub fn priority_description(p: ProcessPriority) -> String {
+    match p {
+        ProcessPriority::Low => t!("settings.game.priority_low_desc"),
+        ProcessPriority::BelowNormal => t!("settings.game.priority_below_normal_desc"),
+        ProcessPriority::Normal => t!("settings.game.priority_normal_desc"),
+        ProcessPriority::AboveNormal => t!("settings.game.priority_above_normal_desc"),
+        ProcessPriority::High => t!("settings.game.priority_high_desc"),
     }
 }
 
@@ -433,11 +451,12 @@ impl AppView {
         for (key, value) in prefill {
             self.inputs.set(key, value, window, cx);
         }
+        self.ui.settings_instance_loaded = None;
         self.save_store(cx);
         cx.notify();
     }
 
-    fn save_instance_overrides(&mut self, cx: &mut Context<Self>) {
+    pub(super) fn apply_instance_overrides(&mut self, announce: bool, cx: &mut Context<Self>) {
         let Some(instance) = self.selected_instance().cloned() else {
             return;
         };
@@ -458,25 +477,30 @@ impl AppView {
         let metaspace = self.inputs.text("game_metaspace", cx);
         let natives = self.inputs.text("game_natives_dir", cx);
         let mut error: Option<String> = None;
-        let mut updated: Option<GameSettingsPartial> = None;
+        let mut set_error = |message: String| {
+            if error.is_none() {
+                error = Some(message);
+            }
+        };
+        let before = instance.overrides.clone();
         if let Ok(target) = self.store.instance_mut(&instance.id) {
             let o = &mut target.overrides;
             if let Some(MemorySetting::Manual(_mb)) = o.memory {
                 match memory_text.trim().parse::<u32>() {
                     Ok(v) if v >= 256 => o.memory = Some(MemorySetting::Manual(v)),
-                    _ => error = Some(t!("manage.memory_must_be_an_integer_256")),
+                    _ => set_error(t!("manage.memory_must_be_an_integer_256")),
                 }
             }
             if let Some(w) = o.window.as_mut() {
                 if let Ok(v) = width_text.trim().parse::<u32>() {
                     w.width = v.max(320);
                 } else {
-                    error = Some(t!("manage.window_width_must_be_an_integer"));
+                    set_error(t!("manage.window_width_must_be_an_integer"));
                 }
                 if let Ok(v) = height_text.trim().parse::<u32>() {
                     w.height = v.max(240);
                 } else {
-                    error = Some(t!("manage.window_height_must_be_an_integer"));
+                    set_error(t!("manage.window_height_must_be_an_integer"));
                 }
             }
             if o.language.is_some() {
@@ -536,31 +560,30 @@ impl AppView {
                 } else if let Some(value) = text.strip_prefix("r:") {
                     o.quick_play = Some(Some(QuickPlayConfig::Realms(value.trim().to_string())));
                 } else {
-                    error = Some(t!("manage.quick_play_format_s_world_name"));
+                    set_error(t!("manage.quick_play_format_s_world_name"));
                 }
             }
-            let parse_optional_mb = |text: &str, out: &mut Option<String>| -> Option<Option<u32>> {
+            let parse_optional_mb = |text: &str| -> Result<Option<u32>, String> {
                 let trimmed = text.trim();
                 if trimmed.is_empty() {
-                    return Some(None);
+                    return Ok(None);
                 }
                 match trimmed.parse::<u32>() {
-                    Ok(v) if v <= 1_048_576 => Some(Some(v)),
-                    _ => {
-                        *out = Some(t!("game_settings.optional_memory_invalid").to_string());
-                        None
-                    }
+                    Ok(v) if v <= 1_048_576 => Ok(Some(v)),
+                    _ => Err(t!("game_settings.optional_memory_invalid")),
                 }
             };
-            if o.min_memory_mb.is_some()
-                && let Some(v) = parse_optional_mb(&min_memory, &mut error)
-            {
-                o.min_memory_mb = Some(v);
+            if o.min_memory_mb.is_some() {
+                match parse_optional_mb(&min_memory) {
+                    Ok(v) => o.min_memory_mb = Some(v),
+                    Err(e) => set_error(e),
+                }
             }
-            if o.metaspace_mb.is_some()
-                && let Some(v) = parse_optional_mb(&metaspace, &mut error)
-            {
-                o.metaspace_mb = Some(v);
+            if o.metaspace_mb.is_some() {
+                match parse_optional_mb(&metaspace) {
+                    Ok(v) => o.metaspace_mb = Some(v),
+                    Err(e) => set_error(e),
+                }
             }
             if o.natives_directory.is_some() {
                 let trimmed = natives.trim();
@@ -570,15 +593,19 @@ impl AppView {
                     Some(PathBuf::from(trimmed))
                 });
             }
-            updated = Some(o.clone());
         }
-        if let Some(message) = error {
+        let changed = self
+            .store
+            .instance(&instance.id)
+            .is_some_and(|current| current.overrides != before);
+        if changed {
+            self.save_store(cx);
+        }
+        if let Some(message) = error
+            && announce
+        {
             self.set_status(message, true, cx);
-            return;
         }
-        let _ = updated;
-        self.save_store(cx);
-        self.set_status(t!("manage.instance_settings_saved"), false, cx);
         cx.notify();
     }
 
@@ -605,7 +632,7 @@ impl AppView {
 
     fn render_manage_game_settings(
         &mut self,
-        _window: &mut Window,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let Some(instance) = self.selected_instance().cloned() else {
@@ -615,6 +642,11 @@ impl AppView {
         let resolved = self
             .settings
             .resolve_game_settings(&self.settings.active_preset_id, &o);
+        let instance_key = format!("{}:{}", instance.id, self.settings.active_preset_id);
+        if self.ui.settings_instance_loaded.as_deref() != Some(instance_key.as_str()) {
+            self.prefill_game_settings(&resolved, window, cx);
+            self.ui.settings_instance_loaded = Some(instance_key);
+        }
         let preset_name = self
             .settings
             .active_preset()
@@ -676,16 +708,6 @@ impl AppView {
                         .gap(rem(8.))
                         .flex_wrap()
                         .child(
-                            MaterialButton::new("manage-gs-save")
-                                .variant(ButtonVariant::Filled)
-                                .button_size(ButtonSize::Small)
-                                .icon(crate::app::symbol("save"))
-                                .child(t!("common.save"))
-                                .on_click(
-                                    cx.listener(|this, _, _, cx| this.save_instance_overrides(cx)),
-                                ),
-                        )
-                        .child(
                             MaterialButton::new("manage-gs-global")
                                 .variant(ButtonVariant::Tonal)
                                 .button_size(ButtonSize::Small)
@@ -694,7 +716,8 @@ impl AppView {
                                     this.navigate(Page::Settings(SettingsTab::GlobalGame), cx);
                                 })),
                         )
-                        .child(ui::secondary(t!("manage.override_hint"))),
+                        .child(ui::secondary(t!("manage.override_hint")))
+                        .child(ui::secondary(t!("settings.auto_save_hint"))),
                 ),
         );
         column = column.child(section_group(t!("manage.instance_overrides"), vec![head]));
@@ -1185,7 +1208,7 @@ impl AppView {
             o.game_args.is_some(),
             Some("terminal"),
             None::<String>,
-            None
+            Some(t!("settings.game.game_args_support"))
         ));
         advanced_tiles.push(text_override_row!(
             "manage-gs-jvmargs",
@@ -1196,7 +1219,7 @@ impl AppView {
             o.jvm_args.is_some(),
             None,
             None::<String>,
-            None
+            Some(t!("settings.game.jvm_args_support"))
         ));
         advanced_tiles.push(text_override_row!(
             "manage-gs-env",
@@ -1207,7 +1230,7 @@ impl AppView {
             o.env.is_some(),
             None,
             None::<String>,
-            None
+            Some(t!("settings.game.env_support"))
         ));
         advanced_tiles.push(text_override_row!(
             "manage-gs-pre",
@@ -1218,7 +1241,7 @@ impl AppView {
             o.pre_launch_command.is_some(),
             None,
             None::<String>,
-            None
+            Some(t!("settings.game.pre_cmd_support"))
         ));
         advanced_tiles.push(text_override_row!(
             "manage-gs-post",
@@ -1229,7 +1252,7 @@ impl AppView {
             o.post_exit_command.is_some(),
             None,
             None::<String>,
-            None
+            Some(t!("settings.game.post_cmd_support"))
         ));
         advanced_tiles.push(text_override_row!(
             "manage-gs-wrapper",
@@ -1240,7 +1263,7 @@ impl AppView {
             o.wrapper_command.is_some(),
             None,
             None::<String>,
-            None
+            Some(t!("settings.game.wrapper_cmd_support"))
         ));
         advanced_tiles.push(text_override_row!(
             "manage-gs-quick",
@@ -1288,7 +1311,7 @@ impl AppView {
             "manage-gs-priority",
             Some("speed"),
             t!("manage.priority"),
-            None,
+            Some(priority_description(resolved.process_priority)),
             priority_label(resolved.process_priority),
             pri_open,
             cx.listener(|this, open: &bool, _, cx| {
@@ -1311,7 +1334,7 @@ impl AppView {
             "manage-gs-extra-memory",
             None,
             t!("settings.game.memory_limits"),
-            None,
+            Some(t!("settings.game.memory_limits_support")),
             None,
             limits_open,
             cx.listener(|this, _, _, cx| {
@@ -1421,7 +1444,7 @@ impl AppView {
                     "manage-gs-api",
                     Some("sports_esports"),
                     t!("manage.graphics_api"),
-                    None,
+                    Some(graphics_api_description(resolved.graphics.api)),
                     graphics_label(resolved.graphics.api),
                     api_open,
                     cx.listener(|this, open: &bool, _, cx| {

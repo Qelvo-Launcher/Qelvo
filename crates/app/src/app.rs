@@ -31,6 +31,13 @@ use std::time::Duration;
 pub const TITLE_BAR_HEIGHT: Pixels = px(crate::theme::TOP_BAR_HEIGHT);
 pub const RAIL_BREAKPOINT: f32 = 600.;
 
+/// Compare two Java executable paths after resolving symlinks when possible.
+pub fn same_java_path(a: &std::path::Path, b: &std::path::Path) -> bool {
+    let a = a.canonicalize().unwrap_or_else(|_| a.to_path_buf());
+    let b = b.canonicalize().unwrap_or_else(|_| b.to_path_buf());
+    a == b
+}
+
 #[derive(Clone)]
 pub enum ConfirmAction {
     DeleteInstance { id: String, remove_files: bool },
@@ -44,6 +51,8 @@ pub enum ConfirmAction {
     RestoreWorldBackup { path: PathBuf },
     DeleteDatapack { world_dir: PathBuf, pack_id: String },
     DeleteSchematic { path: PathBuf },
+    DisableJava { path: PathBuf },
+    UninstallJava { path: PathBuf },
 }
 
 #[derive(Clone)]
@@ -83,6 +92,20 @@ pub enum Modal {
     SchematicMove {
         path: PathBuf,
     },
+    JavaAdd,
+    JavaDownload,
+    JavaDisabled,
+    ColorPicker {
+        h: f32,
+        s: f32,
+        v: f32,
+    },
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum ColorPickerDrag {
+    Sv,
+    Hue,
 }
 
 pub struct StatusMessage {
@@ -124,15 +147,19 @@ pub struct UiPrefs {
     pub theme_pack_status: Option<String>,
     pub export_theme_status: Option<String>,
     pub java_add_status: Option<String>,
+    pub java_download_selected: Vec<u32>,
+    pub java_download_jobs: Vec<u64>,
     pub refresh_result: Option<String>,
     pub detail_section: usize,
     pub selected_log_export: Option<String>,
     pub shader_items: Vec<ContentItem>,
     pub settings_preset_loaded: Option<String>,
+    pub settings_instance_loaded: Option<String>,
     pub settings_appearance_loaded: bool,
     pub settings_open: Option<String>,
     pub authlib_selected_server: Option<String>,
     pub authlib_logging: bool,
+    pub color_picker_drag: Option<ColorPickerDrag>,
 }
 
 impl Default for UiPrefs {
@@ -162,15 +189,19 @@ impl Default for UiPrefs {
             theme_pack_status: None,
             export_theme_status: None,
             java_add_status: None,
+            java_download_selected: Vec::new(),
+            java_download_jobs: Vec::new(),
             refresh_result: None,
             detail_section: 0,
             selected_log_export: None,
             shader_items: Vec::new(),
             settings_preset_loaded: None,
+            settings_instance_loaded: None,
             settings_appearance_loaded: false,
             settings_open: None,
             authlib_selected_server: None,
             authlib_logging: false,
+            color_picker_drag: None,
         }
     }
 }
@@ -540,14 +571,6 @@ impl AppView {
         this
     }
 
-    fn panel_opacity(&self) -> f32 {
-        if self.settings.appearance.window_transparent {
-            0.72
-        } else {
-            1.0
-        }
-    }
-
     pub fn theme_key(&self) -> (String, f32) {
         let a = &self.settings.appearance;
         (
@@ -732,6 +755,11 @@ impl AppView {
             self.nav_stack.push(page);
             self.start_page_transition(true);
         }
+        // The global preset editor and the per-instance override editor share
+        // the same game-setting text inputs; reload them from the destination
+        // model whenever navigation changes which one is shown.
+        self.ui.settings_preset_loaded = None;
+        self.ui.settings_instance_loaded = None;
         if let Some(h) = self.scroll_handles.get(self.page().scroll_slot()) {
             let _ = h;
         }
@@ -743,6 +771,8 @@ impl AppView {
             self.nav_stack.pop();
             self.start_page_transition(false);
         }
+        self.ui.settings_preset_loaded = None;
+        self.ui.settings_instance_loaded = None;
         cx.notify();
     }
 
@@ -969,18 +999,32 @@ impl AppView {
             Event::JavaDetected { installs } => {
                 self.java_loading = false;
                 self.pending_refreshes = self.pending_refreshes.saturating_sub(1);
-                self.settings.java_installations = installs;
+                let existing = std::mem::take(&mut self.settings.java_installations);
+                self.settings.java_installations =
+                    qelvo_core::java::merge_java_installations(existing, installs);
                 self.save_settings_silent(cx);
             }
             Event::JavaDownloaded { id, result } => {
-                self.ui.loader_loading = false;
+                self.ui.java_download_jobs.retain(|job_id| *job_id != id);
+                if self.ui.java_download_jobs.is_empty() {
+                    self.ui.loader_loading = false;
+                }
                 self.pending_refreshes = self.pending_refreshes.saturating_sub(1);
                 match result {
                     Ok(java) => {
                         if let Some(job) = self.jobs.iter_mut().find(|j| j.id == id) {
                             job.state = JobState::Done(t!("app.java_download_complete"));
                         }
-                        self.settings.java_installations.push(java);
+                        if let Some(pos) = self
+                            .settings
+                            .java_installations
+                            .iter()
+                            .position(|j| same_java_path(&j.path, &java.path))
+                        {
+                            self.settings.java_installations[pos] = java;
+                        } else {
+                            self.settings.java_installations.push(java);
+                        }
                         self.save_settings_silent(cx);
                         self.ui.java_add_status =
                             Some(t!("app.the_official_java_runtime_has_been"));
@@ -1293,19 +1337,34 @@ impl AppView {
                             match serde_json::from_str::<qelvo_core::java::JavaInstallation>(&json)
                             {
                                 Ok(java) => {
-                                    if self
+                                    if let Some(pos) = self
                                         .settings
                                         .java_installations
                                         .iter()
-                                        .any(|j| j.path == java.path)
+                                        .position(|j| same_java_path(&j.path, &java.path))
                                     {
-                                        self.ui.java_add_status =
-                                            Some(t!("app.that_java_is_already_in_the"));
-                                        self.set_status(
-                                            t!("app.that_java_is_already_in_the"),
-                                            false,
-                                            cx,
-                                        );
+                                        if self.settings.java_installations[pos].disabled {
+                                            self.settings.java_installations[pos] = java;
+                                            self.save_settings_silent(cx);
+                                            self.ui.java_add_status = Some(t!("app.java_added"));
+                                            self.set_status(t!("app.java_added"), false, cx);
+                                        } else {
+                                            let existing =
+                                                &mut self.settings.java_installations[pos];
+                                            existing.version_string = java.version_string;
+                                            existing.major_version = java.major_version;
+                                            existing.vendor = java.vendor;
+                                            existing.arch = java.arch;
+                                            existing.is_jdk = java.is_jdk;
+                                            self.save_settings_silent(cx);
+                                            self.ui.java_add_status =
+                                                Some(t!("app.that_java_is_already_in_the"));
+                                            self.set_status(
+                                                t!("app.that_java_is_already_in_the"),
+                                                false,
+                                                cx,
+                                            );
+                                        }
                                     } else {
                                         self.settings.java_installations.push(java);
                                         self.save_settings_silent(cx);
@@ -1825,9 +1884,6 @@ impl AppView {
             .items_center()
             .gap(px(4.))
             .px(px(16.))
-            .when(!self.settings.appearance.title_bar_transparent, |d| {
-                d.bg(color(ColorRole::SURFACE_CONTAINER_LOW))
-            })
             .children(children)
             .into_any_element()
     }
@@ -1884,7 +1940,8 @@ impl AppView {
                     .rounded(px(crate::theme::PANEL_RADIUS))
                     .overflow_hidden()
                     .shadow_md()
-                    .bg(color(ColorRole::SURFACE_CONTAINER_LOW).opacity(self.panel_opacity()))
+                    .bg(color(ColorRole::SURFACE_CONTAINER_LOW)
+                        .opacity(crate::theme::PANEL_OPACITY))
                     .child(self.render_collapsed_nav(cx)),
             )
             .child(
@@ -1898,7 +1955,7 @@ impl AppView {
                     .rounded(px(crate::theme::PANEL_RADIUS))
                     .overflow_hidden()
                     .shadow_md()
-                    .bg(color(ColorRole::SURFACE).opacity(self.panel_opacity()))
+                    .bg(color(ColorRole::SURFACE).opacity(crate::theme::PANEL_OPACITY))
                     .child(content),
             )
             .into_any_element()
@@ -1937,7 +1994,7 @@ impl AppView {
                 .rounded(px(crate::theme::PANEL_RADIUS))
                 .overflow_hidden()
                 .shadow_md()
-                .bg(color(ColorRole::SURFACE).opacity(self.panel_opacity()))
+                .bg(color(ColorRole::SURFACE).opacity(crate::theme::PANEL_OPACITY))
                 .child(inner)
                 .into_any_element()
         };
@@ -2311,7 +2368,7 @@ impl AppView {
                 ),
                 (
                     "settings-java".into(),
-                    "Java".into(),
+                    t!("settings.java"),
                     "coffee",
                     matches!(current, Page::Settings(SettingsTab::Java)),
                     Page::Settings(SettingsTab::Java),

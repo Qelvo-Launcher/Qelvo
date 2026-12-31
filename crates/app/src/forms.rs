@@ -43,7 +43,7 @@ pub const FIELDS: &[(&str, &str)] = &[
     ("rename_name", ""),
     ("export_path", ""),
     ("screenshot_bg_path", ""),
-    ("settings_seed", ""),
+    ("color_picker_hex", ""),
     ("settings_bg_image", ""),
     ("settings_opacity", ""),
     ("settings_font", ""),
@@ -101,11 +101,16 @@ impl TextInputs {
                 }
                 state
             });
+            let subscription_key = *key;
             subscriptions.push(cx.subscribe_in(
                 &input,
                 window,
-                |_this: &mut crate::app::AppView, _, event: &InputEvent, _window, cx| {
+                move |this: &mut crate::app::AppView, _, event: &InputEvent, window, cx| {
                     if matches!(event, InputEvent::Change) {
+                        this.on_settings_input_changed(subscription_key, window, cx);
+                        cx.notify();
+                    } else if matches!(event, InputEvent::Blur | InputEvent::PressEnter { .. }) {
+                        this.on_settings_input_committed(subscription_key, window, cx);
                         cx.notify();
                     }
                 },

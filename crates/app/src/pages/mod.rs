@@ -205,6 +205,11 @@ impl BrowseRequest {
         Self::new(BrowseKind::Save, t!("common.browse_save_title"))
     }
 
+    pub fn title(mut self, title: impl Into<String>) -> Self {
+        self.title = title.into();
+        self
+    }
+
     pub fn filter(mut self, name: impl Into<String>, extensions: &[&str]) -> Self {
         self.filters.push((
             name.into(),
@@ -305,6 +310,7 @@ impl AppView {
             let value = path.to_string_lossy().into_owned();
             let _ = this.update_in(cx, |this, window, cx| {
                 this.inputs.set(key, value, window, cx);
+                this.on_settings_input_committed(key, window, cx);
                 cx.notify();
             });
         })

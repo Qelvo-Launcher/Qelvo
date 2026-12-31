@@ -41,13 +41,6 @@ pub enum ThemeColorStyle {
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-pub enum UpdateChannel {
-    #[default]
-    Stable,
-    Development,
-}
-
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub enum AddonSource {
     #[default]
     Modrinth,
@@ -190,17 +183,8 @@ pub struct AppearanceSettings {
     pub font_family: Option<String>,
     pub log_font_family: Option<String>,
     pub reduce_motion: bool,
-    pub close_animation: bool,
     pub text_scale: f32,
     pub theme_pack: Option<PathBuf>,
-    /// Draw the title bar on its own translucent surface instead of the
-    /// background layer (HMCL: title bar transparent).
-    #[serde(default = "default_true")]
-    pub title_bar_transparent: bool,
-    /// Let the floating panels reveal the window background (HMCL: window
-    /// transparent).
-    #[serde(default = "default_true")]
-    pub window_transparent: bool,
 }
 
 impl Default for AppearanceSettings {
@@ -214,11 +198,8 @@ impl Default for AppearanceSettings {
             font_family: None,
             log_font_family: None,
             reduce_motion: false,
-            close_animation: true,
             text_scale: 1.0,
             theme_pack: None,
-            title_bar_transparent: true,
-            window_transparent: true,
         }
     }
 }
@@ -655,15 +636,6 @@ pub struct LauncherSettings {
     pub presets: Vec<GamePreset>,
     pub active_preset_id: String,
     pub log_window: LogWindowSettings,
-    pub check_updates: bool,
-    #[serde(default)]
-    pub update_channel: UpdateChannel,
-    #[serde(default)]
-    pub accept_preview_update: bool,
-    #[serde(default)]
-    pub disable_auto_show_update_dialog: bool,
-    #[serde(default)]
-    pub disable_april_fools: bool,
     #[serde(default)]
     pub version_list_source: DownloadSource,
     #[serde(default)]
@@ -688,11 +660,6 @@ impl Default for LauncherSettings {
             }],
             active_preset_id: "default".into(),
             log_window: LogWindowSettings::default(),
-            check_updates: false,
-            update_channel: UpdateChannel::Stable,
-            accept_preview_update: false,
-            disable_auto_show_update_dialog: false,
-            disable_april_fools: false,
             version_list_source: DownloadSource::Official,
             default_addon_source: AddonSource::Modrinth,
             auto_download_threads: true,

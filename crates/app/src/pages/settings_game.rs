@@ -8,8 +8,8 @@ use crate::components::{
     toggle_settings_open,
 };
 use crate::pages::manage::{
-    format_env, graphics_label, parse_env, parse_list, priority_label, visibility_label,
-    window_mode_label,
+    format_env, graphics_api_description, graphics_label, parse_env, parse_list,
+    priority_description, priority_label, visibility_label, window_mode_label,
 };
 use crate::pages::{BrowseRequest, browse_button_for, text_field};
 use crate::t;
@@ -25,7 +25,7 @@ use qelvo_core::settings::{
 use std::path::PathBuf;
 
 impl AppView {
-    fn prefill_game_settings(
+    pub(super) fn prefill_game_settings(
         &self,
         gs: &GameSettings,
         window: &mut Window,
@@ -106,7 +106,7 @@ impl AppView {
         self.inputs.set("game_quick_play", quick, window, cx);
     }
 
-    fn save_global_game(&mut self, cx: &mut Context<Self>) {
+    pub(super) fn apply_global_game_settings(&mut self, announce: bool, cx: &mut Context<Self>) {
         let active_id = self.settings.active_preset_id.clone();
         let Some(mut draft) = self
             .settings
@@ -115,9 +115,12 @@ impl AppView {
             .find(|p| p.id == active_id)
             .map(|p| p.settings.clone())
         else {
-            self.set_status(t!("game_settings.active_preset_not_found"), true, cx);
+            if announce {
+                self.set_status(t!("game_settings.active_preset_not_found"), true, cx);
+            }
             return;
         };
+        let before = draft.clone();
         let mut error: Option<String> = None;
         let memory_text = self.inputs.text("game_memory_mb", cx);
         if matches!(draft.memory, MemorySetting::Manual(_)) {
@@ -126,30 +129,49 @@ impl AppView {
                 _ => error = Some(t!("game_settings.memory_must_be_an_integer_between")),
             }
         }
-        let parse_optional = |text: String, error: &mut Option<String>| -> Option<u32> {
+        let parse_optional = |text: String| -> Result<Option<u32>, String> {
             let trimmed = text.trim();
             if trimmed.is_empty() {
-                return None;
+                return Ok(None);
             }
             match trimmed.parse::<u32>() {
-                Ok(v) if v <= 1_048_576 => Some(v),
-                _ => {
-                    *error = Some(t!("game_settings.optional_memory_invalid"));
-                    None
-                }
+                Ok(v) if v <= 1_048_576 => Ok(Some(v)),
+                _ => Err(t!("game_settings.optional_memory_invalid")),
             }
         };
-        let min_memory = parse_optional(self.inputs.text("game_min_memory", cx), &mut error);
-        let metaspace = parse_optional(self.inputs.text("game_metaspace", cx), &mut error);
+        match parse_optional(self.inputs.text("game_min_memory", cx)) {
+            Ok(v) => draft.min_memory_mb = v,
+            Err(e) => {
+                if error.is_none() {
+                    error = Some(e);
+                }
+            }
+        }
+        match parse_optional(self.inputs.text("game_metaspace", cx)) {
+            Ok(v) => draft.metaspace_mb = v,
+            Err(e) => {
+                if error.is_none() {
+                    error = Some(e);
+                }
+            }
+        }
         let width_text = self.inputs.text("game_window_w", cx);
         let height_text = self.inputs.text("game_window_h", cx);
         match width_text.trim().parse::<u32>() {
             Ok(v) if v >= 320 => draft.window.width = v,
-            _ => error = Some(t!("game_settings.window_width_must_be_an_integer")),
+            _ => {
+                if error.is_none() {
+                    error = Some(t!("game_settings.window_width_must_be_an_integer"));
+                }
+            }
         }
         match height_text.trim().parse::<u32>() {
             Ok(v) if v >= 240 => draft.window.height = v,
-            _ => error = Some(t!("game_settings.window_height_must_be_an_integer")),
+            _ => {
+                if error.is_none() {
+                    error = Some(t!("game_settings.window_height_must_be_an_integer"));
+                }
+            }
         }
         let language = self.inputs.text("game_language", cx).trim().to_string();
         if !language.is_empty() {
@@ -179,25 +201,25 @@ impl AppView {
             draft.quick_play = Some(QuickPlayConfig::Multiplayer(value.trim().to_string()));
         } else if let Some(value) = quick.strip_prefix("r:") {
             draft.quick_play = Some(QuickPlayConfig::Realms(value.trim().to_string()));
-        } else {
+        } else if error.is_none() {
             error = Some(t!("manage.quick_play_format_s_world_name"));
         }
-        if let Some(message) = error {
-            self.set_status(message, true, cx);
-            return;
-        }
-        draft.min_memory_mb = min_memory;
-        draft.metaspace_mb = metaspace;
-        if let Some(preset) = self
-            .settings
-            .presets
-            .iter_mut()
-            .find(|p| p.id == self.settings.active_preset_id)
+        if draft != before
+            && let Some(preset) = self
+                .settings
+                .presets
+                .iter_mut()
+                .find(|p| p.id == self.settings.active_preset_id)
         {
             preset.settings = draft;
+            self.save_settings_silent(cx);
+            self.ui.settings_instance_loaded = None;
         }
-        self.save_settings_silent(cx);
-        self.set_status(t!("game_settings.global_preset_saved"), false, cx);
+        if let Some(message) = error
+            && announce
+        {
+            self.set_status(message, true, cx);
+        }
         cx.notify();
     }
 
@@ -819,7 +841,7 @@ impl AppView {
             t!("manage.game_args"),
             "game_args",
             "settings-gs-gameargs-field",
-            None
+            Some(t!("settings.game.game_args_support"))
         ));
         advanced_tiles.push(expandable_field!(
             "settings-gs-jvmargs",
@@ -827,7 +849,7 @@ impl AppView {
             t!("manage.jvm_args"),
             "game_jvm_args",
             "settings-gs-jvmargs-field",
-            None
+            Some(t!("settings.game.jvm_args_support"))
         ));
         advanced_tiles.push(expandable_field!(
             "settings-gs-env",
@@ -835,7 +857,7 @@ impl AppView {
             t!("manage.env"),
             "game_env",
             "settings-gs-env-field",
-            None
+            Some(t!("settings.game.env_support"))
         ));
         advanced_tiles.push(expandable_field!(
             "settings-gs-pre",
@@ -843,7 +865,7 @@ impl AppView {
             t!("manage.pre_cmd"),
             "game_pre_cmd",
             "settings-gs-pre-field",
-            None
+            Some(t!("settings.game.pre_cmd_support"))
         ));
         advanced_tiles.push(expandable_field!(
             "settings-gs-post",
@@ -851,7 +873,7 @@ impl AppView {
             t!("manage.post_cmd"),
             "game_post_cmd",
             "settings-gs-post-field",
-            None
+            Some(t!("settings.game.post_cmd_support"))
         ));
         advanced_tiles.push(expandable_field!(
             "settings-gs-wrapper",
@@ -859,7 +881,7 @@ impl AppView {
             t!("manage.wrapper_cmd"),
             "game_wrapper",
             "settings-gs-wrapper-field",
-            None
+            Some(t!("settings.game.wrapper_cmd_support"))
         ));
         advanced_tiles.push(expandable_field!(
             "settings-gs-quick",
@@ -899,7 +921,7 @@ impl AppView {
             "settings-gs-priority-row",
             Some("speed"),
             t!("manage.priority"),
-            None,
+            Some(priority_description(current.process_priority)),
             priority_label(current.process_priority),
             pri_open,
             cx.listener(|this, open: &bool, _, cx| {
@@ -914,7 +936,7 @@ impl AppView {
             "settings-gs-extra-memory",
             None,
             t!("settings.game.memory_limits"),
-            None,
+            Some(t!("settings.game.memory_limits_support")),
             None,
             extra_mem_open,
             cx.listener(|this, _, _, cx| {
@@ -1014,7 +1036,7 @@ impl AppView {
                     "settings-gs-api-row",
                     Some("sports_esports"),
                     t!("manage.graphics_api"),
-                    None,
+                    Some(graphics_api_description(current.graphics.api)),
                     graphics_label(current.graphics.api),
                     api_open,
                     cx.listener(|this, open: &bool, _, cx| {
@@ -1062,15 +1084,8 @@ impl AppView {
             ],
         ));
 
-        // ---- Save ----
-        let save_row = div().flex().items_center().gap(rem(12.)).flex_wrap().child(
-            MaterialButton::new("settings-gs-save")
-                .variant(ButtonVariant::Filled)
-                .icon(symbol("save"))
-                .child(t!("common.save"))
-                .on_click(cx.listener(|this, _, _, cx| this.save_global_game(cx))),
-        );
-        column = column.child(save_row);
+        column = column.child(ui::secondary(t!("manage.graphics_unsupported")));
+        column = column.child(ui::secondary(t!("settings.auto_save_hint")));
 
         let handle = self.scroll_handle("settings");
         let content = crate::pages::page_column(cx, false, column);

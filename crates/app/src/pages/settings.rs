@@ -1,9 +1,9 @@
 //! Launcher settings page: global presets, Java management, general options,
 //! appearance/theme packs, download/proxy configuration and help/about tabs.
 
-use crate::app::{AppView, symbol};
+use crate::app::{AppView, ConfirmAction, Modal, same_java_path, symbol};
 use crate::components::{
-    ItemRow, SettingOption, dropdown_row, expandable_row, form_tile, leading_icon, raw_tile,
+    ItemRow, SegmentTile, SettingOption, dropdown_row, expandable_row, leading_icon, raw_tile,
     section_group, section_rows, set_settings_open, switch_row, toggle_settings_open,
 };
 use crate::nav::*;
@@ -11,6 +11,7 @@ use crate::pages::{BrowseRequest, browse_button_for, text_field};
 use crate::runtime::Command;
 use crate::t;
 use crate::theme;
+use crate::theme::{BODY_LARGE, BODY_SMALL, LABEL_MEDIUM};
 use crate::ui;
 use gpui_kit::gpui::prelude::*;
 use gpui_kit::gpui::*;
@@ -18,11 +19,11 @@ use gpui_kit_material::prelude::*;
 use qelvo_core::download::CancellationToken;
 use qelvo_core::settings::{
     AddonSource, BackgroundSetting, DownloadSource, ProxyMode, ThemeColorSetting, ThemeColorStyle,
-    ThemeModeSetting, UpdateChannel,
+    ThemeModeSetting,
 };
 use std::path::PathBuf;
 
-fn parse_seed(text: &str) -> Option<u32> {
+pub(super) fn parse_seed(text: &str) -> Option<u32> {
     let t = text.trim().trim_start_matches('#');
     if t.len() != 6 || !t.chars().all(|c| c.is_ascii_hexdigit()) {
         return None;
@@ -30,8 +31,21 @@ fn parse_seed(text: &str) -> Option<u32> {
     u32::from_str_radix(t, 16).ok().map(|v| v & 0x00ff_ffff)
 }
 
-fn format_seed(seed: u32) -> String {
-    format!("#{:06X}", seed & 0x00ff_ffff)
+pub(super) fn format_seed(seed: u32) -> String {
+    crate::color_picker::format_hex(seed)
+}
+
+/// The seed color used for previews and as the starting point for the color
+/// picker. A custom theme seed wins, then a solid background color, otherwise
+/// the default seed.
+pub(super) fn current_seed(appearance: &qelvo_core::settings::AppearanceSettings) -> u32 {
+    match &appearance.theme_color {
+        ThemeColorSetting::Custom(seed) => *seed,
+        _ => match &appearance.background {
+            BackgroundSetting::Solid(seed) => *seed,
+            _ => theme::DEFAULT_CUSTOM_SEED,
+        },
+    }
 }
 
 fn fallback_java_major(mc_version: &str) -> u32 {
@@ -61,15 +75,8 @@ fn fallback_java_major(mc_version: &str) -> u32 {
     }
 }
 
-fn seed_invalid_hint() -> String {
+pub(super) fn seed_invalid_hint() -> String {
     t!("settings.seed_color_must_be_rrggbb_or")
-}
-
-fn update_channel_label(channel: UpdateChannel) -> String {
-    match channel {
-        UpdateChannel::Stable => t!("settings.update_channel_stable"),
-        UpdateChannel::Development => t!("settings.update_channel_development"),
-    }
 }
 
 impl AppView {
@@ -104,10 +111,293 @@ impl AppView {
     }
 
     // ------------------------------------------------------------------
+    // Settings input auto-save
+    // ------------------------------------------------------------------
+
+    pub fn on_settings_input_changed(
+        &mut self,
+        key: &'static str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if key == "color_picker_hex" {
+            self.on_color_picker_input_changed(cx);
+            return;
+        }
+        if !is_settings_text_key(key) || key == "settings_proxy_pass" {
+            return;
+        }
+        self.apply_settings_text(key, false, window, cx);
+    }
+
+    pub fn on_settings_input_committed(
+        &mut self,
+        key: &'static str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if key == "color_picker_hex" {
+            self.on_color_picker_input_committed(window, cx);
+            return;
+        }
+        if key == "settings_proxy_pass" {
+            self.commit_proxy_password(window, cx);
+            return;
+        }
+        if is_settings_text_key(key) {
+            self.apply_settings_text(key, true, window, cx);
+        }
+    }
+
+    fn apply_settings_text(
+        &mut self,
+        key: &'static str,
+        announce: bool,
+        _window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        match key {
+            "settings_bg_image" => self.apply_bg_image_input(announce, cx),
+            "settings_opacity" => self.apply_opacity_input(announce, cx),
+            "settings_font" => self.apply_font_input(key, true, cx),
+            "settings_log_font" => self.apply_font_input(key, false, cx),
+            "settings_mirror"
+            | "settings_cache"
+            | "settings_proxy_host"
+            | "settings_proxy_port"
+            | "settings_proxy_user" => self.apply_download_inputs(announce, cx),
+            key if key.starts_with("game_") => match self.page() {
+                Page::Settings(SettingsTab::GlobalGame) => {
+                    self.apply_global_game_settings(announce, cx)
+                }
+                Page::Manage(ManageTab::GameSettings) => {
+                    self.apply_instance_overrides(announce, cx)
+                }
+                _ => {}
+            },
+            _ => {}
+        }
+    }
+
+    pub(super) fn apply_seed_value(&mut self, seed: u32, cx: &mut Context<Self>) {
+        let before = self.settings.appearance.clone();
+        match &mut self.settings.appearance.theme_color {
+            ThemeColorSetting::Custom(existing) => *existing = seed,
+            _ => {
+                if matches!(
+                    self.settings.appearance.background,
+                    BackgroundSetting::Solid(_)
+                ) {
+                    self.settings.appearance.background = BackgroundSetting::Solid(seed);
+                } else {
+                    self.settings.appearance.theme_color = ThemeColorSetting::Custom(seed);
+                }
+            }
+        }
+        let changed = self.settings.appearance.theme_color != before.theme_color
+            || self.settings.appearance.background != before.background;
+        if changed {
+            self.save_settings_silent(cx);
+        }
+    }
+
+    pub(super) fn open_color_picker(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let seed = current_seed(&self.settings.appearance);
+        let (h, s, v) = crate::color_picker::rgb_to_hsv(seed);
+        self.inputs
+            .set("color_picker_hex", format_seed(seed), window, cx);
+        self.ui.color_picker_drag = None;
+        self.modal = Some(Modal::ColorPicker { h, s, v });
+        cx.notify();
+    }
+
+    fn apply_bg_image_input(&mut self, announce: bool, cx: &mut Context<Self>) {
+        let raw = self.inputs.text("settings_bg_image", cx);
+        let trimmed = raw.trim();
+        if trimmed.is_empty() {
+            if announce {
+                self.set_status(t!("settings.enter_a_background_image_path_first"), true, cx);
+            }
+            return;
+        }
+        let path = PathBuf::from(trimmed);
+        if !path.is_file() {
+            if announce {
+                self.set_status(
+                    t!("settings.background_image_does_not_exist", raw = (trimmed)),
+                    true,
+                    cx,
+                );
+            }
+            return;
+        }
+        let next = BackgroundSetting::Image(path);
+        if self.settings.appearance.background != next {
+            self.settings.appearance.background = next;
+            self.save_settings_silent(cx);
+        }
+    }
+
+    fn apply_opacity_input(&mut self, announce: bool, cx: &mut Context<Self>) {
+        let text = self.inputs.text("settings_opacity", cx);
+        match text.trim().parse::<f32>() {
+            Ok(value) if (0.2..=1.0).contains(&value) => {
+                if (self.settings.appearance.opacity - value).abs() > f32::EPSILON {
+                    self.settings.appearance.opacity = value;
+                    self.save_settings_silent(cx);
+                }
+            }
+            _ => {
+                if announce {
+                    self.set_status(t!("settings.opacity_must_be_a_decimal_between"), true, cx);
+                }
+            }
+        }
+    }
+
+    fn apply_font_input(&mut self, key: &'static str, interface: bool, cx: &mut Context<Self>) {
+        let trimmed = self.inputs.text(key, cx).trim().to_string();
+        let next = (!trimmed.is_empty()).then(|| trimmed.clone());
+        let target = if interface {
+            &mut self.settings.appearance.font_family
+        } else {
+            &mut self.settings.appearance.log_font_family
+        };
+        if *target != next {
+            *target = next;
+            self.save_settings_silent(cx);
+        }
+    }
+
+    fn apply_download_inputs(&mut self, announce: bool, cx: &mut Context<Self>) {
+        let mirror = self.inputs.text("settings_mirror", cx).trim().to_string();
+        let cache = self.inputs.text("settings_cache", cx).trim().to_string();
+        let proxy_host = self
+            .inputs
+            .text("settings_proxy_host", cx)
+            .trim()
+            .to_string();
+        let proxy_port = self
+            .inputs
+            .text("settings_proxy_port", cx)
+            .trim()
+            .to_string();
+        let proxy_user = self
+            .inputs
+            .text("settings_proxy_user", cx)
+            .trim()
+            .to_string();
+
+        let mut error: Option<String> = None;
+        if !mirror.is_empty() && !mirror.starts_with("https://") {
+            error = Some(t!("settings.mirror_url_must_use_https"));
+        } else if self.settings.download.source == DownloadSource::Mirror && mirror.is_empty() {
+            error = Some(t!("settings.an_https_mirror_url_is_required"));
+        }
+        let mode = self.settings.download.proxy.mode;
+        let mut host_value = proxy_host.clone();
+        let mut port_value = self.settings.download.proxy.port;
+        if error.is_none() {
+            if matches!(mode, ProxyMode::Http | ProxyMode::Socks) {
+                if proxy_host.is_empty() {
+                    error = Some(t!("settings.proxy_host_required"));
+                } else {
+                    if let Some((_, rest)) = proxy_host.split_once("://") {
+                        host_value = rest.trim_end_matches('/').to_string();
+                    }
+                    match proxy_port.parse::<u16>() {
+                        Ok(port) if port > 0 => port_value = port,
+                        _ => error = Some(t!("settings.proxy_port_invalid")),
+                    }
+                }
+            } else if let Ok(port) = proxy_port.parse::<u16>()
+                && port > 0
+            {
+                port_value = port;
+            }
+            if error.is_none() && proxy_host.contains("://") && host_value.is_empty() {
+                error = Some(t!("settings.proxy_host_required"));
+            }
+        }
+        if let Some(message) = error {
+            if announce {
+                self.set_status(message, true, cx);
+            }
+            return;
+        }
+        let next_cache = (!cache.is_empty()).then(|| PathBuf::from(&cache));
+        let download = &mut self.settings.download;
+        let changed = download.mirror_base_url != mirror
+            || download.cache_dir != next_cache
+            || download.proxy.host != host_value
+            || download.proxy.port != port_value
+            || download.proxy.username != proxy_user;
+        if changed {
+            download.mirror_base_url = mirror;
+            download.cache_dir = next_cache;
+            download.proxy.host = host_value;
+            download.proxy.port = port_value;
+            download.proxy.username = proxy_user;
+            download.proxy.url = download.proxy.resolved_url();
+            download.concurrency = download.concurrency.clamp(1, 64);
+            download.verify_official_hash = true;
+            self.save_settings_silent(cx);
+            self.ui.mirror_ok = self.settings.download.source == DownloadSource::Official
+                || self
+                    .settings
+                    .download
+                    .mirror_base_url
+                    .starts_with("https://");
+        }
+    }
+
+    fn commit_proxy_password(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let proxy_pass = self.inputs.text("settings_proxy_pass", cx);
+        if proxy_pass.is_empty() {
+            return;
+        }
+        match self.secrets.save("proxy-password", &proxy_pass) {
+            Ok(()) => {
+                self.proxy_password = Some(proxy_pass);
+                let mut note = String::new();
+                if !self.secrets.system_available() {
+                    note = t!("settings.no_system_keyring_detected_proxy_password");
+                }
+                self.inputs.clear("settings_proxy_pass", window, cx);
+                if note.is_empty() {
+                    self.set_status(t!("status.download_settings_saved"), false, cx);
+                } else {
+                    self.set_status(
+                        t!(
+                            "status.download_settings_saved_note",
+                            saved = (t!("status.download_settings_saved")),
+                            note = (note)
+                        ),
+                        false,
+                        cx,
+                    );
+                }
+            }
+            Err(_) => self.set_status(
+                t!("settings.failed_to_save_proxy_password_system"),
+                true,
+                cx,
+            ),
+        }
+        cx.notify();
+    }
+
+    // ------------------------------------------------------------------
     // Java management
     // ------------------------------------------------------------------
 
-    fn add_java_path(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    fn open_java_add_modal(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.inputs.clear("settings_java_add", window, cx);
+        self.modal = Some(Modal::JavaAdd);
+        cx.notify();
+    }
+
+    pub(super) fn add_java_path(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let raw = self.inputs.text("settings_java_add", cx).trim().to_string();
         if raw.is_empty() {
             self.set_status(t!("settings.enter_a_java_executable_or_java"), true, cx);
@@ -115,6 +405,7 @@ impl AppView {
         }
         self.inputs.clear("settings_java_add", window, cx);
         self.ui.java_add_status = None;
+        self.modal = None;
         self.pending_refreshes += 1;
         self.runtime.send(Command::RunTask {
             tag: "java_add".into(),
@@ -126,6 +417,7 @@ impl AppView {
                         t!("settings.path_does_not_exist", arg0 = (p.display()))
                     );
                 }
+                let p = p.canonicalize().unwrap_or(p);
                 let java = qelvo_core::java::probe_java(&p, &t!("settings.manual_add"))
                     .ok_or_else(|| {
                         anyhow::anyhow!(
@@ -143,60 +435,69 @@ impl AppView {
         cx.notify();
     }
 
-    fn download_java_runtime(&mut self, major: u32, cx: &mut Context<Self>) {
-        let cancel = CancellationToken::new();
-        let paths = self.paths.clone();
-        let http = self.http();
-        let options = self.download_options();
-        let paths_r = paths.clone();
-        let http_r = http.clone();
-        let options_r = options.clone();
-        let retry: Box<dyn Fn(u64, CancellationToken) -> Command> =
-            Box::new(move |new_id, cancel| Command::DownloadJava {
-                id: new_id,
-                major,
-                paths: paths_r.clone(),
-                http: http_r.clone(),
-                options: options_r.clone(),
-                cancel,
-            });
-        let cancel_cmd = cancel.clone();
-        let id = self.start_job(
-            t!("settings.download_java_runtime", major = (major)),
-            cancel,
-            Some(retry),
-            None,
-            cx,
-        );
+    pub(super) fn download_java_runtimes(&mut self, majors: Vec<u32>, cx: &mut Context<Self>) {
+        if self.ui.loader_loading || !self.ui.java_download_jobs.is_empty() {
+            return;
+        }
+        let installed = self.managed_java_majors();
+        let mut selected: Vec<u32> = majors
+            .into_iter()
+            .filter(|major| *major > 0 && !installed.contains(major))
+            .collect();
+        selected.sort_unstable();
+        selected.dedup();
+        if selected.is_empty() {
+            return;
+        }
+        self.modal = None;
         self.ui.loader_loading = true;
-        self.pending_refreshes += 1;
-        self.runtime.send(Command::DownloadJava {
-            id,
-            major,
-            paths,
-            http,
-            options,
-            cancel: cancel_cmd,
-        });
+        for major in selected {
+            let cancel = CancellationToken::new();
+            let paths = self.paths.clone();
+            let http = self.http();
+            let options = self.download_options();
+            let paths_r = paths.clone();
+            let http_r = http.clone();
+            let options_r = options.clone();
+            let retry: Box<dyn Fn(u64, CancellationToken) -> Command> =
+                Box::new(move |new_id, cancel| Command::DownloadJava {
+                    id: new_id,
+                    major,
+                    paths: paths_r.clone(),
+                    http: http_r.clone(),
+                    options: options_r.clone(),
+                    cancel,
+                });
+            let cancel_cmd = cancel.clone();
+            let id = self.start_job(
+                t!("settings.download_java_runtime", major = (major)),
+                cancel,
+                Some(retry),
+                None,
+                cx,
+            );
+            self.ui.java_download_jobs.push(id);
+            self.pending_refreshes += 1;
+            self.runtime.send(Command::DownloadJava {
+                id,
+                major,
+                paths,
+                http,
+                options,
+                cancel: cancel_cmd,
+            });
+        }
         self.kick_poll(cx);
         cx.notify();
     }
 
-    fn render_settings_java(&mut self, cx: &mut Context<Self>) -> AnyElement {
-        let mut column = div().flex().flex_col().gap(rem(theme::GROUP_GAP)).w_full();
-        if let Some(status) = self.ui.java_add_status.clone() {
-            column = column.child(ui::info_box("settings-java-status", status));
-        }
-        if let Some(warning) = self.secrets.warning_message() {
-            column = column.child(ui::warning_box("settings-java-keyring", warning));
-        }
-
+    pub(super) fn recommended_java_major(&self) -> (u32, String) {
         let selected_instance = self.selected_instance().cloned();
         let mc_version = selected_instance
             .as_ref()
             .map(|i| i.base_version.clone())
             .unwrap_or_else(|| "1.20.1".into());
-        let (major, major_source) = match selected_instance.as_ref().and_then(|inst| {
+        match selected_instance.as_ref().and_then(|inst| {
             self.required_java_major_for_instance(inst)
                 .map(|m| (m, inst.base_version.clone()))
         }) {
@@ -214,10 +515,252 @@ impl AppView {
                     mc_version = (mc_version)
                 ),
             ),
+        }
+    }
+
+    pub(super) fn is_managed_java_path(&self, path: &std::path::Path) -> bool {
+        let root = self.paths.cache_dir.join("java");
+        let root = root.canonicalize().unwrap_or(root);
+        let target = path.canonicalize().unwrap_or_else(|_| path.to_path_buf());
+        target != root && target.starts_with(&root)
+    }
+
+    /// Major versions currently installed inside the launcher's managed
+    /// runtime cache.
+    pub(super) fn managed_java_majors(&self) -> Vec<u32> {
+        let mut majors: Vec<u32> = self
+            .settings
+            .java_installations
+            .iter()
+            .filter(|java| self.is_managed_java_path(&java.path))
+            .map(|java| java.major_version)
+            .collect();
+        majors.sort_unstable();
+        majors.dedup();
+        majors
+    }
+
+    /// Mojang runtime majors offered in the download dialog, including the
+    /// major required by the selected instance if it is not in the default set.
+    pub(super) fn java_download_majors(&self, recommended: u32) -> Vec<u32> {
+        let mut majors = vec![8, 16, 17, 21];
+        if recommended > 0 && !majors.contains(&recommended) {
+            majors.push(recommended);
+        }
+        majors.sort_unstable();
+        majors
+    }
+
+    pub(super) fn open_java_download_modal(&mut self, cx: &mut Context<Self>) {
+        let (recommended, _) = self.recommended_java_major();
+        let installed = self.managed_java_majors();
+        let majors = self.java_download_majors(recommended);
+        self.ui.java_download_selected = if recommended > 0 && !installed.contains(&recommended) {
+            vec![recommended]
+        } else {
+            majors
+                .iter()
+                .copied()
+                .find(|major| !installed.contains(major))
+                .into_iter()
+                .collect()
         };
+        self.modal = Some(Modal::JavaDownload);
+        cx.notify();
+    }
+
+    fn open_java_disabled_modal(&mut self, cx: &mut Context<Self>) {
+        if self
+            .settings
+            .java_installations
+            .iter()
+            .any(|java| java.disabled)
+        {
+            self.modal = Some(Modal::JavaDisabled);
+            cx.notify();
+        }
+    }
+
+    fn open_java_remove_confirm(
+        &mut self,
+        java: &qelvo_core::java::JavaInstallation,
+        cx: &mut Context<Self>,
+    ) {
+        if self.is_managed_java_path(&java.path) {
+            self.modal = Some(Modal::Confirm {
+                title: t!("settings.java_uninstall"),
+                body: t!("settings.java_uninstall_confirm"),
+                confirm_label: t!("settings.java_uninstall"),
+                danger: true,
+                action: ConfirmAction::UninstallJava {
+                    path: java.path.clone(),
+                },
+            });
+        } else {
+            self.modal = Some(Modal::Confirm {
+                title: t!("settings.java_disable_java"),
+                body: format!(
+                    "{}\n{}",
+                    t!("settings.java_disable_confirm"),
+                    t!("settings.disable_remove_only_affects_launcher_records")
+                ),
+                confirm_label: t!("settings.java_disable_java"),
+                danger: false,
+                action: ConfirmAction::DisableJava {
+                    path: java.path.clone(),
+                },
+            });
+        }
+        cx.notify();
+    }
+
+    pub(super) fn reveal_java(&mut self, path: &std::path::Path, cx: &mut Context<Self>) {
+        let target = java_reveal_target(path);
+        if target.exists() {
+            self.open_path_task(target, cx);
+        } else {
+            self.set_status(
+                t!("settings.path_does_not_exist", arg0 = (path.display())),
+                true,
+                cx,
+            );
+        }
+        cx.notify();
+    }
+
+    pub(super) fn restore_disabled_java(&mut self, path: &std::path::Path, cx: &mut Context<Self>) {
+        if !path.exists() {
+            self.set_status(t!("settings.java_missing_cannot_restore"), true, cx);
+            cx.notify();
+            return;
+        }
+        if let Some(java) = self
+            .settings
+            .java_installations
+            .iter_mut()
+            .find(|java| same_java_path(&java.path, path))
+        {
+            java.disabled = false;
+        }
+        self.save_settings_silent(cx);
+        self.set_status(t!("settings.java_restored_notice"), false, cx);
+        if !self
+            .settings
+            .java_installations
+            .iter()
+            .any(|java| java.disabled)
+        {
+            self.modal = None;
+        }
+        cx.notify();
+    }
+
+    pub(super) fn remove_disabled_java(&mut self, path: &std::path::Path, cx: &mut Context<Self>) {
+        self.settings
+            .java_installations
+            .retain(|java| !(java.disabled && same_java_path(&java.path, path)));
+        self.save_settings_silent(cx);
+        self.set_status(t!("settings.java_removed_from_the_list_files"), false, cx);
+        if !self
+            .settings
+            .java_installations
+            .iter()
+            .any(|java| java.disabled)
+        {
+            self.modal = None;
+        }
+        cx.notify();
+    }
+
+    pub(super) fn disable_java_confirmed(
+        &mut self,
+        path: &std::path::Path,
+        cx: &mut Context<Self>,
+    ) {
+        if let Some(java) = self
+            .settings
+            .java_installations
+            .iter_mut()
+            .find(|java| same_java_path(&java.path, path))
+        {
+            java.disabled = true;
+        }
+        self.save_settings_silent(cx);
+        self.set_status(t!("settings.java_disabled_notice"), false, cx);
+        cx.notify();
+    }
+
+    pub(super) fn uninstall_java_confirmed(
+        &mut self,
+        path: &std::path::Path,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(java) = self
+            .settings
+            .java_installations
+            .iter()
+            .find(|java| same_java_path(&java.path, path))
+            .cloned()
+        else {
+            return;
+        };
+        let cache_java = self.paths.cache_dir.join("java");
+        let cache_canon = cache_java.canonicalize().unwrap_or(cache_java.clone());
+        let runtime_dir = java
+            .path
+            .parent()
+            .and_then(|parent| parent.parent())
+            .map(|dir| dir.to_path_buf());
+        let valid_runtime_dir = runtime_dir.as_ref().is_some_and(|dir| {
+            let canon = dir.canonicalize().unwrap_or_else(|_| dir.clone());
+            canon != cache_canon && canon.starts_with(&cache_canon)
+        });
+        if !valid_runtime_dir {
+            self.set_status(t!("settings.java_uninstall_outside_cache"), true, cx);
+            cx.notify();
+            return;
+        }
+        let runtime_dir = runtime_dir.expect("validated above");
+        if runtime_dir.exists()
+            && let Err(e) = std::fs::remove_dir_all(&runtime_dir)
+        {
+            self.set_status(t!("common.error_detail", error = (e)), true, cx);
+            cx.notify();
+            return;
+        }
+        self.settings
+            .java_installations
+            .retain(|java| !same_java_path(&java.path, path));
+        self.save_settings_silent(cx);
+        self.set_status(t!("settings.java_uninstalled_notice"), false, cx);
+        cx.notify();
+    }
+
+    fn render_settings_java(&mut self, cx: &mut Context<Self>) -> AnyElement {
+        let mut column = div().flex().flex_col().gap(rem(theme::GROUP_GAP)).w_full();
+        if let Some(status) = self.ui.java_add_status.clone() {
+            column = column.child(ui::info_box("settings-java-status", status));
+        }
+        if let Some(warning) = self.secrets.warning_message() {
+            column = column.child(ui::warning_box("settings-java-keyring", warning));
+        }
+
+        let enabled: Vec<qelvo_core::java::JavaInstallation> = self
+            .settings
+            .java_installations
+            .iter()
+            .filter(|java| !java.disabled)
+            .cloned()
+            .collect();
+        let disabled_count = self
+            .settings
+            .java_installations
+            .iter()
+            .filter(|java| java.disabled)
+            .count();
 
         let refresh_button = MaterialButton::new("settings-java-refresh")
-            .variant(ButtonVariant::Filled)
+            .variant(ButtonVariant::Tonal)
             .icon(symbol("refresh"))
             .disabled(self.java_loading)
             .child(if self.java_loading {
@@ -226,155 +769,175 @@ impl AppView {
                 t!("settings.java_refresh").to_string()
             })
             .on_click(cx.listener(|this, _, _, cx| this.refresh_java(cx)));
-        let add_field = div().flex_1().min_w(px(220.)).child(text_field(
-            "settings-java-add-field",
-            self.inputs.entity("settings_java_add"),
-            t!("settings.java_add_ph"),
-        ));
-        let add_button = MaterialButton::new("settings-java-add-button")
-            .variant(ButtonVariant::Tonal)
-            .icon(symbol("add"))
-            .child(t!("common.add"))
-            .on_click(cx.listener(|this, _, window, cx| this.add_java_path(window, cx)));
         let download_button = MaterialButton::new("settings-java-download")
             .variant(ButtonVariant::Tonal)
             .icon(symbol("download"))
             .disabled(self.ui.loader_loading)
-            .child(t!("settings.java_download_button"))
-            .on_click(cx.listener(move |this, _, _, cx| this.download_java_runtime(major, cx)));
+            .child(t!("settings.java_download"))
+            .on_click(cx.listener(|this, _, _, cx| this.open_java_download_modal(cx)));
+        let add_button = MaterialButton::new("settings-java-add-button")
+            .variant(ButtonVariant::Filled)
+            .icon(symbol("add"))
+            .child(t!("settings.java_add"))
+            .on_click(cx.listener(|this, _, window, cx| this.open_java_add_modal(window, cx)));
+        let disabled_label = t!("settings.java_disabled_management");
+        let disabled_button = MaterialButton::new("settings-java-disabled")
+            .variant(ButtonVariant::Outlined)
+            .icon(symbol("list"))
+            .disabled(disabled_count == 0)
+            .child(if disabled_count > 0 {
+                format!("{disabled_label} ({disabled_count})")
+            } else {
+                disabled_label
+            })
+            .on_click(cx.listener(|this, _, _, cx| this.open_java_disabled_modal(cx)));
+        let toolbar = div()
+            .flex()
+            .items_center()
+            .gap(rem(theme::SP8))
+            .flex_wrap()
+            .w_full()
+            .child(refresh_button)
+            .child(download_button)
+            .child(add_button)
+            .child(disabled_button);
 
-        let tools_tiles = vec![
-            raw_tile(
-                "settings-java-refresh-tile",
-                div()
-                    .flex()
-                    .items_center()
-                    .gap(rem(theme::SP12))
-                    .flex_wrap()
-                    .child(refresh_button),
-            ),
-            form_tile(
-                "settings-java-add-tile",
-                t!("settings.java_add"),
-                None,
-                div()
-                    .flex()
-                    .items_end()
-                    .gap(rem(theme::SP8))
-                    .flex_wrap()
-                    .child(add_field)
-                    .child(browse_button_for(
-                        "settings-java-add-browse",
-                        "settings_java_add",
-                        BrowseRequest::file(),
-                        cx,
-                    ))
-                    .child(add_button),
-            ),
-            form_tile(
-                "settings-java-download-tile",
-                t!("settings.java_download"),
-                Some(t!(
-                    "settings.recommended_java_source_downloads_come_from",
-                    major = (major),
-                    major_source = (major_source)
-                )),
-                div()
-                    .flex()
-                    .items_center()
-                    .gap(rem(theme::SP12))
-                    .flex_wrap()
-                    .child(download_button)
-                    .child(ui::secondary(t!(
-                        "settings.downloaded_runtimes_are_stored_in_the"
-                    ))),
-            ),
-        ];
-        column = column.child(section_group(t!("settings.java"), tools_tiles));
-
-        let java_list = self.settings.java_installations.clone();
-        if java_list.is_empty() {
-            column = column.child(section_rows(
-                t!("settings.java_detected"),
-                vec![
-                    ItemRow::new("settings-java-empty", t!("settings.java_empty"))
-                        .leading(leading_icon("coffee", false)),
-                ],
-            ));
-        } else {
-            let mut rows = Vec::new();
-            for (index, java) in java_list.into_iter().enumerate() {
-                let path = java.path.clone();
-                let disabled = java.disabled;
-                let path_toggle = path.clone();
-                let path_remove = path.clone();
-                let mut meta = t!(
-                    "settings.java_meta",
-                    version = (java.version_string),
-                    major = (java.major_version),
-                    vendor = (java.vendor),
-                    arch = (java.arch),
-                    source = (java.source)
-                );
-                if disabled {
-                    meta.push_str(&t!("settings.disabled"));
-                }
-                let toggle = MaterialButton::new(("settings-java-toggle", index))
-                    .variant(ButtonVariant::Tonal)
-                    .button_size(ButtonSize::Small)
-                    .child(if disabled {
-                        t!("settings.java_enable").to_string()
-                    } else {
-                        t!("settings.java_disable").to_string()
-                    })
-                    .on_click(cx.listener(move |this, _, _, cx| {
-                        if let Some(item) = this
-                            .settings
-                            .java_installations
-                            .iter_mut()
-                            .find(|j| j.path == path_toggle)
-                        {
-                            item.disabled = !item.disabled;
-                        }
-                        this.save_settings_silent(cx);
-                        cx.notify();
-                    }));
-                let remove = MaterialButton::new(("settings-java-remove", index))
-                    .variant(ButtonVariant::Text)
-                    .tone(ButtonTone::Danger)
-                    .button_size(ButtonSize::Small)
-                    .child(t!("settings.java_remove"))
-                    .on_click(cx.listener(move |this, _, _, cx| {
-                        this.settings
-                            .java_installations
-                            .retain(|j| j.path != path_remove);
-                        this.save_settings_silent(cx);
-                        this.set_status(t!("settings.java_removed_from_the_list_files"), false, cx);
-                        cx.notify();
-                    }));
-                rows.push(
-                    ItemRow::new(
-                        ElementId::Name(format!("settings-java-{index}").into()),
-                        path.display().to_string(),
-                    )
-                    .supporting(format!(
-                        "{}\n{}",
-                        meta,
-                        t!("settings.disable_remove_only_affects_launcher_records")
-                    ))
+        let mut tiles: Vec<SegmentTile> = Vec::new();
+        if enabled.is_empty() {
+            tiles.push(
+                ItemRow::new("settings-java-empty", t!("settings.java_empty"))
                     .leading(leading_icon("coffee", false))
-                    .trailing(
+                    .into_tile(),
+            );
+        } else {
+            for (index, java) in enabled.iter().enumerate() {
+                let major = if java.major_version > 0 {
+                    java.major_version.to_string()
+                } else {
+                    "?".to_string()
+                };
+                let badge = div()
+                    .size(px(32.))
+                    .flex_shrink_0()
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .rounded(px(2.))
+                    .bg(color(ColorRole::SECONDARY_CONTAINER))
+                    .text_size(rem(16.))
+                    .line_height(rem(20.))
+                    .font_weight(FontWeight::MEDIUM)
+                    .text_color(color(ColorRole::ON_SECONDARY_CONTAINER))
+                    .child(major);
+                let vendor = if java.vendor.trim().is_empty() {
+                    t!("core.java.unknown_vendor")
+                } else {
+                    java.vendor.clone()
+                };
+                let kind = if java.is_jdk { "JDK" } else { "JRE" };
+                let title = format!("{vendor} {kind} {}", java.version_string);
+                let path_text = java.path.display().to_string();
+                let arch_tag = div()
+                    .px(px(8.))
+                    .py(px(2.))
+                    .rounded(px(6.))
+                    .bg(color(ColorRole::SURFACE_CONTAINER_HIGH))
+                    .child(ui::styled(
+                        LABEL_MEDIUM,
+                        ColorRole::ON_SURFACE_VARIANT,
+                        java.arch.clone(),
+                    ));
+                let managed = self.is_managed_java_path(&java.path);
+                let reveal_tip_text = t!("settings.java_reveal_in_file_manager");
+                let reveal_path = java.path.clone();
+                let reveal_button = IconButton::new(
+                    ("settings-java-reveal", index),
+                    symbol("folder_open"),
+                    reveal_tip_text.clone(),
+                )
+                .disabled(!java.path.exists())
+                .on_click(cx.listener(move |this, _, _, cx| this.reveal_java(&reveal_path, cx)));
+                let reveal =
+                    MaterialTooltip::plain(("settings-java-reveal-tip", index), reveal_tip_text)
+                        .trigger(reveal_button);
+                let remove_tip_text = if managed {
+                    t!("settings.java_uninstall")
+                } else {
+                    t!("settings.java_disable_java")
+                };
+                let remove_java = java.clone();
+                let remove_button = IconButton::new(
+                    ("settings-java-remove", index),
+                    symbol("delete"),
+                    remove_tip_text.clone(),
+                )
+                .tone(ButtonTone::Danger)
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    this.open_java_remove_confirm(&remove_java, cx)
+                }));
+                let remove =
+                    MaterialTooltip::plain(("settings-java-remove-tip", index), remove_tip_text)
+                        .trigger(remove_button);
+                let trailing = div()
+                    .flex()
+                    .flex_shrink_0()
+                    .items_center()
+                    .gap(rem(4.))
+                    .child(arch_tag)
+                    .child(reveal)
+                    .child(remove);
+                let row = div()
+                    .flex()
+                    .items_center()
+                    .gap(rem(12.))
+                    .w_full()
+                    .min_w_0()
+                    .px(px(theme::SP16))
+                    .py(px(10.))
+                    .min_h(px(64.))
+                    .child(badge)
+                    .child(
                         div()
                             .flex()
-                            .items_center()
-                            .gap(rem(4.))
-                            .child(toggle)
-                            .child(remove),
-                    ),
-                );
+                            .flex_col()
+                            .gap(rem(2.))
+                            .flex_1()
+                            .min_w_0()
+                            .child(
+                                div()
+                                    .min_w_0()
+                                    .overflow_hidden()
+                                    .whitespace_nowrap()
+                                    .text_ellipsis()
+                                    .child(ui::styled(BODY_LARGE, ColorRole::ON_SURFACE, title)),
+                            )
+                            .child(
+                                div()
+                                    .min_w_0()
+                                    .overflow_hidden()
+                                    .whitespace_nowrap()
+                                    .text_ellipsis()
+                                    .child(ui::styled(
+                                        BODY_SMALL,
+                                        ColorRole::ON_SURFACE_VARIANT,
+                                        path_text,
+                                    )),
+                            ),
+                    )
+                    .child(trailing);
+                tiles.push(SegmentTile::new(("settings-java-row", index), row).flush());
             }
-            column = column.child(section_rows(t!("settings.java_detected"), rows));
         }
+        let list_section = section_group(t!("settings.java_detected"), tiles);
+        column = column.child(
+            div()
+                .flex()
+                .flex_col()
+                .gap(rem(theme::SP12))
+                .w_full()
+                .child(toolbar)
+                .child(list_section),
+        );
         self.settings_scroll(cx, column)
     }
 
@@ -476,7 +1039,7 @@ impl AppView {
             "settings-language",
             Some("language"),
             t!("settings.language"),
-            None,
+            Some(t!("settings.language_support")),
             crate::i18n::language_native_name(current_language),
             language_open,
             cx.listener(|this, open: &bool, _, cx| {
@@ -486,104 +1049,6 @@ impl AppView {
             language_options,
         );
         column = column.child(section_group(t!("settings.language"), vec![language_tile]));
-
-        // Updates.
-        let mut update_tiles = Vec::new();
-        update_tiles.push(switch_row(
-            "settings-check-updates",
-            t!("settings.check_for_updates_on_startup"),
-            None,
-            self.settings.check_updates,
-            cx.listener(|this, value: &bool, _, cx| {
-                this.settings.check_updates = *value;
-                this.save_settings_silent(cx);
-                if *value {
-                    this.set_status(t!("diagnostics.update_blocked"), true, cx);
-                }
-                cx.notify();
-            }),
-        ));
-        let current_channel = self.settings.update_channel;
-        let channel_open = self.ui.settings_open.as_deref() == Some("settings-update-channel");
-        let mut channel_options = Vec::new();
-        for channel in [UpdateChannel::Stable, UpdateChannel::Development] {
-            channel_options.push(SettingOption::new(
-                update_channel_label(channel),
-                current_channel == channel,
-                cx.listener(move |this, _, _, cx| {
-                    this.settings.update_channel = channel;
-                    this.ui.settings_open = None;
-                    this.save_settings_silent(cx);
-                    cx.notify();
-                }),
-            ));
-        }
-        update_tiles.push(dropdown_row(
-            "settings-update-channel",
-            Some("update"),
-            t!("settings.update_channel"),
-            None,
-            update_channel_label(current_channel),
-            channel_open,
-            cx.listener(|this, open: &bool, _, cx| {
-                set_settings_open(&mut this.ui.settings_open, "settings-update-channel", *open);
-                cx.notify();
-            }),
-            channel_options,
-        ));
-        update_tiles.push(switch_row(
-            "settings-accept-preview",
-            t!("settings.accept_preview_update"),
-            None,
-            self.settings.accept_preview_update,
-            cx.listener(|this, value: &bool, _, cx| {
-                this.settings.accept_preview_update = *value;
-                this.save_settings_silent(cx);
-                cx.notify();
-            }),
-        ));
-        update_tiles.push(switch_row(
-            "settings-auto-update-dialog",
-            t!("settings.disable_auto_show_update_dialog"),
-            None,
-            self.settings.disable_auto_show_update_dialog,
-            cx.listener(|this, value: &bool, _, cx| {
-                this.settings.disable_auto_show_update_dialog = *value;
-                this.save_settings_silent(cx);
-                cx.notify();
-            }),
-        ));
-        update_tiles.push(
-            ItemRow::new("settings-check-updates-row", t!("settings.updates"))
-                .trailing(
-                    MaterialButton::new("settings-check-updates-button")
-                        .variant(ButtonVariant::Text)
-                        .button_size(ButtonSize::Small)
-                        .icon(symbol("update"))
-                        .child(t!("manage.content_check_updates"))
-                        .on_click(cx.listener(|this, _, _, cx| {
-                            this.set_status(t!("diagnostics.update_blocked"), true, cx);
-                        })),
-                )
-                .into_tile(),
-        );
-        column = column.child(section_group(t!("settings.updates"), update_tiles));
-
-        // Other behavior.
-        column = column.child(section_group(
-            t!("settings.other"),
-            vec![switch_row(
-                "settings-disable-april-fools",
-                t!("settings.disable_april_fools"),
-                None,
-                self.settings.disable_april_fools,
-                cx.listener(|this, value: &bool, _, cx| {
-                    this.settings.disable_april_fools = *value;
-                    this.save_settings_silent(cx);
-                    cx.notify();
-                }),
-            )],
-        ));
 
         // Logs.
         let logs_dir = self.paths.logs_dir();
@@ -661,14 +1126,6 @@ impl AppView {
     ) -> AnyElement {
         if !self.ui.settings_appearance_loaded {
             let appearance = self.settings.appearance.clone();
-            let seed = match &appearance.theme_color {
-                ThemeColorSetting::Custom(seed) => format_seed(*seed),
-                _ => match &appearance.background {
-                    BackgroundSetting::Solid(seed) => format_seed(*seed),
-                    _ => String::new(),
-                },
-            };
-            self.inputs.set("settings_seed", seed, window, cx);
             let bg = match &appearance.background {
                 BackgroundSetting::Image(path) => path.to_string_lossy().into_owned(),
                 _ => String::new(),
@@ -733,9 +1190,10 @@ impl AppView {
             mode_options,
         ));
 
+        let seed_preview = current_seed(&appearance);
         let custom_seed = match &appearance.theme_color {
-            ThemeColorSetting::Custom(seed) => Some(*seed),
-            _ => parse_seed(&self.inputs.text("settings_seed", cx)),
+            ThemeColorSetting::Custom(seed) => *seed,
+            _ => seed_preview,
         };
         let color_open = self.ui.settings_open.as_deref() == Some("settings-theme-color");
         let mut color_options = Vec::new();
@@ -750,7 +1208,7 @@ impl AppView {
             ),
             (
                 t!("settings.theme_color_custom"),
-                ThemeColorSetting::Custom(custom_seed.unwrap_or(theme::DEFAULT_CUSTOM_SEED)),
+                ThemeColorSetting::Custom(custom_seed),
             ),
             (
                 t!("settings.theme_color_background"),
@@ -767,24 +1225,14 @@ impl AppView {
                 selected,
                 cx.listener(move |this, _, _, cx| {
                     match color_value.clone() {
-                        ThemeColorSetting::Custom(_) => {
-                            let text = this.inputs.text("settings_seed", cx);
-                            match parse_seed(&text) {
-                                Some(seed) => {
-                                    this.settings.appearance.theme_color =
-                                        ThemeColorSetting::Custom(seed);
-                                    this.save_settings_silent(cx);
-                                }
-                                None => {
-                                    this.set_status(seed_invalid_hint(), true, cx);
-                                }
-                            }
+                        ThemeColorSetting::Custom(seed) => {
+                            this.settings.appearance.theme_color = ThemeColorSetting::Custom(seed);
                         }
                         other => {
                             this.settings.appearance.theme_color = other;
-                            this.save_settings_silent(cx);
                         }
                     }
+                    this.save_settings_silent(cx);
                     this.ui.settings_open = None;
                     cx.notify();
                 }),
@@ -804,66 +1252,22 @@ impl AppView {
             color_options,
         ));
 
-        let seed_summary = match &appearance.theme_color {
-            ThemeColorSetting::Custom(seed) => format_seed(*seed),
-            _ => String::new(),
-        };
-        let seed_open = self.ui.settings_open.as_deref() == Some("settings-seed");
-        theme_tiles.push(expandable_row(
-            "settings-seed",
-            None,
-            t!("settings.theme_color_custom"),
-            None,
-            (!seed_summary.is_empty()).then_some(seed_summary),
-            seed_open,
-            cx.listener(|this, _, _, cx| {
-                toggle_settings_open(&mut this.ui.settings_open, "settings-seed");
-                cx.notify();
-            }),
-            div()
-                .flex()
-                .items_end()
-                .gap(rem(theme::SP8))
-                .flex_wrap()
-                .w_full()
-                .child(div().flex_1().min_w(px(180.)).child(text_field(
-                    "settings-seed-field",
-                    self.inputs.entity("settings_seed"),
-                    t!("settings.theme_seed_ph"),
-                )))
-                .child(
-                    MaterialButton::new("settings-seed-apply")
-                        .variant(ButtonVariant::Tonal)
-                        .button_size(ButtonSize::Small)
-                        .icon(symbol("palette"))
-                        .child(t!("settings.apply_seed"))
-                        .on_click(cx.listener(|this, _, window, cx| {
-                            let text = this.inputs.text("settings_seed", cx);
-                            match parse_seed(&text) {
-                                Some(seed) => {
-                                    this.settings.appearance.theme_color =
-                                        ThemeColorSetting::Custom(seed);
-                                    this.save_settings_silent(cx);
-                                    this.inputs
-                                        .set("settings_seed", format_seed(seed), window, cx);
-                                    this.set_status(
-                                        t!(
-                                            "settings.theme_seed_color_applied",
-                                            arg0 = (format_seed(seed))
-                                        ),
-                                        false,
-                                        cx,
-                                    );
-                                    this.ui.settings_open = None;
-                                }
-                                None => {
-                                    this.set_status(seed_invalid_hint(), true, cx);
-                                }
-                            }
-                            cx.notify();
-                        })),
-                ),
-        ));
+        theme_tiles.push(
+            ItemRow::new("settings-seed", t!("settings.theme_color_custom"))
+                .trailing(
+                    div()
+                        .w(px(52.))
+                        .h(px(28.))
+                        .rounded(px(8.))
+                        .border_1()
+                        .border_color(color(ColorRole::OUTLINE_VARIANT))
+                        .bg(rgb(seed_preview)),
+                )
+                .on_click(cx.listener(|this, _, window, cx| {
+                    this.open_color_picker(window, cx);
+                }))
+                .into_tile(),
+        );
 
         let style_open = self.ui.settings_open.as_deref() == Some("settings-theme-style");
         let mut style_options = Vec::new();
@@ -890,7 +1294,7 @@ impl AppView {
             "settings-theme-style",
             None,
             t!("settings.theme_color_style"),
-            None,
+            Some(style_description(appearance.theme_color_style)),
             style_label(appearance.theme_color_style),
             style_open,
             cx.listener(|this, open: &bool, _, cx| {
@@ -919,18 +1323,15 @@ impl AppView {
             bg_options.push(SettingOption::new(
                 label,
                 selected,
-                cx.listener(move |this, _, window, cx| {
+                cx.listener(move |this, _, _, cx| {
                     match kind {
                         0 => {
                             this.settings.appearance.background = BackgroundSetting::Default;
                             this.save_settings_silent(cx);
                         }
                         1 => {
-                            let text = this.inputs.text("settings_seed", cx);
-                            let seed = parse_seed(&text).unwrap_or(theme::DEFAULT_CUSTOM_SEED);
+                            let seed = current_seed(&this.settings.appearance);
                             this.settings.appearance.background = BackgroundSetting::Solid(seed);
-                            this.inputs
-                                .set("settings_seed", format_seed(seed), window, cx);
                             this.save_settings_silent(cx);
                         }
                         _ => {
@@ -964,7 +1365,7 @@ impl AppView {
             "settings-background",
             Some("image"),
             t!("settings.background"),
-            None,
+            Some(t!("settings.background_support")),
             background_label(&appearance.background),
             bg_open,
             cx.listener(|this, open: &bool, _, cx| {
@@ -1004,70 +1405,14 @@ impl AppView {
                         &["png", "jpg", "jpeg", "webp", "bmp", "gif"],
                     ),
                     cx,
-                ))
-                .child(
-                    MaterialButton::new("settings-bg-apply")
-                        .variant(ButtonVariant::Tonal)
-                        .button_size(ButtonSize::Small)
-                        .child(t!("settings.apply_background"))
-                        .on_click(cx.listener(|this, _, _, cx| {
-                            let raw = this.inputs.text("settings_bg_image", cx);
-                            let raw = raw.trim();
-                            if raw.is_empty() {
-                                this.set_status(
-                                    t!("settings.enter_a_background_image_path_first"),
-                                    true,
-                                    cx,
-                                );
-                            } else if !PathBuf::from(raw).is_file() {
-                                this.set_status(
-                                    t!("settings.background_image_does_not_exist", raw = (raw)),
-                                    true,
-                                    cx,
-                                );
-                            } else {
-                                this.settings.appearance.background =
-                                    BackgroundSetting::Image(PathBuf::from(raw));
-                                this.save_settings_silent(cx);
-                                this.set_status(t!("settings.background_applied"), false, cx);
-                                this.ui.settings_open = None;
-                            }
-                            cx.notify();
-                        })),
-                ),
-        ));
-        column = column.child(section_group(t!("settings.background"), bg_tiles));
-
-        // ---- Window transparency ----
-        let mut transparency_tiles = Vec::new();
-        transparency_tiles.push(switch_row(
-            "settings-titlebar-transparent",
-            t!("settings.title_bar_transparent"),
-            None,
-            appearance.title_bar_transparent,
-            cx.listener(|this, value: &bool, _, cx| {
-                this.settings.appearance.title_bar_transparent = *value;
-                this.save_settings_silent(cx);
-                cx.notify();
-            }),
-        ));
-        transparency_tiles.push(switch_row(
-            "settings-window-transparent",
-            t!("settings.window_transparent"),
-            None,
-            appearance.window_transparent,
-            cx.listener(|this, value: &bool, _, cx| {
-                this.settings.appearance.window_transparent = *value;
-                this.save_settings_silent(cx);
-                cx.notify();
-            }),
+                )),
         ));
         let opacity_open = self.ui.settings_open.as_deref() == Some("settings-opacity");
-        transparency_tiles.push(expandable_row(
+        bg_tiles.push(expandable_row(
             "settings-opacity",
             Some("opacity"),
             t!("settings.opacity"),
-            None,
+            Some(t!("settings.background_opacity_support")),
             Some(t!(
                 "settings.current",
                 arg0 = (appearance.opacity * 100.0) : {:.0}
@@ -1087,35 +1432,9 @@ impl AppView {
                     "settings-opacity-field",
                     self.inputs.entity("settings_opacity"),
                     t!("settings.opacity"),
-                )))
-                .child(
-                    MaterialButton::new("settings-opacity-apply")
-                        .variant(ButtonVariant::Tonal)
-                        .button_size(ButtonSize::Small)
-                        .child(t!("common.apply"))
-                        .on_click(cx.listener(|this, _, _, cx| {
-                            let text = this.inputs.text("settings_opacity", cx);
-                            match text.trim().parse::<f32>() {
-                                Ok(value) if (0.2..=1.0).contains(&value) => {
-                                    this.settings.appearance.opacity = value;
-                                    this.save_settings_silent(cx);
-                                    this.set_status(t!("settings.opacity_saved"), false, cx);
-                                    this.ui.settings_open = None;
-                                }
-                                _ => this.set_status(
-                                    t!("settings.opacity_must_be_a_decimal_between"),
-                                    true,
-                                    cx,
-                                ),
-                            }
-                            cx.notify();
-                        })),
-                ),
+                ))),
         ));
-        column = column.child(section_group(
-            t!("settings.window_transparency"),
-            transparency_tiles,
-        ));
+        column = column.child(section_group(t!("settings.background"), bg_tiles));
 
         // ---- Typography ----
         let mut typography_tiles = Vec::new();
@@ -1181,22 +1500,17 @@ impl AppView {
                     t!("settings.font_ph"),
                 )))
                 .child(
-                    MaterialButton::new("settings-font-apply")
-                        .variant(ButtonVariant::Tonal)
+                    MaterialButton::new("settings-font-reset")
+                        .variant(ButtonVariant::Text)
                         .button_size(ButtonSize::Small)
-                        .child(t!("common.save"))
-                        .on_click(cx.listener(|this, _, _, cx| {
-                            let value = this.inputs.text("settings_font", cx);
-                            let trimmed = value.trim();
-                            this.settings.appearance.font_family =
-                                (!trimmed.is_empty()).then(|| trimmed.to_string());
-                            this.save_settings_silent(cx);
-                            this.set_status(
-                                t!("settings.interface_font_settings_saved"),
-                                false,
-                                cx,
-                            );
-                            this.ui.settings_open = None;
+                        .icon(symbol("undo"))
+                        .child(t!("common.reset"))
+                        .on_click(cx.listener(|this, _, window, cx| {
+                            this.inputs.clear("settings_font", window, cx);
+                            if this.settings.appearance.font_family.is_some() {
+                                this.settings.appearance.font_family = None;
+                                this.save_settings_silent(cx);
+                            }
                             cx.notify();
                         })),
                 ),
@@ -1225,18 +1539,17 @@ impl AppView {
                     t!("settings.log_font_ph"),
                 )))
                 .child(
-                    MaterialButton::new("settings-log-font-apply")
-                        .variant(ButtonVariant::Tonal)
+                    MaterialButton::new("settings-log-font-reset")
+                        .variant(ButtonVariant::Text)
                         .button_size(ButtonSize::Small)
-                        .child(t!("common.save"))
-                        .on_click(cx.listener(|this, _, _, cx| {
-                            let value = this.inputs.text("settings_log_font", cx);
-                            let trimmed = value.trim();
-                            this.settings.appearance.log_font_family =
-                                (!trimmed.is_empty()).then(|| trimmed.to_string());
-                            this.save_settings_silent(cx);
-                            this.set_status(t!("settings.log_font_settings_saved"), false, cx);
-                            this.ui.settings_open = None;
+                        .icon(symbol("undo"))
+                        .child(t!("common.reset"))
+                        .on_click(cx.listener(|this, _, window, cx| {
+                            this.inputs.clear("settings_log_font", window, cx);
+                            if this.settings.appearance.log_font_family.is_some() {
+                                this.settings.appearance.log_font_family = None;
+                                this.save_settings_silent(cx);
+                            }
                             cx.notify();
                         })),
                 ),
@@ -1244,31 +1557,18 @@ impl AppView {
         column = column.child(section_group(t!("settings.typography"), typography_tiles));
 
         // ---- Motion ----
-        let motion_tiles = vec![
-            switch_row(
-                "settings-reduce-motion",
-                t!("settings.reduce_motion"),
-                None,
-                appearance.reduce_motion,
-                cx.listener(|this, value: &bool, _, cx| {
-                    this.settings.appearance.reduce_motion = *value;
-                    theme::apply_motion(&this.settings.appearance, cx);
-                    this.save_settings_silent(cx);
-                    cx.notify();
-                }),
-            ),
-            switch_row(
-                "settings-close-animation",
-                t!("settings.close_animation"),
-                None,
-                appearance.close_animation,
-                cx.listener(|this, value: &bool, _, cx| {
-                    this.settings.appearance.close_animation = *value;
-                    this.save_settings_silent(cx);
-                    cx.notify();
-                }),
-            ),
-        ];
+        let motion_tiles = vec![switch_row(
+            "settings-reduce-motion",
+            t!("settings.reduce_motion"),
+            Some(t!("settings.reduce_motion_support")),
+            appearance.reduce_motion,
+            cx.listener(|this, value: &bool, _, cx| {
+                this.settings.appearance.reduce_motion = *value;
+                theme::apply_motion(&this.settings.appearance, cx);
+                this.save_settings_silent(cx);
+                cx.notify();
+            }),
+        )];
         column = column.child(section_group(t!("settings.animation"), motion_tiles));
 
         // ---- Theme pack ----
@@ -1279,7 +1579,7 @@ impl AppView {
             "settings-theme-pack-import",
             Some("download"),
             t!("settings.import_theme_pack"),
-            None,
+            Some(t!("settings.import_theme_pack_support")),
             None,
             pack_import_open,
             cx.listener(|this, _, _, cx| {
@@ -1342,7 +1642,7 @@ impl AppView {
             "settings-theme-pack-export",
             None,
             t!("settings.export_theme_pack"),
-            None,
+            Some(t!("settings.export_theme_pack_support")),
             None,
             pack_export_open,
             cx.listener(|this, _, _, cx| {
@@ -1398,6 +1698,7 @@ impl AppView {
         if let Some(status) = &self.ui.export_theme_status {
             column = column.child(ui::info_box("settings-theme-export-status", status.clone()));
         }
+        column = column.child(ui::secondary(t!("settings.auto_save_hint")));
 
         self.settings_scroll(cx, column)
     }
@@ -1432,117 +1733,6 @@ impl AppView {
             }),
         });
         self.kick_poll(cx);
-        cx.notify();
-    }
-
-    fn save_download_settings(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let mirror = self.inputs.text("settings_mirror", cx).trim().to_string();
-        let cache = self.inputs.text("settings_cache", cx).trim().to_string();
-        let proxy_host = self
-            .inputs
-            .text("settings_proxy_host", cx)
-            .trim()
-            .to_string();
-        let proxy_port = self
-            .inputs
-            .text("settings_proxy_port", cx)
-            .trim()
-            .to_string();
-        let proxy_user = self
-            .inputs
-            .text("settings_proxy_user", cx)
-            .trim()
-            .to_string();
-        let proxy_pass = self.inputs.text("settings_proxy_pass", cx);
-
-        if !mirror.is_empty() && !mirror.starts_with("https://") {
-            self.set_status(t!("settings.mirror_url_must_use_https"), true, cx);
-            return;
-        }
-        if self.settings.download.source == DownloadSource::Mirror && mirror.is_empty() {
-            self.set_status(t!("settings.an_https_mirror_url_is_required"), true, cx);
-            return;
-        }
-        let mode = self.settings.download.proxy.mode;
-        let mut host_value = proxy_host.clone();
-        let mut port_value = self.settings.download.proxy.port;
-        if matches!(mode, ProxyMode::Http | ProxyMode::Socks) {
-            if proxy_host.is_empty() {
-                self.set_status(t!("settings.proxy_host_required"), true, cx);
-                return;
-            }
-            if let Some((scheme, rest)) = proxy_host.split_once("://") {
-                let _ = scheme;
-                host_value = rest.trim_end_matches('/').to_string();
-            }
-            match proxy_port.parse::<u16>() {
-                Ok(port) if port > 0 => port_value = port,
-                _ => {
-                    self.set_status(t!("settings.proxy_port_invalid"), true, cx);
-                    return;
-                }
-            }
-        } else if let Ok(port) = proxy_port.parse::<u16>()
-            && port > 0
-        {
-            port_value = port;
-        }
-        if proxy_host.contains("://") && host_value.is_empty() {
-            self.set_status(t!("settings.proxy_host_required"), true, cx);
-            return;
-        }
-        self.settings.download.mirror_base_url = mirror;
-        self.settings.download.cache_dir = (!cache.is_empty()).then(|| PathBuf::from(&cache));
-        self.settings.download.proxy.host = host_value;
-        self.settings.download.proxy.port = port_value;
-        self.settings.download.proxy.username = proxy_user;
-        self.settings.download.proxy.url = self.settings.download.proxy.resolved_url();
-        self.settings.download.concurrency = self.settings.download.concurrency.clamp(1, 64);
-        self.settings.download.verify_official_hash = true;
-        let mut note = String::new();
-        if !proxy_pass.is_empty() {
-            if self.secrets.save("proxy-password", &proxy_pass).is_ok() {
-                self.proxy_password = Some(proxy_pass);
-                if !self.secrets.system_available() {
-                    note = t!("settings.no_system_keyring_detected_proxy_password");
-                }
-                self.inputs.clear("settings_proxy_pass", window, cx);
-            } else {
-                self.set_status(
-                    t!("settings.failed_to_save_proxy_password_system"),
-                    true,
-                    cx,
-                );
-                return;
-            }
-        }
-        if let Err(e) = self.settings.save(&self.paths.settings_file()) {
-            self.set_status(
-                t!(
-                    "settings.saving_download_settings",
-                    arg0 = (t!("common.error_prefix")),
-                    e = (e)
-                ),
-                true,
-                cx,
-            );
-            return;
-        }
-        self.ui.mirror_ok = self.settings.download.source == DownloadSource::Official
-            || self
-                .settings
-                .download
-                .mirror_base_url
-                .starts_with("https://");
-        self.set_status(
-            t!(
-                "status.download_settings_saved_note",
-                saved = (t!("status.download_settings_saved")),
-                note = (note)
-            ),
-            false,
-            cx,
-        );
         cx.notify();
     }
 
@@ -1596,7 +1786,7 @@ impl AppView {
                     "settings-download-source",
                     Some("download"),
                     t!("settings.download_source"),
-                    None,
+                    Some(download_source_description(download.source)),
                     if official {
                         t!("settings.download_source_official")
                     } else {
@@ -1672,7 +1862,9 @@ impl AppView {
                     "settings-version-list-source",
                     None,
                     t!("settings.version_list_source"),
-                    None,
+                    Some(download_source_description(
+                        self.settings.version_list_source,
+                    )),
                     if self.settings.version_list_source == DownloadSource::Official {
                         t!("settings.download_source_official")
                     } else {
@@ -1732,12 +1924,18 @@ impl AppView {
             ),
         );
         let cache_open = self.ui.settings_open.as_deref() == Some("settings-cache");
+        let cache_summary = download
+            .cache_dir
+            .clone()
+            .unwrap_or_else(|| self.paths.cache_dir.clone())
+            .display()
+            .to_string();
         let cache_tile = expandable_row(
             "settings-cache",
             Some("folder"),
             t!("settings.cache_dir"),
             None,
-            None,
+            Some(cache_summary),
             cache_open,
             cx.listener(|this, _, _, cx| {
                 toggle_settings_open(&mut this.ui.settings_open, "settings-cache");
@@ -1973,17 +2171,7 @@ impl AppView {
             column = column.child(ui::warning_box("settings-proxy-keyring", warning));
         }
 
-        column = column.child(
-            div().flex().items_center().gap(rem(12.)).flex_wrap().child(
-                MaterialButton::new("settings-download-save")
-                    .variant(ButtonVariant::Filled)
-                    .icon(symbol("save"))
-                    .child(t!("settings.save_download"))
-                    .on_click(
-                        cx.listener(|this, _, window, cx| this.save_download_settings(window, cx)),
-                    ),
-            ),
-        );
+        column = column.child(ui::secondary(t!("settings.auto_save_hint")));
         self.settings_scroll(cx, column)
     }
 
@@ -2074,8 +2262,6 @@ impl AppView {
             )),
             ItemRow::new("settings-about-engine", t!("settings.ui_engine"))
                 .supporting(t!("settings.about_tech_stack")),
-            ItemRow::new("settings-about-channel", t!("settings.update_channel"))
-                .supporting(update_channel_label(self.settings.update_channel)),
             ItemRow::new(
                 "settings-about-config",
                 t!("settings.configuration_directory"),
@@ -2116,6 +2302,72 @@ impl AppView {
         ];
         column = column.child(section_rows(t!("settings.about_open_source"), license_rows));
         self.settings_scroll(cx, column)
+    }
+}
+
+fn is_settings_text_key(key: &str) -> bool {
+    matches!(
+        key,
+        "settings_bg_image"
+            | "settings_opacity"
+            | "settings_font"
+            | "settings_log_font"
+            | "settings_mirror"
+            | "settings_cache"
+            | "settings_proxy_host"
+            | "settings_proxy_port"
+            | "settings_proxy_user"
+            | "game_memory_mb"
+            | "game_min_memory"
+            | "game_metaspace"
+            | "game_natives_dir"
+            | "game_window_w"
+            | "game_window_h"
+            | "game_language"
+            | "game_jvm_args"
+            | "game_args"
+            | "game_env"
+            | "game_pre_cmd"
+            | "game_post_cmd"
+            | "game_wrapper"
+            | "game_run_path"
+            | "game_renderer"
+            | "game_quick_play"
+    )
+}
+
+fn java_reveal_target(path: &std::path::Path) -> PathBuf {
+    if let Some(parent) = path.parent() {
+        if parent.file_name().is_some_and(|name| name == "bin")
+            && parent
+                .parent()
+                .is_some_and(|home| home.join("release").is_file())
+            && let Some(home) = parent.parent()
+        {
+            return home.to_path_buf();
+        }
+        if parent.is_dir() {
+            return parent.to_path_buf();
+        }
+    }
+    path.to_path_buf()
+}
+
+fn style_description(style: ThemeColorStyle) -> String {
+    match style {
+        ThemeColorStyle::TonalSpot => t!("settings.style_tonal_spot_desc"),
+        ThemeColorStyle::Fidelity => t!("settings.style_fidelity_desc"),
+        ThemeColorStyle::Vibrant => t!("settings.style_vibrant_desc"),
+        ThemeColorStyle::Expressive => t!("settings.style_expressive_desc"),
+        ThemeColorStyle::Neutral => t!("settings.style_neutral_desc"),
+        ThemeColorStyle::Monochrome => t!("settings.style_monochrome_desc"),
+    }
+}
+
+fn download_source_description(source: DownloadSource) -> String {
+    match source {
+        DownloadSource::Official => t!("settings.download_source_official_desc"),
+        DownloadSource::Mirror => t!("settings.download_source_mirror_desc"),
     }
 }
 

@@ -2,11 +2,21 @@
 //! game log window, side panels (browse/manage/screenshots/servers/NBT) and
 //! status snackbar.
 
-use crate::app::{AccountsAddMode, AppView, ConfirmAction, Modal, OverlayPanel, PackFormatChoice};
+use super::settings::{format_seed, parse_seed, seed_invalid_hint};
+use crate::app::{
+    AccountsAddMode, AppView, ColorPickerDrag, ConfirmAction, Modal, OverlayPanel,
+    PackFormatChoice, symbol,
+};
+use crate::color_picker::{
+    PRESET_COLORS, hsv_to_seed, paint_hue_bar, paint_hue_handle, paint_sv_handle, paint_sv_square,
+    rgb_to_hsv,
+};
+use crate::components::{SegmentTile, segmented_group};
 use crate::pages::{BrowseRequest, browse_button_for, text_field};
 use crate::runtime::Command;
 use crate::state::{DownloadJob, JobState};
 use crate::t;
+use crate::theme::{BODY_LARGE, BODY_SMALL, LABEL_MEDIUM, SP4, SP8, SP12, SP16};
 use crate::ui;
 use gpui_kit::gpui::prelude::*;
 use gpui_kit::gpui::*;
@@ -279,6 +289,8 @@ impl AppView {
                     Err(e) => self.set_status(t!("common.error_detail", error = (e)), true, cx),
                 }
             }
+            ConfirmAction::DisableJava { path } => self.disable_java_confirmed(&path, cx),
+            ConfirmAction::UninstallJava { path } => self.uninstall_java_confirmed(&path, cx),
         }
         self.modal = None;
         cx.notify();
@@ -547,6 +559,110 @@ impl AppView {
         cx.notify();
     }
 
+    fn pick_color_preset(&mut self, seed: u32, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(Modal::ColorPicker { h, s, v }) = self.modal.as_mut() {
+            let (nh, ns, nv) = rgb_to_hsv(seed);
+            *h = nh;
+            *s = ns;
+            *v = nv;
+        } else {
+            return;
+        }
+        self.inputs
+            .set("color_picker_hex", format_seed(seed), window, cx);
+        cx.notify();
+    }
+
+    fn color_picker_pointer(
+        &mut self,
+        region: ColorPickerDrag,
+        position: Point<Pixels>,
+        bounds: Bounds<Pixels>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let width = f32::from(bounds.size.width).max(1.0);
+        let height = f32::from(bounds.size.height).max(1.0);
+        let fx = ((f32::from(position.x) - f32::from(bounds.origin.x)) / width).clamp(0.0, 1.0);
+        let fy = ((f32::from(position.y) - f32::from(bounds.origin.y)) / height).clamp(0.0, 1.0);
+        let new_seed = match self.modal.as_mut() {
+            Some(Modal::ColorPicker { h, s, v }) => {
+                match region {
+                    ColorPickerDrag::Sv => {
+                        *s = fx;
+                        *v = 1.0 - fy;
+                    }
+                    ColorPickerDrag::Hue => {
+                        *h = fx;
+                    }
+                }
+                hsv_to_seed(*h, *s, *v)
+            }
+            _ => return,
+        };
+        let hex = format_seed(new_seed);
+        if self.inputs.text("color_picker_hex", cx) != hex {
+            self.inputs.set("color_picker_hex", hex, window, cx);
+        }
+        cx.notify();
+    }
+
+    pub(super) fn on_color_picker_input_changed(&mut self, cx: &mut Context<Self>) {
+        let raw = self.inputs.text("color_picker_hex", cx);
+        let Some(seed) = parse_seed(&raw) else {
+            return;
+        };
+        let (h, s, v) = rgb_to_hsv(seed);
+        if let Some(Modal::ColorPicker {
+            h: modal_h,
+            s: modal_s,
+            v: modal_v,
+        }) = self.modal.as_mut()
+        {
+            *modal_h = h;
+            *modal_s = s;
+            *modal_v = v;
+            cx.notify();
+        }
+    }
+
+    pub(super) fn on_color_picker_input_committed(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if !matches!(self.modal, Some(Modal::ColorPicker { .. })) {
+            return;
+        }
+        let raw = self.inputs.text("color_picker_hex", cx);
+        let Some(seed) = parse_seed(&raw) else {
+            self.set_status(seed_invalid_hint(), true, cx);
+            return;
+        };
+        let (h, s, v) = rgb_to_hsv(seed);
+        self.modal = Some(Modal::ColorPicker { h, s, v });
+        let normalized = format_seed(seed);
+        if raw.trim() != normalized {
+            self.inputs.set("color_picker_hex", normalized, window, cx);
+        }
+        cx.notify();
+    }
+
+    pub(super) fn apply_color_picker(&mut self, cx: &mut Context<Self>) {
+        if !matches!(self.modal, Some(Modal::ColorPicker { .. })) {
+            return;
+        }
+        let raw = self.inputs.text("color_picker_hex", cx);
+        let Some(seed) = parse_seed(&raw) else {
+            self.set_status(seed_invalid_hint(), true, cx);
+            return;
+        };
+        self.apply_seed_value(seed, cx);
+        self.ui.color_picker_drag = None;
+        self.modal = None;
+        cx.notify();
+    }
+
     pub fn render_overlays(
         &mut self,
         root: Stateful<Div>,
@@ -563,6 +679,7 @@ impl AppView {
             let dismiss = move |_window: &mut Window, cx: &mut App| {
                 let _ = weak.update(cx, |this, cx| {
                     this.modal = None;
+                    this.ui.color_picker_drag = None;
                     cx.notify();
                 });
             };
@@ -596,6 +713,7 @@ impl AppView {
                         .action(confirm.on_click(cx.listener(move |this, _, window, cx| {
                             this.confirm_action(action_ok.clone(), window, cx);
                         })))
+                        .width(440.)
                         .modal(true)
                         .on_dismiss(dismiss)
                 }
@@ -1040,6 +1158,589 @@ impl AppView {
                                     this.move_schematic_now(&path, window, cx);
                                 })),
                         )
+                        .modal(true)
+                        .on_dismiss(dismiss)
+                }
+                Modal::JavaAdd => {
+                    let field = div()
+                        .flex()
+                        .items_end()
+                        .gap(rem(8.))
+                        .w_full()
+                        .child(div().flex_1().min_w(px(200.)).child(text_field(
+                            "settings-java-add-field",
+                            self.inputs.entity("settings_java_add"),
+                            t!("settings.java_add_field_label"),
+                        )))
+                        .child(browse_button_for(
+                            "settings-java-add-browse",
+                            "settings_java_add",
+                            BrowseRequest::file().title(t!("settings.java_add")),
+                            cx,
+                        ));
+                    MaterialDialog::new("qelvo-java-add-dialog")
+                        .headline(t!("settings.java_add"))
+                        .supporting_text(t!("settings.java_add_support"))
+                        .content(div().w_full().px(rem(24.)).child(field))
+                        .action(
+                            MaterialButton::new("settings-java-add-cancel")
+                                .variant(ButtonVariant::Text)
+                                .child(t!("common.cancel"))
+                                .on_click(cx.listener(|this, _, _, cx| {
+                                    this.modal = None;
+                                    cx.notify();
+                                })),
+                        )
+                        .action(
+                            MaterialButton::new("settings-java-add-confirm")
+                                .variant(ButtonVariant::Filled)
+                                .icon(symbol("add"))
+                                .child(t!("common.add"))
+                                .on_click(cx.listener(|this, _, window, cx| {
+                                    this.add_java_path(window, cx);
+                                })),
+                        )
+                        .width(520.)
+                        .modal(true)
+                        .on_dismiss(dismiss)
+                }
+                Modal::JavaDownload => {
+                    let (recommended, major_source) = self.recommended_java_major();
+                    let installed = self.managed_java_majors();
+                    let majors = self.java_download_majors(recommended);
+                    let selected = self.ui.java_download_selected.clone();
+                    let mut tiles = Vec::new();
+                    for major in majors {
+                        let is_installed = installed.contains(&major);
+                        let label = t!("settings.java_version_label", major = (major));
+                        let checkbox = MaterialCheckbox::new(("java-download-major", major), label)
+                            .show_label(true)
+                            .checked(is_installed || selected.contains(&major))
+                            .disabled(is_installed)
+                            .on_change(cx.listener(move |this, state: &CheckboxState, _, cx| {
+                                this.ui.java_download_selected.retain(|m| *m != major);
+                                if *state == CheckboxState::Checked {
+                                    this.ui.java_download_selected.push(major);
+                                    this.ui.java_download_selected.sort_unstable();
+                                }
+                                cx.notify();
+                            }));
+                        let mut row = div()
+                            .flex()
+                            .items_center()
+                            .gap(rem(8.))
+                            .w_full()
+                            .min_w_0()
+                            .child(div().flex_1().min_w_0().child(checkbox));
+                        if is_installed {
+                            row = row.child(
+                                div()
+                                    .flex_shrink_0()
+                                    .px(px(8.))
+                                    .py(px(2.))
+                                    .rounded(px(6.))
+                                    .bg(color(ColorRole::SURFACE_CONTAINER_HIGH))
+                                    .child(ui::styled(
+                                        LABEL_MEDIUM,
+                                        ColorRole::ON_SURFACE_VARIANT,
+                                        t!("settings.java_download_installed"),
+                                    )),
+                            );
+                        }
+                        tiles.push(SegmentTile::new(("java-download-row", major), row));
+                    }
+                    let content = div()
+                        .flex()
+                        .flex_col()
+                        .gap(rem(12.))
+                        .w_full()
+                        .px(rem(24.))
+                        .child(ui::secondary(t!(
+                            "settings.recommended_java_source_downloads_come_from",
+                            major = (recommended),
+                            major_source = (major_source)
+                        )))
+                        .child(segmented_group(tiles))
+                        .child(ui::secondary(t!(
+                            "settings.downloaded_runtimes_are_stored_in_the"
+                        )));
+                    let can_download = self
+                        .ui
+                        .java_download_selected
+                        .iter()
+                        .any(|major| !installed.contains(major));
+                    MaterialDialog::new("qelvo-java-download-dialog")
+                        .headline(t!("settings.java_download"))
+                        .supporting_text(t!("settings.java_download_prompt"))
+                        .content(content)
+                        .action(
+                            MaterialButton::new("settings-java-download-cancel")
+                                .variant(ButtonVariant::Text)
+                                .child(t!("common.cancel"))
+                                .on_click(cx.listener(|this, _, _, cx| {
+                                    this.modal = None;
+                                    cx.notify();
+                                })),
+                        )
+                        .action(
+                            MaterialButton::new("settings-java-download-confirm")
+                                .variant(ButtonVariant::Filled)
+                                .icon(symbol("download"))
+                                .disabled(!can_download)
+                                .child(t!("settings.java_download"))
+                                .on_click(cx.listener(|this, _, _, cx| {
+                                    let selected = this.ui.java_download_selected.clone();
+                                    this.download_java_runtimes(selected, cx);
+                                })),
+                        )
+                        .width(520.)
+                        .modal(true)
+                        .on_dismiss(dismiss)
+                }
+                Modal::JavaDisabled => {
+                    let disabled: Vec<qelvo_core::java::JavaInstallation> = self
+                        .settings
+                        .java_installations
+                        .iter()
+                        .filter(|java| java.disabled)
+                        .cloned()
+                        .collect();
+                    let mut tiles = Vec::new();
+                    for (index, java) in disabled.iter().enumerate() {
+                        let path = java.path.clone();
+                        let exists = path.exists();
+                        let reveal_path = path.clone();
+                        let reveal_tip = t!("settings.java_reveal_in_file_manager");
+                        let reveal_button = IconButton::new(
+                            ("java-disabled-reveal", index),
+                            symbol("folder_open"),
+                            reveal_tip.clone(),
+                        )
+                        .disabled(!exists)
+                        .on_click(
+                            cx.listener(move |this, _, _, cx| this.reveal_java(&reveal_path, cx)),
+                        );
+                        let reveal =
+                            MaterialTooltip::plain(("java-disabled-reveal-tip", index), reveal_tip)
+                                .trigger(reveal_button);
+                        let action = if exists {
+                            let restore_path = path.clone();
+                            let tip = t!("settings.java_restore_tooltip");
+                            let button = IconButton::new(
+                                ("java-disabled-restore", index),
+                                symbol("undo"),
+                                tip.clone(),
+                            )
+                            .on_click(cx.listener(
+                                move |this, _, _, cx| this.restore_disabled_java(&restore_path, cx),
+                            ));
+                            MaterialTooltip::plain(("java-disabled-restore-tip", index), tip)
+                                .trigger(button)
+                                .into_any_element()
+                        } else {
+                            let remove_path = path.clone();
+                            let tip = t!("settings.java_remove_disabled_tooltip");
+                            let button = IconButton::new(
+                                ("java-disabled-remove", index),
+                                symbol("delete"),
+                                tip.clone(),
+                            )
+                            .tone(ButtonTone::Danger)
+                            .on_click(cx.listener(
+                                move |this, _, _, cx| this.remove_disabled_java(&remove_path, cx),
+                            ));
+                            MaterialTooltip::plain(("java-disabled-remove-tip", index), tip)
+                                .trigger(button)
+                                .into_any_element()
+                        };
+                        let major = if java.major_version > 0 {
+                            java.major_version.to_string()
+                        } else {
+                            "?".to_string()
+                        };
+                        let badge = div()
+                            .size(px(32.))
+                            .flex_shrink_0()
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .rounded(px(2.))
+                            .bg(color(if exists {
+                                ColorRole::SECONDARY_CONTAINER
+                            } else {
+                                ColorRole::SURFACE_CONTAINER_HIGHEST
+                            }))
+                            .text_size(rem(16.))
+                            .line_height(rem(20.))
+                            .font_weight(FontWeight::MEDIUM)
+                            .text_color(color(if exists {
+                                ColorRole::ON_SECONDARY_CONTAINER
+                            } else {
+                                ColorRole::ON_SURFACE_VARIANT
+                            }))
+                            .child(major);
+                        let vendor = if java.vendor.trim().is_empty() {
+                            t!("core.java.unknown_vendor")
+                        } else {
+                            java.vendor.clone()
+                        };
+                        let kind = if java.is_jdk { "JDK" } else { "JRE" };
+                        let title = format!("{vendor} {kind} {}", java.version_string);
+                        let row = div()
+                            .flex()
+                            .items_center()
+                            .gap(rem(SP12))
+                            .w_full()
+                            .min_w_0()
+                            .px(px(SP16))
+                            .py(px(10.))
+                            .min_h(px(64.))
+                            .child(badge)
+                            .child(
+                                div()
+                                    .flex()
+                                    .flex_col()
+                                    .gap(rem(2.))
+                                    .flex_1()
+                                    .min_w_0()
+                                    .child(
+                                        div()
+                                            .min_w_0()
+                                            .overflow_hidden()
+                                            .whitespace_nowrap()
+                                            .text_ellipsis()
+                                            .child(ui::styled(
+                                                BODY_LARGE,
+                                                if exists {
+                                                    ColorRole::ON_SURFACE
+                                                } else {
+                                                    ColorRole::ON_SURFACE_VARIANT
+                                                },
+                                                title,
+                                            )),
+                                    )
+                                    .child(
+                                        div()
+                                            .min_w_0()
+                                            .overflow_hidden()
+                                            .whitespace_nowrap()
+                                            .text_ellipsis()
+                                            .child(ui::styled(
+                                                BODY_SMALL,
+                                                ColorRole::ON_SURFACE_VARIANT,
+                                                path.display().to_string(),
+                                            )),
+                                    ),
+                            )
+                            .child(
+                                div()
+                                    .flex()
+                                    .flex_shrink_0()
+                                    .items_center()
+                                    .gap(rem(4.))
+                                    .child(reveal)
+                                    .child(action),
+                            );
+                        tiles.push(SegmentTile::new(("java-disabled-row", index), row).flush());
+                    }
+                    let content = if tiles.is_empty() {
+                        ui::secondary(t!("settings.java_disabled_empty"))
+                    } else {
+                        segmented_group(tiles)
+                    };
+                    MaterialDialog::new("qelvo-java-disabled-dialog")
+                        .headline(t!("settings.java_disabled_management"))
+                        .supporting_text(t!("settings.java_disabled_supporting"))
+                        .content(div().w_full().px(rem(24.)).child(content))
+                        .action(
+                            MaterialButton::new("java-disabled-close")
+                                .variant(ButtonVariant::Text)
+                                .child(t!("common.close"))
+                                .on_click(cx.listener(|this, _, _, cx| {
+                                    this.modal = None;
+                                    this.ui.color_picker_drag = None;
+                                    cx.notify();
+                                })),
+                        )
+                        .width(520.)
+                        .modal(true)
+                        .on_dismiss(dismiss)
+                }
+                Modal::ColorPicker { h, s, v } => {
+                    let seed = hsv_to_seed(h, s, v);
+                    let weak = cx.weak_entity();
+
+                    let sv_weak = weak.clone();
+                    let sv_canvas = canvas(
+                        |bounds, _, _| bounds,
+                        move |bounds, _, window, _| {
+                            paint_sv_square(bounds, h, window);
+                            paint_sv_handle(bounds, s, v, seed, window);
+                            let weak = sv_weak.clone();
+                            window.on_mouse_event(
+                                move |event: &MouseDownEvent, phase, window, cx| {
+                                    if !phase.bubble()
+                                        || event.button != MouseButton::Left
+                                        || !bounds.contains(&event.position)
+                                    {
+                                        return;
+                                    }
+                                    let _ = weak.update(cx, |this, cx| {
+                                        if !matches!(this.modal, Some(Modal::ColorPicker { .. })) {
+                                            return;
+                                        }
+                                        this.ui.color_picker_drag = Some(ColorPickerDrag::Sv);
+                                        this.color_picker_pointer(
+                                            ColorPickerDrag::Sv,
+                                            event.position,
+                                            bounds,
+                                            window,
+                                            cx,
+                                        );
+                                    });
+                                    window.refresh();
+                                },
+                            );
+                            let weak = sv_weak.clone();
+                            window.on_mouse_event(
+                                move |event: &MouseMoveEvent, phase, window, cx| {
+                                    if !phase.bubble() || !event.dragging() {
+                                        return;
+                                    }
+                                    let _ = weak.update(cx, |this, cx| {
+                                        if this.ui.color_picker_drag != Some(ColorPickerDrag::Sv) {
+                                            return;
+                                        }
+                                        this.color_picker_pointer(
+                                            ColorPickerDrag::Sv,
+                                            event.position,
+                                            bounds,
+                                            window,
+                                            cx,
+                                        );
+                                    });
+                                    window.refresh();
+                                },
+                            );
+                            let weak = sv_weak.clone();
+                            window.on_mouse_event(
+                                move |event: &MouseUpEvent, phase, _window, cx| {
+                                    if !phase.bubble() || event.button != MouseButton::Left {
+                                        return;
+                                    }
+                                    let _ = weak.update(cx, |this, cx| {
+                                        if this.ui.color_picker_drag == Some(ColorPickerDrag::Sv) {
+                                            this.ui.color_picker_drag = None;
+                                            cx.notify();
+                                        }
+                                    });
+                                },
+                            );
+                        },
+                    )
+                    .w_full()
+                    .h(px(168.));
+
+                    let hue_weak = weak.clone();
+                    let hue_canvas = canvas(
+                        |bounds, _, _| bounds,
+                        move |bounds, _, window, _| {
+                            let bar_height = 16.0;
+                            let bar = Bounds::new(
+                                point(bounds.origin.x, bounds.center().y - px(bar_height / 2.0)),
+                                size(bounds.size.width, px(bar_height)),
+                            );
+                            paint_hue_bar(bar, window);
+                            paint_hue_handle(bar, h, window);
+                            let weak = hue_weak.clone();
+                            window.on_mouse_event(
+                                move |event: &MouseDownEvent, phase, window, cx| {
+                                    if !phase.bubble()
+                                        || event.button != MouseButton::Left
+                                        || !bounds.contains(&event.position)
+                                    {
+                                        return;
+                                    }
+                                    let _ = weak.update(cx, |this, cx| {
+                                        if !matches!(this.modal, Some(Modal::ColorPicker { .. })) {
+                                            return;
+                                        }
+                                        this.ui.color_picker_drag = Some(ColorPickerDrag::Hue);
+                                        this.color_picker_pointer(
+                                            ColorPickerDrag::Hue,
+                                            event.position,
+                                            bounds,
+                                            window,
+                                            cx,
+                                        );
+                                    });
+                                    window.refresh();
+                                },
+                            );
+                            let weak = hue_weak.clone();
+                            window.on_mouse_event(
+                                move |event: &MouseMoveEvent, phase, window, cx| {
+                                    if !phase.bubble() || !event.dragging() {
+                                        return;
+                                    }
+                                    let _ = weak.update(cx, |this, cx| {
+                                        if this.ui.color_picker_drag != Some(ColorPickerDrag::Hue) {
+                                            return;
+                                        }
+                                        this.color_picker_pointer(
+                                            ColorPickerDrag::Hue,
+                                            event.position,
+                                            bounds,
+                                            window,
+                                            cx,
+                                        );
+                                    });
+                                    window.refresh();
+                                },
+                            );
+                            let weak = hue_weak.clone();
+                            window.on_mouse_event(
+                                move |event: &MouseUpEvent, phase, _window, cx| {
+                                    if !phase.bubble() || event.button != MouseButton::Left {
+                                        return;
+                                    }
+                                    let _ = weak.update(cx, |this, cx| {
+                                        if this.ui.color_picker_drag == Some(ColorPickerDrag::Hue) {
+                                            this.ui.color_picker_drag = None;
+                                            cx.notify();
+                                        }
+                                    });
+                                },
+                            );
+                        },
+                    )
+                    .w_full()
+                    .h(px(32.));
+
+                    let mut preset_rows = Vec::new();
+                    for chunk in PRESET_COLORS.chunks(6) {
+                        let mut row = div().flex().gap(rem(SP12)).w_full();
+                        for &preset in chunk {
+                            let selected = preset == seed;
+                            let mut swatch = div()
+                                .id(ElementId::Name(
+                                    format!("color-picker-preset-{preset}").into(),
+                                ))
+                                .size(px(44.))
+                                .flex()
+                                .items_center()
+                                .justify_center()
+                                .rounded_full()
+                                .cursor_pointer()
+                                .bg(if selected {
+                                    color(ColorRole::PRIMARY)
+                                } else {
+                                    color(ColorRole::PRIMARY).opacity(0.0)
+                                })
+                                .child(div().size(px(32.)).rounded_full().bg(rgb(preset)))
+                                .on_click(cx.listener(move |this, _, window, cx| {
+                                    this.pick_color_preset(preset, window, cx);
+                                }));
+                            if !selected {
+                                swatch = swatch.hover(|style| {
+                                    style.bg(color(ColorRole::SURFACE_CONTAINER_HIGHEST))
+                                });
+                            }
+                            row = row.child(swatch);
+                        }
+                        preset_rows.push(row);
+                    }
+
+                    let content = div()
+                        .flex()
+                        .flex_col()
+                        .gap(rem(SP12))
+                        .w_full()
+                        .px(rem(24.))
+                        .child(
+                            div()
+                                .flex()
+                                .items_center()
+                                .gap(rem(SP16))
+                                .w_full()
+                                .child(
+                                    div()
+                                        .size(px(48.))
+                                        .flex_shrink_0()
+                                        .rounded(px(14.))
+                                        .bg(rgb(seed)),
+                                )
+                                .child(
+                                    div()
+                                        .flex()
+                                        .flex_col()
+                                        .gap(rem(SP4))
+                                        .flex_1()
+                                        .min_w_0()
+                                        .child(ui::styled(
+                                            LABEL_MEDIUM,
+                                            ColorRole::ON_SURFACE_VARIANT,
+                                            t!("settings.color_picker_hex"),
+                                        ))
+                                        .child(text_field(
+                                            "color-picker-hex-field",
+                                            self.inputs.entity("color_picker_hex"),
+                                            t!("settings.theme_seed_ph"),
+                                        )),
+                                ),
+                        )
+                        .child(
+                            div()
+                                .flex()
+                                .flex_col()
+                                .gap(rem(SP4))
+                                .w_full()
+                                .child(ui::secondary(t!("settings.color_picker_saturation_value")))
+                                .child(div().p(px(12.)).flex().w_full().child(sv_canvas)),
+                        )
+                        .child(
+                            div()
+                                .flex()
+                                .flex_col()
+                                .gap(rem(SP4))
+                                .w_full()
+                                .child(ui::secondary(t!("settings.color_picker_hue")))
+                                .child(hue_canvas),
+                        )
+                        .child(
+                            div()
+                                .flex()
+                                .flex_col()
+                                .gap(rem(SP8))
+                                .w_full()
+                                .child(ui::secondary(t!("settings.color_picker_presets")))
+                                .children(preset_rows),
+                        );
+
+                    MaterialDialog::new("qelvo-color-picker-dialog")
+                        .headline(t!("settings.color_picker_title"))
+                        .supporting_text(t!("settings.color_picker_supporting"))
+                        .content(content)
+                        .action(
+                            MaterialButton::new("color-picker-cancel")
+                                .variant(ButtonVariant::Text)
+                                .child(t!("common.cancel"))
+                                .on_click(cx.listener(|this, _, _, cx| {
+                                    this.modal = None;
+                                    this.ui.color_picker_drag = None;
+                                    cx.notify();
+                                })),
+                        )
+                        .action(
+                            MaterialButton::new("color-picker-apply")
+                                .variant(ButtonVariant::Filled)
+                                .icon(symbol("check"))
+                                .child(t!("common.confirm"))
+                                .on_click(cx.listener(|this, _, _, cx| {
+                                    this.apply_color_picker(cx);
+                                })),
+                        )
+                        .width(540.)
                         .modal(true)
                         .on_dismiss(dismiss)
                 }

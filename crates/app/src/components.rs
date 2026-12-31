@@ -18,9 +18,9 @@ use std::rc::Rc;
 type Click = Rc<dyn Fn(&ClickEvent, &mut Window, &mut App)>;
 type OpenToggle = Rc<dyn Fn(&bool, &mut Window, &mut App)>;
 
-const ITEM_OUTER_RADIUS: f32 = 16.;
-const ITEM_INNER_RADIUS: f32 = 4.;
-const ITEM_SELECTED_RADIUS: f32 = 12.;
+const ITEM_OUTER_RADIUS: f32 = 12.;
+const ITEM_INNER_RADIUS: f32 = 2.;
+const ITEM_GAP: f32 = 2.;
 
 /// One segment of a Material You segmented card group. Children can be an
 /// `ItemRow` or any custom settings/list content.
@@ -73,12 +73,12 @@ impl SegmentTile {
     }
 }
 
-/// Render a segmented whole-card group: each tile sits on its own
-/// `surface_container_low` segment with no gap, 16dp outer and 4dp inner
-/// corners. Selected segments use `secondary_container` and a 12dp radius.
+/// Render a segmented whole-card group: each tile is a separate
+/// `surface_container_low` card with a 2dp gap, 12dp outer and 2dp inner
+/// corners and no outline. Selected segments use `secondary_container`.
 pub fn segmented_group(tiles: Vec<SegmentTile>) -> Div {
     let count = tiles.len();
-    let mut group = div().flex().flex_col().gap(px(0.)).w_full();
+    let mut group = div().flex().flex_col().gap(rem(ITEM_GAP)).w_full();
     for (index, tile) in tiles.into_iter().enumerate() {
         let first = index == 0;
         let last = index + 1 >= count;
@@ -106,43 +106,10 @@ pub fn segmented_group(tiles: Vec<SegmentTile>) -> Div {
             .px(px(tile.padding_x))
             .py(px(tile.padding_y))
             .bg(color(bg))
-            .border_1()
-            .border_color(
-                color(if tile.selected {
-                    ColorRole::SECONDARY_CONTAINER
-                } else {
-                    ColorRole::OUTLINE_VARIANT
-                })
-                .opacity(if tile.selected { 1.0 } else { 0.55 }),
-            )
-            .rounded_tl(if tile.selected {
-                px(ITEM_SELECTED_RADIUS)
-            } else if first {
-                outer
-            } else {
-                inner
-            })
-            .rounded_tr(if tile.selected {
-                px(ITEM_SELECTED_RADIUS)
-            } else if first {
-                outer
-            } else {
-                inner
-            })
-            .rounded_bl(if tile.selected {
-                px(ITEM_SELECTED_RADIUS)
-            } else if last {
-                outer
-            } else {
-                inner
-            })
-            .rounded_br(if tile.selected {
-                px(ITEM_SELECTED_RADIUS)
-            } else if last {
-                outer
-            } else {
-                inner
-            })
+            .rounded_tl(if first { outer } else { inner })
+            .rounded_tr(if first { outer } else { inner })
+            .rounded_bl(if last { outer } else { inner })
+            .rounded_br(if last { outer } else { inner })
             .when(disabled, |d| d.opacity(0.55))
             .when(clickable, |d| {
                 d.cursor_pointer()
@@ -685,10 +652,8 @@ pub fn dropdown_row_with_extra(
 const DROPDOWN_WIDTH: f32 = 260.;
 const DROPDOWN_ITEM_HEIGHT: f32 = 44.;
 const DROPDOWN_PAD: f32 = 8.;
-const DROPDOWN_GAP: f32 = 6.;
+const DROPDOWN_GAP: f32 = 2.;
 const DROPDOWN_RADIUS: f32 = 24.;
-const DROPDOWN_ITEM_RADIUS: f32 = 16.;
-const DROPDOWN_ITEM_SELECTED_RADIUS: f32 = 12.;
 
 #[derive(gpui_kit::gpui::IntoElement)]
 struct DropdownPopup {
@@ -751,6 +716,10 @@ impl RenderOnce for DropdownPopup {
                 div().size(rem(20.)).into_any_element()
             };
             let close = toggle.clone();
+            let first = index == 0;
+            let last = index + 1 >= item_count;
+            let outer = px(ITEM_OUTER_RADIUS);
+            let inner = px(ITEM_INNER_RADIUS);
             let mut row = div()
                 .id(ElementId::Name(format!("{id}-option-{index}").into()))
                 .flex()
@@ -759,19 +728,15 @@ impl RenderOnce for DropdownPopup {
                 .w_full()
                 .h(rem(DROPDOWN_ITEM_HEIGHT))
                 .px(rem(12.))
-                .border_1()
-                .rounded(rem(if selected {
-                    DROPDOWN_ITEM_SELECTED_RADIUS
-                } else {
-                    DROPDOWN_ITEM_RADIUS
-                }))
+                .rounded_tl(if first { outer } else { inner })
+                .rounded_tr(if first { outer } else { inner })
+                .rounded_bl(if last { outer } else { inner })
+                .rounded_br(if last { outer } else { inner })
                 .when(selected, |row| {
                     row.bg(color(ColorRole::SECONDARY_CONTAINER))
-                        .border_color(color(ColorRole::SECONDARY_CONTAINER))
                 })
                 .when(!selected, |row| {
                     row.bg(color(ColorRole::SURFACE_CONTAINER_LOW))
-                        .border_color(color(ColorRole::OUTLINE_VARIANT).opacity(0.55))
                         .hover(|style| style.bg(color(ColorRole::SURFACE_CONTAINER_HIGH)))
                 })
                 .when(open, |row| row.cursor_pointer())
@@ -826,8 +791,6 @@ impl RenderOnce for DropdownPopup {
             .overflow_hidden()
             .rounded(rem(DROPDOWN_RADIUS))
             .bg(color(ColorRole::SURFACE).opacity(0.82))
-            .border_1()
-            .border_color(color(ColorRole::OUTLINE_VARIANT).opacity(0.28))
             .shadow(shadow)
             .opacity(fade)
             .child(menu)
@@ -838,6 +801,7 @@ impl RenderOnce for DropdownPopup {
             child: self.trigger,
         };
         Popover::new(ElementId::Name(format!("{id}-popup").into()))
+            .appearance(false)
             .anchor(Anchor::TopRight)
             .offset(rem(4.).to_pixels(window.rem_size()))
             .open(visible)
