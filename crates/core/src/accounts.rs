@@ -131,20 +131,32 @@ impl AuthError {
 
     pub fn title(&self) -> String {
         match self.kind {
-            AuthErrorKind::ApplicationNotApproved => "微软应用尚未获得 Minecraft 权限",
-            AuthErrorKind::InvalidClientId => "Client ID 无效",
-            AuthErrorKind::NoXboxAccount => "该微软账户没有 Xbox 档案",
-            AuthErrorKind::ChildAccount => "儿童账户受家长控制限制",
-            AuthErrorKind::CountryUnavailable => "当前国家或地区无法使用 Xbox Live",
-            AuthErrorKind::AdultVerificationRequired => "需要完成成人验证",
-            AuthErrorKind::XboxBanned => "Xbox 账户已被封禁",
-            AuthErrorKind::GameNotOwned => "该微软账户未购买 Minecraft Java 版",
-            AuthErrorKind::NoMinecraftProfile => "该微软账户没有 Minecraft 档案",
-            AuthErrorKind::DeviceCodeExpired => "设备代码已过期",
-            AuthErrorKind::DeviceCodeDenied => "已取消登录",
-            AuthErrorKind::Network => "网络连接失败",
-            AuthErrorKind::ServerResponse => "微软服务返回了异常响应",
-            AuthErrorKind::Unknown => "登录失败",
+            AuthErrorKind::ApplicationNotApproved => {
+                t!("core.accounts.microsoft_app_is_not_approved_for")
+            }
+            AuthErrorKind::InvalidClientId => t!("core.accounts.invalid_client_id"),
+            AuthErrorKind::NoXboxAccount => t!("core.accounts.this_microsoft_account_has_no_xbox"),
+            AuthErrorKind::ChildAccount => {
+                t!("core.accounts.child_account_restricted_by_parental_controls")
+            }
+            AuthErrorKind::CountryUnavailable => {
+                t!("core.accounts.xbox_live_is_unavailable_in_this")
+            }
+            AuthErrorKind::AdultVerificationRequired => {
+                t!("core.accounts.adult_verification_required")
+            }
+            AuthErrorKind::XboxBanned => t!("core.accounts.xbox_account_is_banned"),
+            AuthErrorKind::GameNotOwned => t!("core.accounts.this_microsoft_account_does_not_own"),
+            AuthErrorKind::NoMinecraftProfile => {
+                t!("core.accounts.this_microsoft_account_has_no_minecraft")
+            }
+            AuthErrorKind::DeviceCodeExpired => t!("runtime.device_code_expired"),
+            AuthErrorKind::DeviceCodeDenied => t!("core.accounts.sign_in_was_cancelled"),
+            AuthErrorKind::Network => t!("core.accounts.network_connection_failed"),
+            AuthErrorKind::ServerResponse => {
+                t!("core.accounts.microsoft_returned_an_unexpected_response")
+            }
+            AuthErrorKind::Unknown => t!("core.accounts.sign_in_failed"),
         }
         .to_string()
     }
@@ -152,82 +164,108 @@ impl AuthError {
     pub fn explanation(&self) -> String {
         match self.kind {
             AuthErrorKind::ApplicationNotApproved => {
-                "这个应用还没有获得 Minecraft API 的访问批准，微软会拒绝登录请求。".into()
+                t!("core.accounts.this_app_has_not_been_approved")
             }
             AuthErrorKind::InvalidClientId => {
-                "启动器读取到的 Microsoft Client ID 不存在或格式错误。".into()
+                t!("core.accounts.the_microsoft_client_id_read_by")
             }
             AuthErrorKind::NoXboxAccount => {
-                "该微软账户还没有创建 Xbox 档案（Xbox 玩家代号）。".into()
+                t!("core.accounts.this_microsoft_account_has_not_created")
             }
             AuthErrorKind::ChildAccount => {
-                "该账户是未成年人账户，微软家庭安全设置阻止了它登录 Minecraft。".into()
+                t!("core.accounts.this_is_a_minor_account_microsoft")
             }
-            AuthErrorKind::CountryUnavailable => "Xbox Live 在账户所在国家或地区不可用。".into(),
+            AuthErrorKind::CountryUnavailable => {
+                t!("core.accounts.xbox_live_is_not_available_in")
+            }
             AuthErrorKind::AdultVerificationRequired => {
-                "韩国等地区要求完成成人身份验证后才能使用 Xbox Live。".into()
+                t!("core.accounts.some_regions_such_as_south_korea")
             }
             AuthErrorKind::XboxBanned => {
-                "该 Xbox 账户目前处于封禁状态，无法登录 Minecraft。".into()
+                t!("core.accounts.this_xbox_account_is_currently_banned")
             }
             AuthErrorKind::GameNotOwned => {
-                "这个微软账户没有 Minecraft Java 版的所有权，无法启动游戏。".into()
+                t!("core.accounts.this_microsoft_account_does_not_own_2")
             }
             AuthErrorKind::NoMinecraftProfile => {
-                "该账户没有创建 Minecraft 玩家档案（用户名）。".into()
+                t!("core.accounts.this_account_has_not_created_a")
             }
-            AuthErrorKind::DeviceCodeExpired => "设备代码超过有效期，已经不能继续轮询。".into(),
-            AuthErrorKind::DeviceCodeDenied => "用户在浏览器中拒绝了授权请求。".into(),
-            AuthErrorKind::Network => "无法连接到微软登录服务，可能是断网或 DNS 解析失败。".into(),
-            AuthErrorKind::ServerResponse => "微软服务返回了无法解析的响应。".into(),
-            AuthErrorKind::Unknown => "登录过程中出现了未识别的错误。".into(),
+            AuthErrorKind::DeviceCodeExpired => {
+                t!("runtime.the_device_code_has_expired_and")
+            }
+            AuthErrorKind::DeviceCodeDenied => {
+                t!("core.accounts.the_user_declined_the_authorization_request")
+            }
+            AuthErrorKind::Network => t!("core.accounts.could_not_connect_to_the_microsoft"),
+            AuthErrorKind::ServerResponse => {
+                t!("core.accounts.microsoft_returned_a_response_that_could")
+            }
+            AuthErrorKind::Unknown => {
+                t!("core.accounts.an_unrecognized_error_occurred_during_sign")
+            }
         }
     }
 
     pub fn solution(&self) -> String {
         match self.kind {
             AuthErrorKind::ApplicationNotApproved => {
-                "请按 docs/AZURE_SETUP.md 在 Azure 门户为应用申请 Minecraft API 权限并等待批准，或在配置中换用已获批准的应用 Client ID。".into()
+                t!("core.accounts.ask_the_app_owner_to_request")
             }
             AuthErrorKind::InvalidClientId => {
-                "请在设置中检查 Client ID，或设置环境变量 QELVO_MS_CLIENT_ID。不要使用其他启动器的 ID。".into()
+                t!("core.accounts.check_the_client_id_in_settings")
             }
-            AuthErrorKind::NoXboxAccount => {
-                "请先用该微软账户访问 https://www.xbox.com 创建 Xbox 档案，然后重新登录。".into()
-            }
+            AuthErrorKind::NoXboxAccount => t!("core.accounts.sign_in_to_https_www_xbox"),
             AuthErrorKind::ChildAccount => {
-                "请让家长在 https://account.microsoft.com/family 为该账户添加权限，或改用成年账户登录。".into()
+                t!("core.accounts.ask_a_parent_to_grant_permission")
             }
-            AuthErrorKind::CountryUnavailable => "请检查账户地区设置，或更换受支持地区的微软账户。".into(),
-            AuthErrorKind::AdultVerificationRequired => "请按微软提示完成成人验证后重试。".into(),
-            AuthErrorKind::XboxBanned => "请前往 https://enforcement.xbox.com 查看封禁详情。".into(),
+            AuthErrorKind::CountryUnavailable => {
+                t!("core.accounts.check_the_account_s_region_setting")
+            }
+            AuthErrorKind::AdultVerificationRequired => {
+                t!("core.accounts.complete_adult_verification_as_prompted_by")
+            }
+            AuthErrorKind::XboxBanned => t!("core.accounts.check_the_ban_details_at_https"),
             AuthErrorKind::GameNotOwned => {
-                "请确认该账户在 https://www.minecraft.net 购买过 Java 版；未购买的用户只能添加离线账户用于本地测试。".into()
+                t!("core.accounts.make_sure_this_account_owns_java")
             }
             AuthErrorKind::NoMinecraftProfile => {
-                "请登录 https://www.minecraft.net 创建 Java 版玩家名后再试。".into()
+                t!("core.accounts.sign_in_at_https_www_minecraft")
             }
-            AuthErrorKind::DeviceCodeExpired => "请点击“重新获取代码”，使用新的设备代码登录。".into(),
-            AuthErrorKind::DeviceCodeDenied => "请重新开始登录，并在浏览器页面点击“允许”。".into(),
-            AuthErrorKind::Network => "请检查网络连接、代理设置和系统时间后重试。".into(),
-            AuthErrorKind::ServerResponse => "请稍后重试；若持续出现，请导出日志以便排查。".into(),
-            AuthErrorKind::Unknown => "请重试并查看日志；错误详情已经过令牌打码处理。".into(),
+            AuthErrorKind::DeviceCodeExpired => t!("core.accounts.click_get_a_new_code_and"),
+            AuthErrorKind::DeviceCodeDenied => {
+                t!("core.accounts.start_sign_in_again_and_click")
+            }
+            AuthErrorKind::Network => {
+                t!("core.accounts.check_the_network_connection_proxy_settings")
+            }
+            AuthErrorKind::ServerResponse => {
+                t!("core.accounts.try_again_later_if_this_keeps")
+            }
+            AuthErrorKind::Unknown => t!("core.accounts.try_again_and_check_the_logs"),
         }
     }
 
     pub fn user_message(&self) -> String {
-        format!(
-            "{}：{} 解决办法：{}",
-            self.title(),
-            self.explanation(),
-            self.solution()
+        t!(
+            "core.accounts.solution",
+            arg0 = (self.title()),
+            arg1 = (self.explanation()),
+            arg2 = (self.solution())
         )
     }
 }
 
 impl std::fmt::Display for AuthError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "{}（{}）", self.user_message(), self.detail)
+        write!(
+            f,
+            "{}",
+            t!(
+                "core.accounts.display_error",
+                message = (self.user_message()),
+                detail = (self.detail)
+            )
+        )
     }
 }
 
@@ -310,7 +348,7 @@ impl MicrosoftAuth {
         if self.client_id.is_empty() || self.client_id.contains("YOUR_") {
             Err(AuthError::new(
                 AuthErrorKind::InvalidClientId,
-                "未配置 Microsoft Client ID（占位值不可用于登录）",
+                t!("core.accounts.microsoft_client_id_is_not_configured"),
             ))
         } else {
             Ok(&self.client_id)
@@ -328,13 +366,19 @@ impl MicrosoftAuth {
             .send()
             .await
             .map_err(|e| {
-                AuthError::new(AuthErrorKind::Network, format!("请求设备代码失败：{e}"))
+                AuthError::new(
+                    AuthErrorKind::Network,
+                    t!("core.accounts.failed_to_request_device_code", e = (e)),
+                )
             })?;
         let status = response.status();
         let body: Value = response.json().await.map_err(|e| {
             AuthError::new(
                 AuthErrorKind::ServerResponse,
-                format!("设备代码响应无法解析：{e}"),
+                t!(
+                    "core.accounts.could_not_parse_device_code_response",
+                    e = (e)
+                ),
             )
         })?;
         if !status.is_success() {
@@ -348,7 +392,7 @@ impl MicrosoftAuth {
         serde_json::from_value(body).map_err(|e| {
             AuthError::new(
                 AuthErrorKind::ServerResponse,
-                format!("设备代码字段缺失：{e}"),
+                t!("core.accounts.device_code_field_missing", e = (e)),
             )
         })
     }
@@ -370,17 +414,25 @@ impl MicrosoftAuth {
             ])
             .send()
             .await
-            .map_err(|e| AuthError::new(AuthErrorKind::Network, format!("轮询令牌失败：{e}")))?;
+            .map_err(|e| {
+                AuthError::new(
+                    AuthErrorKind::Network,
+                    t!("core.accounts.failed_to_poll_for_token", e = (e)),
+                )
+            })?;
         let status = response.status();
         let body: Value = response.json().await.map_err(|e| {
             AuthError::new(
                 AuthErrorKind::ServerResponse,
-                format!("令牌响应无法解析：{e}"),
+                t!("core.accounts.could_not_parse_token_response", e = (e)),
             )
         })?;
         if status.is_success() {
             let tokens: OAuthTokens = serde_json::from_value(body).map_err(|e| {
-                AuthError::new(AuthErrorKind::ServerResponse, format!("令牌字段缺失：{e}"))
+                AuthError::new(
+                    AuthErrorKind::ServerResponse,
+                    t!("core.accounts.token_field_missing", e = (e)),
+                )
             })?;
             return Ok(DevicePoll::Success(tokens));
         }
@@ -432,13 +484,16 @@ impl MicrosoftAuth {
             .send()
             .await
             .map_err(|e| {
-                AuthError::new(AuthErrorKind::Network, format!("Xbox Live 认证失败：{e}"))
+                AuthError::new(
+                    AuthErrorKind::Network,
+                    t!("core.accounts.xbox_live_authentication_failed", e = (e)),
+                )
             })?;
         let xbl_status = xbl_resp.status();
         let xbl_json: Value = xbl_resp.json().await.map_err(|e| {
             AuthError::new(
                 AuthErrorKind::ServerResponse,
-                format!("Xbox Live 响应无法解析：{e}"),
+                t!("core.accounts.could_not_parse_xbox_live_response", e = (e)),
             )
         })?;
         if !xbl_status.is_success() {
@@ -448,12 +503,20 @@ impl MicrosoftAuth {
             .get("Token")
             .and_then(Value::as_str)
             .ok_or_else(|| {
-                AuthError::new(AuthErrorKind::ServerResponse, "Xbox Live 响应缺少 Token")
+                AuthError::new(
+                    AuthErrorKind::ServerResponse,
+                    t!("core.accounts.xbox_live_response_is_missing_token"),
+                )
             })?;
         let uhs = xbl_json
             .pointer("/DisplayClaims/xui/0/uhs")
             .and_then(Value::as_str)
-            .ok_or_else(|| AuthError::new(AuthErrorKind::ServerResponse, "Xbox Live 响应缺少 uhs"))?
+            .ok_or_else(|| {
+                AuthError::new(
+                    AuthErrorKind::ServerResponse,
+                    t!("core.accounts.xbox_live_response_is_missing_uhs"),
+                )
+            })?
             .to_string();
 
         // 2. XSTS authorization for Minecraft services.
@@ -473,12 +536,17 @@ impl MicrosoftAuth {
             .json(&xsts_body)
             .send()
             .await
-            .map_err(|e| AuthError::new(AuthErrorKind::Network, format!("XSTS 授权失败：{e}")))?;
+            .map_err(|e| {
+                AuthError::new(
+                    AuthErrorKind::Network,
+                    t!("core.accounts.xsts_authorization_failed", e = (e)),
+                )
+            })?;
         let xsts_status = xsts_resp.status();
         let xsts_json: Value = xsts_resp.json().await.map_err(|e| {
             AuthError::new(
                 AuthErrorKind::ServerResponse,
-                format!("XSTS 响应无法解析：{e}"),
+                t!("core.accounts.could_not_parse_xsts_response", e = (e)),
             )
         })?;
         if !xsts_status.is_success() {
@@ -487,7 +555,12 @@ impl MicrosoftAuth {
         let xsts_token = xsts_json
             .get("Token")
             .and_then(Value::as_str)
-            .ok_or_else(|| AuthError::new(AuthErrorKind::ServerResponse, "XSTS 响应缺少 Token"))?;
+            .ok_or_else(|| {
+                AuthError::new(
+                    AuthErrorKind::ServerResponse,
+                    t!("core.accounts.xsts_response_is_missing_token"),
+                )
+            })?;
         let xsts_uhs = xsts_json
             .pointer("/DisplayClaims/xui/0/uhs")
             .and_then(Value::as_str)
@@ -506,13 +579,19 @@ impl MicrosoftAuth {
             .send()
             .await
             .map_err(|e| {
-                AuthError::new(AuthErrorKind::Network, format!("Minecraft 登录失败：{e}"))
+                AuthError::new(
+                    AuthErrorKind::Network,
+                    t!("core.accounts.minecraft_login_failed", e = (e)),
+                )
             })?;
         let login_status = login_resp.status();
         let login_json: Value = login_resp.json().await.map_err(|e| {
             AuthError::new(
                 AuthErrorKind::ServerResponse,
-                format!("Minecraft 登录响应无法解析：{e}"),
+                t!(
+                    "core.accounts.could_not_parse_minecraft_login_response",
+                    e = (e)
+                ),
             )
         })?;
         if !login_status.is_success() {
@@ -524,7 +603,7 @@ impl MicrosoftAuth {
             .ok_or_else(|| {
                 AuthError::new(
                     AuthErrorKind::ServerResponse,
-                    "Minecraft 登录响应缺少 access_token",
+                    t!("core.accounts.minecraft_login_response_is_missing_access"),
                 )
             })?
             .to_string();
@@ -538,7 +617,10 @@ impl MicrosoftAuth {
             .send()
             .await
             .map_err(|e| {
-                AuthError::new(AuthErrorKind::Network, format!("检查游戏所有权失败：{e}"))
+                AuthError::new(
+                    AuthErrorKind::Network,
+                    t!("core.accounts.failed_to_check_game_ownership", e = (e)),
+                )
             })?;
         let ent_status = ent_resp.status();
         let ent_json: Value = ent_resp.json().await.unwrap_or_else(|_| json!({}));
@@ -563,7 +645,7 @@ impl MicrosoftAuth {
         if !owned {
             return Err(AuthError::new(
                 AuthErrorKind::GameNotOwned,
-                "entitlements/mcstore 未返回 Minecraft 游戏所有权",
+                t!("core.accounts.entitlements_mcstore_did_not_return_minecraft"),
             ));
         }
 
@@ -578,7 +660,7 @@ impl MicrosoftAuth {
             .map_err(|e| {
                 AuthError::new(
                     AuthErrorKind::Network,
-                    format!("读取 Minecraft 档案失败：{e}"),
+                    t!("core.accounts.failed_to_read_minecraft_profile", e = (e)),
                 )
             })?;
         let profile_status = profile_resp.status();
@@ -587,7 +669,7 @@ impl MicrosoftAuth {
             if profile_status.as_u16() == 404 {
                 return Err(AuthError::new(
                     AuthErrorKind::NoMinecraftProfile,
-                    "GET /minecraft/profile 返回 404",
+                    t!("core.accounts.get_minecraft_profile_returned_404"),
                 ));
             }
             return Err(classify_minecraft_error(
@@ -598,13 +680,21 @@ impl MicrosoftAuth {
         let id = profile_json
             .get("id")
             .and_then(Value::as_str)
-            .ok_or_else(|| AuthError::new(AuthErrorKind::ServerResponse, "Minecraft 档案缺少 id"))?
+            .ok_or_else(|| {
+                AuthError::new(
+                    AuthErrorKind::ServerResponse,
+                    t!("core.accounts.minecraft_profile_is_missing_id"),
+                )
+            })?
             .to_string();
         let name = profile_json
             .get("name")
             .and_then(Value::as_str)
             .ok_or_else(|| {
-                AuthError::new(AuthErrorKind::ServerResponse, "Minecraft 档案缺少 name")
+                AuthError::new(
+                    AuthErrorKind::ServerResponse,
+                    t!("core.accounts.minecraft_profile_is_missing_name"),
+                )
             })?
             .to_string();
         let mut skins = Vec::new();
@@ -704,12 +794,17 @@ impl MicrosoftAuth {
             ])
             .send()
             .await
-            .map_err(|e| AuthError::new(AuthErrorKind::Network, format!("刷新令牌失败：{e}")))?;
+            .map_err(|e| {
+                AuthError::new(
+                    AuthErrorKind::Network,
+                    t!("core.accounts.failed_to_refresh_token", e = (e)),
+                )
+            })?;
         let status = response.status();
         let body: Value = response.json().await.map_err(|e| {
             AuthError::new(
                 AuthErrorKind::ServerResponse,
-                format!("刷新响应无法解析：{e}"),
+                t!("core.accounts.could_not_parse_refresh_response", e = (e)),
             )
         })?;
         if !status.is_success() {
@@ -723,7 +818,7 @@ impl MicrosoftAuth {
         let tokens: OAuthTokens = serde_json::from_value(body).map_err(|e| {
             AuthError::new(
                 AuthErrorKind::ServerResponse,
-                format!("刷新令牌字段缺失：{e}"),
+                t!("core.accounts.refresh_token_field_missing", e = (e)),
             )
         })?;
         let new_refresh = if tokens.refresh_token.is_empty() {
@@ -853,7 +948,10 @@ pub fn offline_uuid(name: &str) -> String {
 pub fn normalize_uuid(input: &str) -> Result<String> {
     let hex: String = input.chars().filter(|c| *c != '-').collect();
     if hex.len() != 32 || !hex.chars().all(|c| c.is_ascii_hexdigit()) {
-        bail!("UUID 格式无效：需要 32 位十六进制字符");
+        bail!(
+            "{}",
+            t!("core.accounts.invalid_uuid_format_expected_32_hexadecimal")
+        );
     }
     let lower = hex.to_ascii_lowercase();
     Ok(format!(
@@ -873,10 +971,13 @@ pub fn create_offline_account(
 ) -> Result<MinecraftAccount> {
     let username = username.trim();
     if username.is_empty() {
-        bail!("离线用户名不能为空");
+        bail!("{}", t!("core.accounts.offline_username_cannot_be_empty"));
     }
     if username.chars().count() > 16 {
-        bail!("离线用户名不能超过 16 个字符");
+        bail!(
+            "{}",
+            t!("core.accounts.offline_username_cannot_exceed_16_characters")
+        );
     }
     let uuid = match custom_uuid {
         Some(custom) if !custom.trim().is_empty() => normalize_uuid(custom)?,
@@ -911,20 +1012,33 @@ pub struct AuthlibServer {
 /// the entry as insecure; trailing slashes are normalized.
 pub fn validate_authlib_url(input: &str, allow_insecure_http: bool) -> Result<String> {
     let trimmed = input.trim().trim_end_matches('/');
-    let parsed = url::Url::parse(trimmed).context("认证服务器地址无效")?;
+    let parsed =
+        url::Url::parse(trimmed).context(t!("core.accounts.invalid_authentication_server_url"))?;
     match parsed.scheme() {
         "https" => {}
         "http" if allow_insecure_http => {}
         "http" => {
-            bail!("安全限制：外置认证服务器必须使用 HTTPS（如确需 HTTP，请在添加时明确确认）")
+            bail!(
+                "{}",
+                t!("core.accounts.security_restriction_external_authentication_servers_must")
+            )
         }
-        other => bail!("不支持的协议：{other}"),
+        other => bail!(
+            "{}",
+            t!("core.accounts.unsupported_protocol", other = (other))
+        ),
     }
     if parsed.host_str().is_none() {
-        bail!("认证服务器地址缺少主机名");
+        bail!(
+            "{}",
+            t!("core.accounts.authentication_server_url_is_missing_a")
+        );
     }
     if !parsed.username().is_empty() || parsed.password().is_some() {
-        bail!("认证服务器地址不得包含用户名或密码");
+        bail!(
+            "{}",
+            t!("core.accounts.authentication_server_url_must_not_contain")
+        );
     }
     Ok(trimmed.to_string())
 }
@@ -940,39 +1054,57 @@ pub async fn fetch_authlib_metadata(
         .header("Accept", "application/json")
         .send()
         .await
-        .context("无法连接认证服务器")?;
+        .context(t!("core.accounts.could_not_connect_to_the_authentication"))?;
     if !response.status().is_success() {
-        bail!("认证服务器返回 HTTP {}", response.status());
+        bail!(
+            "{}",
+            t!(
+                "core.accounts.authentication_server_returned_http",
+                arg0 = (response.status())
+            )
+        );
     }
     let api_location = response
         .headers()
         .get("X-Authlib-Injector-API-Location")
         .and_then(|v| v.to_str().ok())
         .map(|s| s.to_string());
-    let body: serde_json::Value = response
-        .json()
-        .await
-        .context("认证服务器元数据不是有效 JSON")?;
+    let body: serde_json::Value = response.json().await.context(t!(
+        "core.accounts.authentication_server_metadata_is_not_valid"
+    ))?;
     if body.get("meta").is_some() {
         return Ok(body);
     }
     if let Some(location) = api_location {
         let resolved = url::Url::parse(url)
             .and_then(|base| base.join(&location))
-            .context("无法解析 API 位置")?
+            .context(t!("core.accounts.could_not_parse_api_location"))?
             .to_string();
         let second = client
             .get(&resolved)
             .header("Accept", "application/json")
             .send()
             .await
-            .context("无法连接认证服务器 API 位置")?;
+            .context(t!(
+                "core.accounts.could_not_connect_to_the_authentication_2"
+            ))?;
         if !second.status().is_success() {
-            bail!("认证服务器 API 位置返回 HTTP {}", second.status());
+            bail!(
+                "{}",
+                t!(
+                    "core.accounts.authentication_server_api_location_returned_http",
+                    arg0 = (second.status())
+                )
+            );
         }
-        return second.json().await.context("认证服务器元数据不是有效 JSON");
+        return second.json().await.context(t!(
+            "core.accounts.authentication_server_metadata_is_not_valid"
+        ));
     }
-    bail!("响应不是 authlib-injector 元数据（缺少 meta 字段）")
+    bail!(
+        "{}",
+        t!("core.accounts.response_is_not_authlib_injector_metadata")
+    )
 }
 
 /// Authenticate against an authlib-injector (Yggdrasil) server using
@@ -989,10 +1121,16 @@ pub async fn authlib_authenticate(
     let url = validate_authlib_url(server_url, allow_insecure_http)?;
     let username = username.trim();
     if username.is_empty() {
-        bail!("外置登录用户名不能为空");
+        bail!(
+            "{}",
+            t!("core.accounts.external_sign_in_username_cannot_be")
+        );
     }
     if password.is_empty() {
-        bail!("外置登录密码不能为空");
+        bail!(
+            "{}",
+            t!("core.accounts.external_sign_in_password_cannot_be")
+        );
     }
     let endpoint = format!("{url}/authserver/authenticate");
     let payload = serde_json::json!({
@@ -1007,7 +1145,7 @@ pub async fn authlib_authenticate(
         .json(&payload)
         .send()
         .await
-        .context("无法连接认证服务器")?;
+        .context(t!("core.accounts.could_not_connect_to_the_authentication"))?;
     let status = response.status();
     let text = response.text().await.unwrap_or_default();
     if !status.is_success() {
@@ -1026,24 +1164,35 @@ pub async fn authlib_authenticate(
         let code = status.as_u16();
         match code {
             403 => bail!(
-                "外置登录失败：用户名或密码错误（部分认证服务器要求填写邮箱作为用户名）。（HTTP 403）"
+                "{}",
+                t!("core.accounts.external_sign_in_failed_incorrect_username")
             ),
-            429 => bail!("外置登录失败：请求过于频繁，请稍后重试。（HTTP 429）"),
-            _ => bail!("外置登录失败（HTTP {code}）：{message}"),
+            429 => bail!("{}", t!("core.accounts.external_sign_in_failed_too_many")),
+            _ => bail!(
+                "{}",
+                t!(
+                    "core.accounts.external_sign_in_failed_http",
+                    code = (code),
+                    message = (message)
+                )
+            ),
         }
     }
-    let body: serde_json::Value =
-        serde_json::from_str(&text).context("认证服务器返回的不是有效 JSON")?;
+    let body: serde_json::Value = serde_json::from_str(&text).context(t!(
+        "core.accounts.authentication_server_did_not_return_valid"
+    ))?;
     let token = body
         .get("accessToken")
         .and_then(serde_json::Value::as_str)
         .filter(|s| !s.is_empty())
-        .context("认证服务器没有返回 accessToken")?
+        .context(t!(
+            "core.accounts.authentication_server_did_not_return_accesstoken"
+        ))?
         .to_string();
     let profile = body
         .get("selectedProfile")
         .and_then(serde_json::Value::as_object)
-        .context("该账户在此认证服务器上没有可用的游戏角色（selectedProfile 为空）")?;
+        .context(t!("core.accounts.this_account_has_no_available_game"))?;
     let name = profile
         .get("name")
         .and_then(serde_json::Value::as_str)
@@ -1053,7 +1202,7 @@ pub async fn authlib_authenticate(
     let raw_uuid = profile
         .get("id")
         .and_then(serde_json::Value::as_str)
-        .context("认证服务器没有返回角色 UUID")?;
+        .context(t!("core.accounts.authentication_server_did_not_return_a"))?;
     let uuid = normalize_uuid(raw_uuid)?;
     Ok(MinecraftAccount {
         username: name,
@@ -1078,16 +1227,20 @@ pub fn authlib_injector_arg(jar: &std::path::Path, server_url: &str) -> Result<S
     let url = validate_authlib_url(server_url, false)?;
     if !jar.is_file() {
         bail!(
-            "找不到 authlib-injector.jar：{}。请在“账户列表 → 认证服务器”中填写你信任的 authlib-injector.jar 路径。",
-            jar.display()
+            "{}",
+            t!(
+                "core.accounts.authlib_injector_jar_not_found_set",
+                arg0 = (jar.display())
+            )
         );
     }
-    let bytes = std::fs::read(jar).with_context(|| format!("无法读取 {}", jar.display()))?;
+    let bytes = std::fs::read(jar)
+        .with_context(|| t!("core.accounts.could_not_read", arg0 = (jar.display())))?;
     if bytes.len() < 4 || &bytes[..2] != b"PK" {
-        bail!("authlib-injector.jar 不是有效的 jar/zip 文件");
+        bail!("{}", t!("core.accounts.authlib_injector_jar_is_not_a"));
     }
     if bytes.len() > 64 * 1024 * 1024 {
-        bail!("authlib-injector.jar 过大（超过 64 MiB），已拒绝");
+        bail!("{}", t!("core.accounts.authlib_injector_jar_is_too_large"));
     }
     Ok(format!("-javaagent:{}={}", jar.display(), url))
 }
@@ -1106,15 +1259,24 @@ impl AuthlibStore {
         microsoft_ownership_verified: bool,
     ) -> Result<&AuthlibServer> {
         if !microsoft_ownership_verified {
-            bail!("只有在已用微软账户验证过游戏所有权后，才能添加外置认证服务器或离线账户");
+            bail!(
+                "{}",
+                t!("core.accounts.external_authentication_servers_or_offline_accounts")
+            );
         }
         let url = validate_authlib_url(url, allow_insecure_http)?;
         let name = name.trim();
         if name.is_empty() {
-            bail!("认证服务器名称不能为空");
+            bail!(
+                "{}",
+                t!("core.accounts.authentication_server_name_cannot_be_empty")
+            );
         }
         if self.servers.iter().any(|s| s.url == url) {
-            bail!("该认证服务器已经添加");
+            bail!(
+                "{}",
+                t!("core.accounts.this_authentication_server_has_already_been")
+            );
         }
         self.servers.push(AuthlibServer {
             name: name.to_string(),
@@ -1456,7 +1618,7 @@ mod tests {
         *mock.config.token_mode.lock().unwrap() = "expired".into();
         let error = auth.poll_device_code("dev-code-1").await.unwrap_err();
         assert_eq!(error.kind, AuthErrorKind::DeviceCodeExpired);
-        assert!(error.solution().contains("重新获取代码"));
+        assert!(error.solution().contains("Get a new code"));
         *mock.config.token_mode.lock().unwrap() = "denied".into();
         let error = auth.poll_device_code("dev-code-1").await.unwrap_err();
         assert_eq!(error.kind, AuthErrorKind::DeviceCodeDenied);
@@ -1485,8 +1647,8 @@ mod tests {
         *mock.config.xsts_xerr.lock().unwrap() = Some(2148916238);
         let error = auth.complete_login("msa", "ref").await.unwrap_err();
         assert_eq!(error.kind, AuthErrorKind::ChildAccount);
-        assert!(error.title().contains("儿童账户"));
-        assert!(error.solution().contains("家长"));
+        assert!(error.title().contains("Child account"));
+        assert!(error.solution().contains("parent"));
         *mock.config.xsts_xerr.lock().unwrap() = Some(2148916233);
         let error = auth.complete_login("msa", "ref").await.unwrap_err();
         assert_eq!(error.kind, AuthErrorKind::NoXboxAccount);
@@ -1498,7 +1660,7 @@ mod tests {
         *mock.config.entitlements_empty.lock().unwrap() = true;
         let error = auth.complete_login("msa", "ref").await.unwrap_err();
         assert_eq!(error.kind, AuthErrorKind::GameNotOwned);
-        assert!(error.solution().contains("购买"));
+        assert!(error.solution().contains("owns Java Edition"));
         *mock.config.entitlements_empty.lock().unwrap() = false;
         *mock.config.profile_404.lock().unwrap() = true;
         let error = auth.complete_login("msa", "ref").await.unwrap_err();
@@ -1651,7 +1813,10 @@ mod tests {
         .await
         .unwrap_err()
         .to_string();
-        assert!(err.contains("用户名或密码错误"));
+        assert!(
+            err.contains("Incorrect username or password")
+                || err.contains("incorrect username or password")
+        );
         assert!(!err.contains("hunter2-secret"));
         assert!(!err.contains("alex"));
         handle.abort();

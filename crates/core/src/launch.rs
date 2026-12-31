@@ -181,11 +181,18 @@ pub fn load_merged_version(versions_dir: &Path, id: &str) -> Result<VersionJson>
     let mut current = id.to_string();
     loop {
         if !seen.insert(current.clone()) {
-            bail!("版本继承存在循环：{current}");
+            bail!(
+                "{}",
+                t!("core.launch.version_inheritance_cycle", current = (current))
+            );
         }
         let path = versions_dir.join(&current).join(format!("{current}.json"));
-        let bytes =
-            std::fs::read(&path).with_context(|| format!("无法读取版本文件 {}", path.display()))?;
+        let bytes = std::fs::read(&path).with_context(|| {
+            t!(
+                "core.launch.could_not_read_version_file",
+                arg0 = (path.display())
+            )
+        })?;
         let version: VersionJson = VersionJson::parse(&bytes)?;
         let parent = version.inherits_from.clone();
         chain.push(version);
@@ -385,24 +392,40 @@ pub fn extract_natives(jars: &[NativeJar], natives_dir: &Path) -> Result<usize> 
     std::fs::create_dir_all(natives_dir)?;
     let mut extracted = 0usize;
     for jar in jars {
-        let file = std::fs::File::open(&jar.path)
-            .with_context(|| format!("无法打开原生库 {}", jar.path.display()))?;
-        let mut archive = zip::ZipArchive::new(file)
-            .with_context(|| format!("无法读取原生库 {}", jar.path.display()))?;
+        let file = std::fs::File::open(&jar.path).with_context(|| {
+            t!(
+                "core.launch.could_not_open_native_library",
+                arg0 = (jar.path.display())
+            )
+        })?;
+        let mut archive = zip::ZipArchive::new(file).with_context(|| {
+            t!(
+                "core.launch.could_not_read_native_library",
+                arg0 = (jar.path.display())
+            )
+        })?;
         for index in 0..archive.len() {
             let mut entry = archive.by_index(index)?;
             if entry.is_dir() {
                 continue;
             }
-            let name = entry
-                .name()
-                .map(|n| n.into_owned())
-                .map_err(|e| anyhow::anyhow!("原生库条目名称无效：{e}"))?;
+            let name = entry.name().map(|n| n.into_owned()).map_err(|e| {
+                anyhow::anyhow!(
+                    "{}",
+                    t!("core.launch.invalid_native_library_entry_name", e = (e))
+                )
+            })?;
             if entry
                 .unix_mode()
                 .is_some_and(|mode| mode & 0o170000 == 0o120000)
             {
-                bail!("原生库包含符号链接，已拒绝：{name}");
+                bail!(
+                    "{}",
+                    t!(
+                        "core.launch.native_library_contains_a_symbolic_link",
+                        name = (name)
+                    )
+                );
             }
             if name.starts_with("META-INF/") {
                 continue;
@@ -457,7 +480,7 @@ pub fn build_launch_plan(
     base_ctx: &RuleContext,
 ) -> Result<LaunchPlan> {
     if version.main_class.is_empty() {
-        bail!("版本 JSON 缺少 mainClass");
+        bail!("{}", t!("core.launch.version_json_is_missing_mainclass"));
     }
     let mut ctx = base_ctx.clone();
     ctx.features.insert("is_demo_user".into(), cfg.demo);
@@ -483,7 +506,7 @@ pub fn build_launch_plan(
             }
             // Library paths are untrusted manifest data.
             let safe_rel = safe_relative_path(&artifact.path)
-                .with_context(|| format!("库 {} 的路径非法", lib.name))?;
+                .with_context(|| t!("core.launch.illegal_path_for_library", arg0 = (lib.name)))?;
             let path = cfg.libraries_dir.join(safe_rel);
             if seen_paths.insert(path.clone()) {
                 classpath.push(path);
@@ -649,7 +672,10 @@ pub fn build_launch_plan(
     } else if let Some(legacy) = &version.minecraft_arguments {
         game_args.extend(legacy.split_whitespace().map(|s| s.to_string()));
     } else {
-        bail!("版本 JSON 既没有 arguments 也没有 minecraftArguments");
+        bail!(
+            "{}",
+            t!("core.launch.version_json_has_neither_arguments_nor")
+        );
     }
     if cfg.fullscreen && !game_args.iter().any(|a| a == "--fullscreen") {
         game_args.push("--fullscreen".into());
@@ -722,7 +748,7 @@ pub fn require_client_download(version: &VersionJson) -> Result<&crate::manifest
         .downloads
         .as_ref()
         .and_then(|d| d.client.as_ref())
-        .context("版本 JSON 缺少客户端下载信息")
+        .context(t!("core.launch.version_json_is_missing_client_download"))
 }
 
 /// Sort and normalize version summaries list from raw manifest (utility for UI).

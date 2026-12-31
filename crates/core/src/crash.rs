@@ -17,60 +17,60 @@ pub enum CrashCause {
 }
 
 impl CrashCause {
-    pub fn title(self) -> &'static str {
+    pub fn title(self) -> String {
         match self {
-            Self::OutOfMemory => "内存不足",
-            Self::UnsupportedJavaVersion => "Java 版本不兼容",
-            Self::MissingLibrary => "缺少依赖库或文件损坏",
-            Self::GraphicsDriver => "显卡驱动或图形接口问题",
-            Self::ModConflict => "模组冲突或模组崩溃",
-            Self::MixinFailure => "Mixin 注入失败",
-            Self::CorruptedAssets => "资源文件损坏",
-            Self::Authentication => "登录验证失败",
-            Self::Unknown => "未能识别崩溃原因",
+            Self::OutOfMemory => t!("core.crash.out_of_memory"),
+            Self::UnsupportedJavaVersion => t!("core.crash.incompatible_java_version"),
+            Self::MissingLibrary => t!("core.crash.missing_library_or_corrupted_file"),
+            Self::GraphicsDriver => t!("core.crash.graphics_driver_or_api_problem"),
+            Self::ModConflict => t!("core.crash.mod_conflict_or_mod_crash"),
+            Self::MixinFailure => t!("core.crash.mixin_injection_failed"),
+            Self::CorruptedAssets => t!("core.crash.corrupted_assets"),
+            Self::Authentication => t!("core.crash.authentication_failed"),
+            Self::Unknown => t!("core.crash.unknown_crash_cause"),
         }
     }
 
-    pub fn explanation(self) -> &'static str {
+    pub fn explanation(self) -> String {
         match self {
-            Self::OutOfMemory => "游戏分配到的内存不足，或系统可用内存耗尽。",
-            Self::UnsupportedJavaVersion => "当前 Java 版本与这个 Minecraft 版本要求的版本不一致。",
-            Self::MissingLibrary => "启动缺少某个依赖库，通常由下载不完整或版本 JSON 被改动引起。",
-            Self::GraphicsDriver => "图形驱动过旧、OpenGL/Vulkan 不兼容或显卡被禁用。",
-            Self::ModConflict => "多个模组之间不兼容，或某个模组自身抛出了异常。",
-            Self::MixinFailure => "Mixin（Fabric/Quilt 等加载器的注入机制）未能应用某个补丁。",
-            Self::CorruptedAssets => "游戏资源索引或资源文件损坏，可能下载中断或被外部修改。",
-            Self::Authentication => "游戏会话无效或登录已过期，无法验证正版账户。",
-            Self::Unknown => "日志中没有匹配到已知的崩溃特征。",
+            Self::OutOfMemory => t!("core.crash.the_game_was_not_given_enough"),
+            Self::UnsupportedJavaVersion => t!("core.crash.the_current_java_version_does_not"),
+            Self::MissingLibrary => t!("core.crash.a_required_library_is_missing_at"),
+            Self::GraphicsDriver => t!("core.crash.the_graphics_driver_is_outdated_opengl"),
+            Self::ModConflict => t!("core.crash.multiple_mods_are_incompatible_or_one"),
+            Self::MixinFailure => t!("core.crash.mixin_the_injection_mechanism_used_by"),
+            Self::CorruptedAssets => t!("core.crash.the_game_asset_index_or_asset"),
+            Self::Authentication => t!("core.crash.the_game_session_is_invalid_or"),
+            Self::Unknown => t!("core.crash.no_known_crash_signature_matched_in"),
         }
     }
 
-    pub fn solution(self) -> &'static str {
+    pub fn solution(self) -> String {
         match self {
             Self::OutOfMemory => {
-                "在游戏设置中提高最大内存，关闭其他占用内存的程序，或减少模组数量。"
+                t!("core.crash.increase_the_maximum_memory_in_game")
             }
-            Self::UnsupportedJavaVersion => "在 Java 管理中安装版本 JSON 要求的 Java，并重新选择。",
+            Self::UnsupportedJavaVersion => t!("core.crash.install_the_java_version_required_by"),
             Self::MissingLibrary => {
-                "在实例管理中执行“测试游戏”或“更新资源索引”，重新下载缺失文件。"
+                t!("core.crash.run_test_game_or_update_asset")
             }
             Self::GraphicsDriver => {
-                "更新显卡驱动；NVIDIA 用户请使用官方驱动，尝试切换 OpenGL/Vulkan。"
+                t!("core.crash.update_the_graphics_driver_nvidia_users")
             }
-            Self::ModConflict => "逐个禁用最近添加的模组定位冲突，并查看崩溃报告中的模组名。",
-            Self::MixinFailure => "更新或移除导致 Mixin 失败的模组，确认模组与游戏版本匹配。",
-            Self::CorruptedAssets => "删除损坏的资源文件后重新启动，启动器会自动校验并补齐。",
-            Self::Authentication => "退出账户后重新登录微软账户；离线账户无法加入正版服务器。",
-            Self::Unknown => "导出打码后的崩溃信息，查看日志末尾的 Caused by 行以便进一步排查。",
+            Self::ModConflict => t!("core.crash.disable_recently_added_mods_one_by"),
+            Self::MixinFailure => t!("core.crash.update_or_remove_the_mod_causing"),
+            Self::CorruptedAssets => t!("core.crash.delete_corrupted_asset_files_and_restart"),
+            Self::Authentication => t!("core.crash.sign_out_of_the_account_and"),
+            Self::Unknown => t!("core.crash.export_the_redacted_crash_information_and"),
         }
     }
 
     pub fn user_message(self) -> String {
-        format!(
-            "{}：{} 解决办法：{}",
-            self.title(),
-            self.explanation(),
-            self.solution()
+        t!(
+            "core.accounts.solution",
+            arg0 = (self.title()),
+            arg1 = (self.explanation()),
+            arg2 = (self.solution())
         )
     }
 }
@@ -231,7 +231,7 @@ mod tests {
     fn detects_common_causes_with_chinese_solutions() {
         let report = analyze_crash("java.lang.OutOfMemoryError: Java heap space", Some(1)).unwrap();
         assert_eq!(report.cause, CrashCause::OutOfMemory);
-        assert!(report.cause.user_message().contains("提高最大内存"));
+        assert!(report.cause.user_message().contains("maximum memory"));
         let report = analyze_crash(
             "UnsupportedClassVersionError: compiled by a more recent version",
             Some(1),

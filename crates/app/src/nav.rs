@@ -1,5 +1,6 @@
 //! Page hierarchy and navigation state.
 
+use crate::t;
 use serde::{Deserialize, Serialize};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -52,38 +53,40 @@ pub enum Page {
     ProjectDetail,
     Settings(SettingsTab),
     Multiplayer,
+    /// Component/token gallery (UI_SPEC §4). Reached with QELVO_UI_GALLERY=1.
+    Gallery,
 }
 
 impl Page {
     pub fn title(self, view: &crate::app::AppView) -> String {
-        use crate::i18n as t;
         match self {
-            Page::Home => t::APP_NAME.to_string(),
-            Page::Accounts => t::ACCOUNTS_TITLE.to_string(),
-            Page::Instances => t::INSTANCES_TITLE.to_string(),
+            Page::Home => t!("app.name").to_string(),
+            Page::Accounts => t!("accounts.title").to_string(),
+            Page::Instances => t!("home.instance_list").to_string(),
             Page::Manage(_) => {
                 let name = view
                     .selected_instance()
                     .map(|i| i.name.clone())
-                    .unwrap_or_else(|| t::HOME_NO_INSTANCE.to_string());
-                format!("{} - {name}", t::MANAGE_TITLE)
+                    .unwrap_or_else(|| t!("home.no_instance").to_string());
+                format!("{} - {name}", t!("manage.title"))
             }
             Page::Worlds(_) => {
                 let name = view
                     .selected_world_name()
-                    .unwrap_or_else(|| t::WORLD_TITLE.to_string());
-                format!("{} - {name}", t::WORLD_TITLE)
+                    .unwrap_or_else(|| t!("manage.worlds_open_manage").to_string());
+                format!("{} - {name}", t!("manage.worlds_open_manage"))
             }
-            Page::Download(_) => t::DOWNLOAD_TITLE.to_string(),
+            Page::Download(_) => t!("home.download").to_string(),
             Page::ProjectDetail => match view.detail.as_ref().and_then(|d| d.project.as_ref()) {
-                Some(project) => format!("{} - {}", t::DOWNLOAD_DETAILS, project.title),
+                Some(project) => format!("{} - {}", t!("download.details"), project.title),
                 None => match view.detail.as_ref().and_then(|d| d.curse_mod.as_ref()) {
-                    Some(project) => format!("{} - {}", t::DOWNLOAD_DETAILS, project.name),
-                    None => t::DOWNLOAD_DETAILS.to_string(),
+                    Some(project) => format!("{} - {}", t!("download.details"), project.name),
+                    None => t!("download.details").to_string(),
                 },
             },
-            Page::Settings(_) => t::SETTINGS_TITLE.to_string(),
-            Page::Multiplayer => t::MULTIPLAYER_TITLE.to_string(),
+            Page::Settings(_) => t!("home.settings").to_string(),
+            Page::Multiplayer => t!("home.multiplayer").to_string(),
+            Page::Gallery => t!("app.component_gallery").to_string(),
         }
     }
 
@@ -101,6 +104,7 @@ impl Page {
                 | (Page::ProjectDetail, Page::ProjectDetail)
                 | (Page::Settings(_), Page::Settings(_))
                 | (Page::Multiplayer, Page::Multiplayer)
+                | (Page::Gallery, Page::Gallery)
         )
     }
 
@@ -115,11 +119,13 @@ impl Page {
             Page::ProjectDetail => "download_detail",
             Page::Settings(_) => "settings",
             Page::Multiplayer => "multiplayer",
+            Page::Gallery => "gallery",
         }
     }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[allow(dead_code)] // activate() still handles footer actions not yet rehomed
 pub enum SidebarAction {
     Navigate(Page),
     AddAuthlib,
@@ -132,54 +138,4 @@ pub enum SidebarAction {
     WorldStart,
     WorldManage,
     SelectFolder(String),
-}
-
-#[derive(Clone, Debug)]
-pub struct SidebarItem {
-    pub key: String,
-    pub label: String,
-    pub icon: &'static str,
-    pub selected: bool,
-    pub action: SidebarAction,
-}
-
-impl SidebarItem {
-    pub fn new(
-        key: impl Into<String>,
-        label: impl Into<String>,
-        icon: &'static str,
-        selected: bool,
-        action: SidebarAction,
-    ) -> Self {
-        Self {
-            key: key.into(),
-            label: label.into(),
-            icon,
-            selected,
-            action,
-        }
-    }
-}
-
-#[derive(Clone, Debug, Default)]
-pub struct SidebarSection {
-    pub title: String,
-    pub items: Vec<SidebarItem>,
-    pub hint: Option<String>,
-}
-
-pub struct SidebarModel {
-    pub title: String,
-    pub sections: Vec<SidebarSection>,
-    pub footer: Vec<SidebarItem>,
-}
-
-impl SidebarModel {
-    pub fn new(title: impl Into<String>) -> Self {
-        Self {
-            title: title.into(),
-            sections: Vec::new(),
-            footer: Vec::new(),
-        }
-    }
 }

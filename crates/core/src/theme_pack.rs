@@ -67,21 +67,37 @@ fn is_symlink(entry: &zip::read::ZipFile<'_, std::fs::File>) -> bool {
 }
 
 pub fn import_theme_pack(path: &Path) -> Result<ThemePack> {
-    let file =
-        std::fs::File::open(path).with_context(|| format!("无法打开主题包 {}", path.display()))?;
-    let mut archive = zip::ZipArchive::new(file).context("主题包不是有效的 zip 文件")?;
+    let file = std::fs::File::open(path).with_context(|| {
+        t!(
+            "core.themepack.could_not_open_theme_pack",
+            arg0 = (path.display())
+        )
+    })?;
+    let mut archive =
+        zip::ZipArchive::new(file).context(t!("core.themepack.theme_pack_is_not_a_valid"))?;
     if archive.is_empty() || archive.len() > MAX_THEME_PACK_MEMBERS {
-        bail!("主题包成员数量无效");
+        bail!(
+            "{}",
+            t!("core.themepack.invalid_number_of_theme_pack_members")
+        );
     }
     let mut found: Option<Vec<u8>> = None;
     for index in 0..archive.len() {
         let mut entry = archive.by_index(index)?;
-        let name = entry
-            .name()
-            .map(|n| n.into_owned())
-            .map_err(|e| anyhow::anyhow!("主题包条目名称无效：{e}"))?;
+        let name = entry.name().map(|n| n.into_owned()).map_err(|e| {
+            anyhow::anyhow!(
+                "{}",
+                t!("core.themepack.invalid_theme_pack_entry_name", e = (e))
+            )
+        })?;
         if is_symlink(&entry) {
-            bail!("主题包包含符号链接，已拒绝：{name}");
+            bail!(
+                "{}",
+                t!(
+                    "core.themepack.theme_pack_contains_a_symbolic_link",
+                    name = (name)
+                )
+            );
         }
         let rel = safe_relative_path(name.trim_end_matches('/'))?;
         let normalized = rel.to_string_lossy().replace('\\', "/");
@@ -89,10 +105,19 @@ pub fn import_theme_pack(path: &Path) -> Result<ThemePack> {
             continue;
         }
         if normalized != THEME_PACK_ENTRY {
-            bail!("主题包包含未知文件，已拒绝：{name}");
+            bail!(
+                "{}",
+                t!(
+                    "core.themepack.theme_pack_contains_an_unknown_file",
+                    name = (name)
+                )
+            );
         }
         if entry.size() > MAX_THEME_PACK_ENTRY_BYTES {
-            bail!("主题包配置过大，已拒绝");
+            bail!(
+                "{}",
+                t!("core.themepack.theme_pack_configuration_is_too_large")
+            );
         }
         let mut bytes = Vec::new();
         entry
@@ -100,14 +125,24 @@ pub fn import_theme_pack(path: &Path) -> Result<ThemePack> {
             .take(MAX_THEME_PACK_ENTRY_BYTES + 1)
             .read_to_end(&mut bytes)?;
         if bytes.len() as u64 > MAX_THEME_PACK_ENTRY_BYTES {
-            bail!("主题包配置过大，已拒绝");
+            bail!(
+                "{}",
+                t!("core.themepack.theme_pack_configuration_is_too_large")
+            );
         }
         found = Some(bytes);
     }
-    let bytes = found.context("主题包缺少 qelvo-theme.json")?;
-    let mut pack: ThemePack = serde_json::from_slice(&bytes).context("主题包配置格式错误")?;
+    let bytes = found.context(t!("core.themepack.theme_pack_is_missing_qelvo_theme"))?;
+    let mut pack: ThemePack = serde_json::from_slice(&bytes)
+        .context(t!("core.themepack.invalid_theme_pack_configuration_format"))?;
     if pack.schema_version != 1 {
-        bail!("不支持的主题包版本：{}", pack.schema_version);
+        bail!(
+            "{}",
+            t!(
+                "core.themepack.unsupported_theme_pack_version",
+                arg0 = (pack.schema_version)
+            )
+        );
     }
     pack.name = pack.name.trim().chars().take(64).collect();
     pack.appearance = sanitize_appearance(&pack.appearance);
@@ -117,9 +152,14 @@ pub fn import_theme_pack(path: &Path) -> Result<ThemePack> {
 pub fn export_theme_pack(dest: &Path, pack: &ThemePack) -> Result<()> {
     let json = serde_json::to_vec_pretty(pack)?;
     if json.len() as u64 > MAX_THEME_PACK_ENTRY_BYTES {
-        bail!("主题包配置过大");
+        bail!(
+            "{}",
+            t!("core.themepack.theme_pack_configuration_is_too_large_2")
+        );
     }
-    let parent = dest.parent().context("主题包导出路径没有父目录")?;
+    let parent = dest
+        .parent()
+        .context(t!("core.themepack.theme_pack_export_path_has_no"))?;
     std::fs::create_dir_all(parent)?;
     let tmp = dest.with_extension("zip.tmp");
     {

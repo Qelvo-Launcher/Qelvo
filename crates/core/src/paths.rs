@@ -16,27 +16,48 @@ pub use crate::content::sanitize_file_name;
 /// separators so a Windows-style traversal cannot slip through on Linux.
 pub fn safe_relative_path(input: &str) -> Result<PathBuf> {
     if input.is_empty() || input.contains('\0') {
-        bail!("非法文件路径：路径为空或包含空字节");
+        bail!("{}", t!("core.paths.invalid_file_path_path_is_empty"));
     }
     let normalized = input.replace('\\', "/");
     if normalized.starts_with('/') {
-        bail!("非法文件路径：不允许绝对路径 `{input}`");
+        bail!(
+            "{}",
+            t!(
+                "core.paths.invalid_file_path_absolute_paths_are",
+                input = (input)
+            )
+        );
     }
     // Windows drive prefix or UNC path.
     let bytes = normalized.as_bytes();
     if bytes.len() >= 2 && bytes[0].is_ascii_alphabetic() && bytes[1] == b':' {
-        bail!("非法文件路径：不允许盘符路径 `{input}`");
+        bail!(
+            "{}",
+            t!(
+                "core.paths.invalid_file_path_drive_letter_paths",
+                input = (input)
+            )
+        );
     }
     let mut out = PathBuf::new();
     for segment in normalized.split('/') {
         match segment {
             "" | "." => continue,
-            ".." => bail!("非法文件路径：不允许 `..` 路径穿越 `{input}`"),
+            ".." => bail!(
+                "{}",
+                t!(
+                    "core.paths.invalid_file_path_path_traversal_is",
+                    input = (input)
+                )
+            ),
             _ => out.push(segment),
         }
     }
     if out.as_os_str().is_empty() {
-        bail!("非法文件路径：路径没有有效文件名 `{input}`");
+        bail!(
+            "{}",
+            t!("core.paths.invalid_file_path_path_has_no", input = (input))
+        );
     }
     Ok(out)
 }
@@ -48,8 +69,12 @@ pub fn safe_relative_path(input: &str) -> Result<PathBuf> {
 pub fn safe_join(base: &Path, relative: &str) -> Result<PathBuf> {
     let rel = safe_relative_path(relative)?;
     let base_abs = if base.exists() {
-        base.canonicalize()
-            .with_context(|| format!("无法解析目录 {}", base.display()))?
+        base.canonicalize().with_context(|| {
+            t!(
+                "core.paths.could_not_resolve_directory",
+                arg0 = (base.display())
+            )
+        })?
     } else {
         absolute_lexical(base)?
     };
@@ -57,20 +82,38 @@ pub fn safe_join(base: &Path, relative: &str) -> Result<PathBuf> {
     let components: Vec<_> = rel.components().collect();
     for (index, comp) in components.iter().enumerate() {
         let Component::Normal(name) = comp else {
-            bail!("非法文件路径 `{relative}`");
+            bail!(
+                "{}",
+                t!("core.paths.invalid_file_path", relative = (relative))
+            );
         };
         current.push(name);
         let is_last = index + 1 == components.len();
         match std::fs::symlink_metadata(&current) {
             Ok(meta) if meta.file_type().is_symlink() => {
-                let target = current
-                    .canonicalize()
-                    .with_context(|| format!("无法解析符号链接 {}", current.display()))?;
+                let target = current.canonicalize().with_context(|| {
+                    t!(
+                        "core.paths.could_not_resolve_symbolic_link",
+                        arg0 = (current.display())
+                    )
+                })?;
                 if !target.starts_with(&base_abs) {
-                    bail!("路径穿越：符号链接 {} 指向游戏目录之外", current.display());
+                    bail!(
+                        "{}",
+                        t!(
+                            "core.paths.path_traversal_symbolic_link_points_outside",
+                            arg0 = (current.display())
+                        )
+                    );
                 }
                 if is_last {
-                    bail!("拒绝写入符号链接路径 {}", current.display());
+                    bail!(
+                        "{}",
+                        t!(
+                            "core.paths.refusing_to_write_to_symbolic_link",
+                            arg0 = (current.display())
+                        )
+                    );
                 }
                 current = target;
             }
@@ -81,9 +124,12 @@ pub fn safe_join(base: &Path, relative: &str) -> Result<PathBuf> {
     }
     if !current.starts_with(&base_abs) {
         bail!(
-            "路径穿越：{} 不在 {} 内",
-            current.display(),
-            base_abs.display()
+            "{}",
+            t!(
+                "core.paths.path_traversal_is_not_inside",
+                arg0 = (current.display()),
+                arg1 = (base_abs.display())
+            )
         );
     }
     Ok(current)

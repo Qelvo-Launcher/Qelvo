@@ -2,10 +2,11 @@
 //! servers, with clear ownership-verification gating.
 
 use crate::app::{AccountsAddMode, AppView, ConfirmAction, Modal};
-use crate::i18n as t;
 use crate::pages::{scroll_page, text_field};
 use crate::runtime::Command;
 use crate::state::{AccountKind, AccountRecord, LoginDialog};
+use crate::t;
+use crate::theme;
 use crate::ui;
 use gpui_kit::gpui::prelude::*;
 use gpui_kit::gpui::*;
@@ -18,26 +19,26 @@ use std::time::Duration;
 impl AppView {
     pub fn start_microsoft_login(&mut self, _window: &mut Window, cx: &mut Context<Self>) {
         if !self.client_id_configured {
-            self.set_status(t::CLIENT_ID_MISSING, true, cx);
+            self.set_status(t!("diagnostics.client_id_missing"), true, cx);
             return;
         }
         let client_id = match load_client_id(&self.paths) {
             Ok(cfg) => cfg.client_id,
             Err(e) => {
-                self.set_status(format!("{}：{e}", t::ERROR_PREFIX), true, cx);
+                self.set_status(t!("common.error_detail", error = (e)), true, cx);
                 return;
             }
         };
         let Some(client_id) = client_id.filter(|s| !s.trim().is_empty()) else {
             self.client_id_configured = false;
-            self.set_status(t::CLIENT_ID_MISSING, true, cx);
+            self.set_status(t!("diagnostics.client_id_missing"), true, cx);
             return;
         };
         let cancel = CancellationToken::new();
         self.login = Some(LoginDialog {
             user_code: None,
             verification_url: String::new(),
-            status: t::ACCOUNTS_DEVICE_WAIT.to_string(),
+            status: t!("accounts.device_wait").to_string(),
             failure: None,
             cancel: cancel.clone(),
             waiting: true,
@@ -74,7 +75,7 @@ impl AppView {
 
     pub fn add_offline_account(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if !self.has_verified_microsoft() {
-            self.set_status(t::LOGIN_BLOCKED_OFFLINE, true, cx);
+            self.set_status(t!("diagnostics.login_blocked_offline"), true, cx);
             return;
         }
         let name = self.inputs.text("acct_offline_name", cx);
@@ -89,7 +90,7 @@ impl AppView {
                 self.save_accounts(cx);
                 self.inputs.clear("acct_offline_name", window, cx);
                 self.inputs.clear("acct_offline_uuid", window, cx);
-                self.set_status(t::ACCOUNTS_SAVED, false, cx);
+                self.set_status(t!("accounts.saved"), false, cx);
             }
             Err(e) => self.ui.account_error = Some(e.to_string()),
         }
@@ -107,12 +108,12 @@ impl AppView {
         {
             Ok(_) => {
                 if let Err(e) = self.ui.authlib.save(&self.paths.authlib_file()) {
-                    self.set_status(format!("{}：{e}", t::ERROR_PREFIX), true, cx);
+                    self.set_status(t!("common.error_detail", error = (e)), true, cx);
                 } else {
                     self.inputs.clear("acct_authlib_name", window, cx);
                     self.inputs.clear("acct_authlib_url", window, cx);
                     self.ui.account_error = None;
-                    self.set_status(t::ACCOUNTS_SAVED, false, cx);
+                    self.set_status(t!("accounts.saved"), false, cx);
                 }
             }
             Err(e) => self.ui.account_error = Some(e.to_string()),
@@ -123,7 +124,7 @@ impl AppView {
     pub fn remove_authlib_server(&mut self, url: &str, cx: &mut Context<Self>) {
         if self.ui.authlib.remove(url) {
             let _ = self.ui.authlib.save(&self.paths.authlib_file());
-            self.set_status("已移除认证服务器", false, cx);
+            self.set_status(t!("accounts.authentication_server_removed"), false, cx);
         }
         cx.notify();
     }
@@ -135,7 +136,7 @@ impl AppView {
         cx: &mut Context<Self>,
     ) {
         if !self.has_verified_microsoft() {
-            self.ui.account_error = Some(t::LOGIN_BLOCKED_OFFLINE.to_string());
+            self.ui.account_error = Some(t!("diagnostics.login_blocked_offline").to_string());
             cx.notify();
             return;
         }
@@ -145,7 +146,7 @@ impl AppView {
         let username = self.inputs.text("acct_authlib_user", cx).trim().to_string();
         let password = self.inputs.text("acct_authlib_pass", cx);
         if username.is_empty() || password.is_empty() {
-            self.ui.account_error = Some("请填写外置登录用户名与密码".into());
+            self.ui.account_error = Some(t!("accounts.enter_the_external_login_username_and"));
             cx.notify();
             return;
         }
@@ -172,7 +173,7 @@ impl AppView {
         if raw.is_empty() {
             self.settings.authlib_injector = None;
             self.save_settings_silent(cx);
-            self.set_status("已清除 authlib-injector.jar 路径", false, cx);
+            self.set_status(t!("accounts.authlib_injector_jar_path_cleared"), false, cx);
             cx.notify();
             return;
         }
@@ -183,27 +184,23 @@ impl AppView {
                 self.save_settings_silent(cx);
                 self.inputs.set("acct_authlib_injector", raw, window, cx);
                 self.set_status(
-                    "authlib-injector.jar 路径已保存（仅在你发起外置账户启动时使用）",
+                    t!("accounts.authlib_injector_jar_path_saved_only"),
                     false,
                     cx,
                 );
             }
-            Err(e) => self.set_status(format!("{}：{e}", t::ERROR_PREFIX), true, cx),
+            Err(e) => self.set_status(t!("common.error_detail", error = (e)), true, cx),
         }
         cx.notify();
     }
 
     pub fn apply_offline_skin(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(account) = self.selected_account().cloned() else {
-            self.set_status("请先选择一个账户", true, cx);
+            self.set_status(t!("accounts.select_an_account_first"), true, cx);
             return;
         };
         if account.kind != AccountKind::Offline {
-            self.set_status(
-                "本地皮肤文件仅用于离线账户；微软/外置账户皮肤由认证服务器管理",
-                true,
-                cx,
-            );
+            self.set_status(t!("accounts.local_skin_files_are_only_for"), true, cx);
             cx.notify();
             return;
         }
@@ -213,7 +210,7 @@ impl AppView {
                 a.skin_path = None;
             }
             self.save_accounts(cx);
-            self.set_status("已清除离线皮肤路径", false, cx);
+            self.set_status(t!("accounts.offline_skin_path_cleared"), false, cx);
             cx.notify();
             return;
         }
@@ -222,11 +219,7 @@ impl AppView {
             .extension()
             .is_some_and(|e| e.eq_ignore_ascii_case("png"));
         if !path.is_file() || !is_png {
-            self.set_status(
-                "离线皮肤必须是存在的 PNG 文件（建议 64×64 皮肤纹理）",
-                true,
-                cx,
-            );
+            self.set_status(t!("accounts.the_offline_skin_must_be_an"), true, cx);
             cx.notify();
             return;
         }
@@ -235,7 +228,7 @@ impl AppView {
         }
         self.save_accounts(cx);
         let _ = window;
-        self.set_status("离线皮肤预览路径已保存", false, cx);
+        self.set_status(t!("accounts.offline_skin_preview_path_saved"), false, cx);
         cx.notify();
     }
 
@@ -244,16 +237,20 @@ impl AppView {
             return;
         };
         if !record.is_microsoft() {
-            self.set_status("离线账户不需要刷新；外置账户请重新登录。", true, cx);
+            self.set_status(
+                t!("accounts.offline_accounts_do_not_need_refreshing"),
+                true,
+                cx,
+            );
             return;
         }
         if record.refresh_token.is_empty() {
-            self.set_status("该账户没有保存刷新令牌，请重新登录。", true, cx);
+            self.set_status(t!("accounts.this_account_has_no_saved_refresh"), true, cx);
             return;
         }
         let config = load_client_id(&self.paths).ok();
         let Some(client_id) = config.and_then(|c| c.client_id) else {
-            self.set_status(t::CLIENT_ID_MISSING, true, cx);
+            self.set_status(t!("diagnostics.client_id_missing"), true, cx);
             return;
         };
         self.pending_refreshes += 1;
@@ -264,7 +261,7 @@ impl AppView {
             http: self.http(),
         });
         self.kick_poll(cx);
-        self.set_status("正在刷新账户令牌…", false, cx);
+        self.set_status(t!("accounts.refreshing_account_token"), false, cx);
     }
 
     pub fn remove_account(&mut self, id: &str, cx: &mut Context<Self>) {
@@ -272,12 +269,12 @@ impl AppView {
             return;
         };
         self.modal = Some(Modal::Confirm {
-            title: t::ACCOUNTS_REMOVE.to_string(),
-            body: format!(
-                "确定删除账户 {}？保存的令牌也会从密钥环删除。",
-                record.username
+            title: t!("common.delete").to_string(),
+            body: t!(
+                "accounts.delete_account_the_saved_token_will",
+                arg0 = (record.username)
             ),
-            confirm_label: t::DELETE.to_string(),
+            confirm_label: t!("common.delete").to_string(),
             danger: true,
             action: ConfirmAction::DeleteAccount { id: id.to_string() },
         });
@@ -292,19 +289,18 @@ impl AppView {
             self.current_account = self.accounts.first().map(|a| a.id.clone());
         }
         self.save_accounts(cx);
-        self.set_status(t::ACCOUNTS_REMOVED, false, cx);
+        self.set_status(t!("accounts.removed"), false, cx);
         cx.notify();
     }
 
     pub fn render_accounts(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
+        use crate::components::{
+            ItemRow, form_tile, leading_icon, leading_monogram, raw_tile, section_group, text_tile,
+        };
         let handle = self.scroll_handle("accounts");
         let verified = self.has_verified_microsoft();
         let mode = self.ui.accounts_add_mode;
-        let mut column = div().flex().flex_col().gap(rem(16.)).w_full();
-        column = column.child(ui::page_header(
-            t::ACCOUNTS_TITLE,
-            Some("微软正版登录使用设备代码流程；离线与外置账户需要先完成微软正版验证。"),
-        ));
+        let mut column = div().flex().flex_col().gap(rem(theme::GROUP_GAP)).w_full();
         if let Some(warning) = self.secrets.warning_message() {
             column = column.child(ui::warning_box("accounts-no-keyring", warning));
         }
@@ -318,271 +314,299 @@ impl AppView {
             ));
         }
 
-        // Add-account panel driven by the sidebar's "添加账户" group.
+        // Add-account panel driven by the sidebar's add-account group.
         match mode {
             AccountsAddMode::None => {}
             AccountsAddMode::Microsoft => {
-                let mut card = ui::card("accounts-ms-card").p(rem(16.)).child(
-                    div()
-                        .flex()
-                        .flex_col()
-                        .gap(rem(8.))
-                        .child(
-                            div()
-                                .text_size(rem(18.))
-                                .font_weight(FontWeight::MEDIUM)
-                                .child(t::ACCOUNTS_MICROSOFT),
-                        )
-                        .child(ui::secondary(t::ACCOUNTS_MS_DESC)),
-                );
+                let mut tiles = vec![text_tile(
+                    "accounts-ms-desc",
+                    t!("accounts.microsoft"),
+                    t!("accounts.ms_desc"),
+                )];
                 if !self.client_id_configured {
-                    card = card.child(ui::warning_box(
-                        "accounts-ms-placeholder",
-                        t::CLIENT_ID_MISSING,
+                    tiles.push(raw_tile(
+                        "accounts-ms-placeholder-tile",
+                        div()
+                            .flex()
+                            .flex_col()
+                            .gap(rem(theme::SP8))
+                            .child(ui::warning_box(
+                                "accounts-ms-placeholder",
+                                t!("diagnostics.client_id_missing"),
+                            ))
+                            .child(ui::secondary(t!("diagnostics.client_id_placeholder"))),
                     ));
-                    card = card.child(ui::secondary(t::CLIENT_ID_PLACEHOLDER));
                 } else {
-                    card = card.child(ui::info_box(
-                        "accounts-ms-client",
-                        format!("Client ID 来源：{}", self.client_id_source),
+                    tiles.push(raw_tile(
+                        "accounts-ms-client-tile",
+                        ui::info_box(
+                            "accounts-ms-client",
+                            t!("accounts.client_id_source", arg0 = (self.client_id_source)),
+                        ),
                     ));
                 }
-                card = card.child(
-                    div().flex().gap(rem(8.)).child(
+                tiles.push(raw_tile(
+                    "accounts-ms-actions",
+                    div().flex().justify_end().child(
                         MaterialButton::new("accounts-ms-start")
                             .variant(ButtonVariant::Filled)
                             .icon(crate::app::symbol("login"))
                             .disabled(!self.client_id_configured)
-                            .child(t::ACCOUNTS_MS_LOGIN)
+                            .child(t!("accounts.ms_login"))
                             .on_click(cx.listener(|this, _, window, cx| {
                                 this.start_microsoft_login(window, cx);
                             })),
                     ),
-                );
-                column = column.child(card);
+                ));
+                column = column.child(section_group(t!("accounts.microsoft"), tiles));
             }
             AccountsAddMode::Offline => {
-                let mut card = ui::card("accounts-offline-card").p(rem(16.)).child(
-                    div().flex().flex_col().gap(rem(10.)).child(
-                        div()
-                            .text_size(rem(18.))
-                            .font_weight(FontWeight::MEDIUM)
-                            .child(t::ACCOUNTS_OFFLINE_TITLE),
-                    ),
-                );
                 if !verified {
-                    card = card.child(ui::warning_box(
+                    column = column.child(ui::warning_box(
                         "accounts-offline-blocked",
-                        t::LOGIN_BLOCKED_OFFLINE,
+                        t!("diagnostics.login_blocked_offline"),
                     ));
                 }
-                card = card
-                    .child(
-                        div()
-                            .flex()
-                            .gap(rem(8.))
-                            .flex_wrap()
-                            .child(div().w(px(220.)).child(text_field(
-                                "accounts-offline-name",
-                                self.inputs.entity("acct_offline_name"),
-                                t::ACCOUNTS_OFFLINE_NAME,
-                            )))
-                            .child(div().w(px(240.)).child(text_field(
-                                "accounts-offline-uuid",
-                                self.inputs.entity("acct_offline_uuid"),
-                                t::ACCOUNTS_OFFLINE_UUID,
-                            ))),
-                    )
-                    .child(
-                        MaterialButton::new("accounts-offline-create")
-                            .variant(ButtonVariant::Filled)
-                            .disabled(!verified)
-                            .child(t::ACCOUNTS_OFFLINE_CREATE)
-                            .on_click(cx.listener(|this, _, window, cx| {
-                                this.add_offline_account(window, cx);
-                            })),
-                    );
-                column = column.child(card);
-            }
-            AccountsAddMode::Authlib => {
-                let servers = self.ui.authlib.servers.clone();
-                let mut card = ui::card("accounts-authlib-card").p(rem(16.)).child(
+                let tile = form_tile(
+                    "accounts-offline-tile",
+                    t!("accounts.offline_title"),
+                    None,
                     div()
                         .flex()
                         .flex_col()
-                        .gap(rem(10.))
+                        .gap(rem(theme::SP12))
+                        .w_full()
                         .child(
                             div()
-                                .text_size(rem(18.))
-                                .font_weight(FontWeight::MEDIUM)
-                                .child(t::ACCOUNTS_AUTHLIB_TITLE),
+                                .flex()
+                                .items_end()
+                                .gap(rem(theme::SP8))
+                                .flex_wrap()
+                                .child(div().w(px(220.)).max_w_full().child(text_field(
+                                    "accounts-offline-name",
+                                    self.inputs.entity("acct_offline_name"),
+                                    t!("accounts.offline_name"),
+                                )))
+                                .child(div().w(px(240.)).max_w_full().child(text_field(
+                                    "accounts-offline-uuid",
+                                    self.inputs.entity("acct_offline_uuid"),
+                                    t!("accounts.offline_uuid"),
+                                ))),
                         )
-                        .child(ui::warning_box(
-                            "accounts-authlib-risk",
-                            t::ACCOUNTS_AUTHLIB_RISK,
-                        )),
+                        .child(
+                            MaterialButton::new("accounts-offline-create")
+                                .variant(ButtonVariant::Filled)
+                                .icon(crate::app::symbol("person_add"))
+                                .disabled(!verified)
+                                .child(t!("accounts.offline_create"))
+                                .on_click(cx.listener(|this, _, window, cx| {
+                                    this.add_offline_account(window, cx);
+                                })),
+                        ),
                 );
+                column = column.child(section_group(t!("accounts.offline_title"), vec![tile]));
+            }
+            AccountsAddMode::Authlib => {
+                let servers = self.ui.authlib.servers.clone();
                 if !verified {
-                    card = card.child(ui::warning_box(
+                    column = column.child(ui::warning_box(
                         "accounts-authlib-blocked",
-                        t::LOGIN_BLOCKED_OFFLINE,
+                        t!("diagnostics.login_blocked_offline"),
                     ));
                 }
-                card = card
-                    .child(
-                        div()
-                            .flex()
-                            .gap(rem(8.))
-                            .flex_wrap()
-                            .child(div().w(px(220.)).child(text_field(
-                                "accounts-authlib-name",
-                                self.inputs.entity("acct_authlib_name"),
-                                t::ACCOUNTS_AUTHLIB_NAME,
-                            )))
-                            .child(div().w(px(320.)).child(text_field(
-                                "accounts-authlib-url",
-                                self.inputs.entity("acct_authlib_url"),
-                                t::ACCOUNTS_AUTHLIB_URL,
-                            ))),
-                    )
-                    .child(
-                        MaterialButton::new("accounts-authlib-add")
-                            .variant(ButtonVariant::Filled)
-                            .disabled(!verified)
-                            .child(t::ACCOUNTS_AUTHLIB_ADD_BUTTON)
-                            .on_click(cx.listener(|this, _, window, cx| {
-                                this.add_authlib_server(window, cx);
-                            })),
-                    );
-                card = card.child(ui::section_title(t::ACCOUNTS_AUTHLIB_LIST));
-                if servers.is_empty() {
-                    card = card.child(ui::empty_state(
-                        "accounts-authlib-empty",
-                        t::ACCOUNTS_AUTHLIB_EMPTY,
-                    ));
-                } else {
-                    for (index, server) in servers.iter().enumerate() {
-                        let url = server.url.clone();
-                        card = card.child(
+                let add_tile = form_tile(
+                    "accounts-authlib-add-tile",
+                    t!("accounts.authlib_title"),
+                    Some(t!("accounts.authlib_risk")),
+                    div()
+                        .flex()
+                        .flex_col()
+                        .gap(rem(theme::SP12))
+                        .w_full()
+                        .child(
                             div()
                                 .flex()
-                                .items_center()
-                                .justify_between()
-                                .gap(rem(8.))
-                                .py(rem(4.))
-                                .child(
-                                    div()
-                                        .flex()
-                                        .flex_col()
-                                        .min_w_0()
-                                        .child(ui::label(server.name.clone()))
-                                        .child(ui::secondary(server.url.clone())),
-                                )
-                                .child(
-                                    div()
-                                        .flex()
-                                        .items_center()
-                                        .gap(rem(4.))
-                                        .child(
-                                            MaterialButton::new(("accounts-authlib-select", index))
-                                                .variant(ButtonVariant::Tonal)
-                                                .button_size(ButtonSize::Small)
-                                                .child("选择登录")
-                                                .on_click({
-                                                    let url = server.url.clone();
-                                                    cx.listener(move |this, _, _, cx| {
-                                                        this.ui.authlib_selected_server =
-                                                            Some(url.clone());
-                                                        cx.notify();
-                                                    })
-                                                }),
-                                        )
-                                        .child(
-                                            MaterialButton::new(("accounts-authlib-remove", index))
-                                                .variant(ButtonVariant::Text)
-                                                .tone(ButtonTone::Danger)
-                                                .child(t::REMOVE)
-                                                .on_click(cx.listener(move |this, _, _, cx| {
-                                                    this.remove_authlib_server(&url, cx);
-                                                })),
-                                        ),
-                                ),
-                        );
-                    }
-                }
+                                .items_end()
+                                .gap(rem(theme::SP8))
+                                .flex_wrap()
+                                .child(div().w(px(220.)).max_w_full().child(text_field(
+                                    "accounts-authlib-name",
+                                    self.inputs.entity("acct_authlib_name"),
+                                    t!("accounts.authlib_name"),
+                                )))
+                                .child(div().w(px(320.)).max_w_full().child(text_field(
+                                    "accounts-authlib-url",
+                                    self.inputs.entity("acct_authlib_url"),
+                                    t!("accounts.authlib_url"),
+                                ))),
+                        )
+                        .child(
+                            MaterialButton::new("accounts-authlib-add")
+                                .variant(ButtonVariant::Filled)
+                                .icon(crate::app::symbol("add"))
+                                .disabled(!verified)
+                                .child(t!("accounts.add_authlib"))
+                                .on_click(cx.listener(|this, _, window, cx| {
+                                    this.add_authlib_server(window, cx);
+                                })),
+                        ),
+                );
+                column = column.child(section_group(t!("accounts.authlib_title"), vec![add_tile]));
+
                 let selected_server = self
                     .ui
                     .authlib_selected_server
                     .clone()
                     .filter(|u| servers.iter().any(|s| &s.url == u))
                     .or_else(|| servers.first().map(|s| s.url.clone()));
+                if servers.is_empty() {
+                    column = column.child(section_group(
+                        t!("accounts.authlib_list"),
+                        vec![
+                            ItemRow::new("accounts-authlib-empty", t!("accounts.authlib_empty"))
+                                .leading(leading_icon("dns", false))
+                                .into_tile(),
+                        ],
+                    ));
+                } else {
+                    let mut rows = Vec::new();
+                    for (index, server) in servers.iter().enumerate() {
+                        let url = server.url.clone();
+                        let url_row = url.clone();
+                        let is_selected = selected_server.as_deref() == Some(url.as_str());
+                        let trailing = div()
+                            .flex()
+                            .items_center()
+                            .gap(rem(4.))
+                            .child(
+                                MaterialButton::new(("accounts-authlib-select", index))
+                                    .variant(if is_selected {
+                                        ButtonVariant::Tonal
+                                    } else {
+                                        ButtonVariant::Text
+                                    })
+                                    .button_size(ButtonSize::Small)
+                                    .child(t!("accounts.sign_in_method"))
+                                    .on_click(cx.listener({
+                                        let url = server.url.clone();
+                                        move |this, _, _, cx| {
+                                            this.ui.authlib_selected_server = Some(url.clone());
+                                            cx.notify();
+                                        }
+                                    })),
+                            )
+                            .child(
+                                MaterialButton::new(("accounts-authlib-remove", index))
+                                    .variant(ButtonVariant::Text)
+                                    .tone(ButtonTone::Danger)
+                                    .button_size(ButtonSize::Small)
+                                    .child(t!("common.remove"))
+                                    .on_click(cx.listener(move |this, _, _, cx| {
+                                        this.remove_authlib_server(&url, cx);
+                                    })),
+                            );
+                        rows.push(
+                            ItemRow::new(
+                                ElementId::Name(format!("accounts-authlib-row-{index}").into()),
+                                server.name.clone(),
+                            )
+                            .supporting(server.url.clone())
+                            .leading(leading_icon("dns", is_selected))
+                            .selected(is_selected)
+                            .trailing(trailing)
+                            .on_click(cx.listener(
+                                move |this, _, _, cx| {
+                                    this.ui.authlib_selected_server = Some(url_row.clone());
+                                    cx.notify();
+                                },
+                            )),
+                        );
+                    }
+                    column = column.child(section_group(
+                        t!("accounts.authlib_list"),
+                        rows.into_iter().map(ItemRow::into_tile).collect(),
+                    ));
+                }
+
                 if let Some(server_url) = selected_server {
-                    card = card
-                        .child(ui::divider())
-                        .child(ui::section_title(format!(
-                            "{}（{}）",
-                            t::ACCOUNTS_AUTHLIB_LOGIN, server_url
-                        )))
-                        .child(
+                    let title = t!(
+                        "common.value_paren",
+                        value = (t!("accounts.authlib_login")),
+                        detail = (server_url)
+                    );
+                    column = column.child(section_group(
+                        title,
+                        vec![form_tile(
+                            "accounts-authlib-login-tile",
+                            t!("accounts.authlib_login"),
+                            Some(t!("accounts.failed_sign_ins_never_save_passwords")),
                             div()
                                 .flex()
-                                .gap(rem(8.))
-                                .flex_wrap()
-                                .child(div().w(px(240.)).child(text_field(
-                                    "accounts-authlib-user",
-                                    self.inputs.entity("acct_authlib_user"),
-                                    t::ACCOUNTS_AUTHLIB_USER,
-                                )))
-                                .child(div().w(px(240.)).child(text_field(
-                                    "accounts-authlib-pass",
-                                    self.inputs.entity("acct_authlib_pass"),
-                                    t::ACCOUNTS_AUTHLIB_PASS,
-                                ))),
-                        )
-                        .child(
-                            MaterialButton::new("accounts-authlib-login")
-                                .variant(ButtonVariant::Filled)
-                                .icon(crate::app::symbol("login"))
-                                .disabled(!verified || self.ui.authlib_logging)
-                                .child(if self.ui.authlib_logging {
-                                    t::LOADING.to_string()
-                                } else {
-                                    t::ACCOUNTS_AUTHLIB_LOGIN.to_string()
-                                })
-                                .on_click(cx.listener(move |this, _, window, cx| {
-                                    this.authlib_login(server_url.clone(), window, cx);
-                                })),
-                        )
-                        .child(ui::secondary(
-                            "登录失败不会保存密码；外置账户令牌与微软账户一样存入系统密钥环（无密钥环时仅内存）。",
-                        ));
+                                .flex_col()
+                                .gap(rem(theme::SP12))
+                                .w_full()
+                                .child(
+                                    div()
+                                        .flex()
+                                        .items_end()
+                                        .gap(rem(theme::SP8))
+                                        .flex_wrap()
+                                        .child(div().w(px(240.)).max_w_full().child(text_field(
+                                            "accounts-authlib-user",
+                                            self.inputs.entity("acct_authlib_user"),
+                                            t!("accounts.authlib_user"),
+                                        )))
+                                        .child(div().w(px(240.)).max_w_full().child(text_field(
+                                            "accounts-authlib-pass",
+                                            self.inputs.entity("acct_authlib_pass"),
+                                            t!("accounts.authlib_pass"),
+                                        ))),
+                                )
+                                .child(
+                                    MaterialButton::new("accounts-authlib-login")
+                                        .variant(ButtonVariant::Filled)
+                                        .icon(crate::app::symbol("login"))
+                                        .disabled(!verified || self.ui.authlib_logging)
+                                        .child(if self.ui.authlib_logging {
+                                            t!("common.loading").to_string()
+                                        } else {
+                                            t!("accounts.authlib_login").to_string()
+                                        })
+                                        .on_click(cx.listener(move |this, _, window, cx| {
+                                            this.authlib_login(server_url.clone(), window, cx);
+                                        })),
+                                ),
+                        )],
+                    ));
                 }
-                card = card
-                    .child(ui::divider())
-                    .child(ui::section_title(t::ACCOUNTS_AUTHLIB_INJECTOR))
-                    .child(ui::secondary(t::ACCOUNTS_AUTHLIB_INJECTOR_HINT))
-                    .child(
+
+                column = column.child(section_group(
+                    t!("accounts.authlib_injector"),
+                    vec![form_tile(
+                        "accounts-authlib-injector-tile",
+                        t!("accounts.authlib_injector"),
+                        Some(t!("accounts.authlib_injector_hint")),
                         div()
                             .flex()
                             .items_end()
-                            .gap(rem(8.))
+                            .gap(rem(theme::SP8))
                             .flex_wrap()
                             .child(div().flex_1().min_w(px(240.)).child(text_field(
                                 "accounts-authlib-injector",
                                 self.inputs.entity("acct_authlib_injector"),
-                                t::ACCOUNTS_AUTHLIB_INJECTOR,
+                                t!("accounts.authlib_injector"),
                             )))
                             .child(
                                 MaterialButton::new("accounts-authlib-save-injector")
                                     .variant(ButtonVariant::Tonal)
                                     .icon(crate::app::symbol("save"))
-                                    .child(t::SAVE)
+                                    .child(t!("common.save"))
                                     .on_click(cx.listener(|this, _, window, cx| {
                                         this.save_authlib_injector(window, cx)
                                     })),
                             ),
-                    );
-                column = column.child(card);
+                    )],
+                ));
             }
         }
 
@@ -592,87 +616,59 @@ impl AppView {
             .current_account
             .clone()
             .or_else(|| accounts.first().map(|a| a.id.clone()));
-        column = column.child(ui::section_title("已保存账户"));
         if accounts.is_empty() {
-            column = column.child(ui::empty_state("accounts-empty", t::ACCOUNTS_EMPTY));
+            column = column.child(section_group(
+                t!("accounts.saved"),
+                vec![
+                    ItemRow::new("accounts-empty", t!("accounts.empty"))
+                        .leading(leading_icon("group", false))
+                        .into_tile(),
+                ],
+            ));
         } else {
+            let mut rows: Vec<ItemRow> = Vec::new();
             for (index, account) in accounts.iter().enumerate() {
                 let is_current = current.as_deref() == Some(account.id.as_str());
-                let id = account.id.clone();
-                let id_current = id.clone();
-                let id_refresh = id.clone();
-                let id_remove = id.clone();
+                let id_current = account.id.clone();
+                let id_refresh = account.id.clone();
+                let id_remove = account.id.clone();
+                let id_skin = account.id.clone();
                 let short_uuid: String = account.uuid.chars().take(8).collect();
                 let monogram: String = account.username.chars().take(1).collect();
-                let mut row = div()
-                    .flex()
-                    .items_center()
-                    .gap(rem(12.))
-                    .p(rem(12.))
-                    .rounded(RADIUS_CARD)
-                    .bg(color(if is_current {
-                        ColorRole::PRIMARY_CONTAINER
-                    } else {
-                        ColorRole::SURFACE_CONTAINER
-                    }))
-                    .child(
+                let skin_label = skin_model_label(&account.skin_model);
+                let meta = t!(
+                    "accounts.uuid_line",
+                    kind = (account.kind_label()),
+                    uuid = (short_uuid),
+                    skin = (skin_label)
+                );
+                let next_model = if account.skin_model.eq_ignore_ascii_case("slim") {
+                    "classic"
+                } else {
+                    "slim"
+                };
+                let mut actions = div().flex().items_center().gap(rem(4.)).flex_wrap();
+                if is_current {
+                    actions = actions.child(
                         div()
-                            .size(px(40.))
+                            .px(rem(8.))
+                            .py(px(2.))
                             .rounded_full()
-                            .flex()
-                            .items_center()
-                            .justify_center()
-                            .bg(color(ColorRole::PRIMARY))
-                            .text_color(color(ColorRole::ON_PRIMARY))
-                            .font_weight(FontWeight::BOLD)
-                            .child(monogram),
-                    )
-                    .child(
-                        div()
-                            .flex()
-                            .flex_col()
-                            .flex_1()
-                            .min_w_0()
-                            .child(
-                                div()
-                                    .flex()
-                                    .items_center()
-                                    .gap(rem(8.))
-                                    .child(
-                                        div()
-                                            .text_size(rem(15.))
-                                            .font_weight(FontWeight::MEDIUM)
-                                            .child(account.username.clone()),
-                                    )
-                                    .when(is_current, |d| {
-                                        d.child(
-                                            div()
-                                                .px(rem(8.))
-                                                .py(px(2.))
-                                                .rounded_full()
-                                                .bg(color(ColorRole::PRIMARY))
-                                                .text_color(color(ColorRole::ON_PRIMARY))
-                                                .text_size(rem(11.))
-                                                .child(t::ACCOUNTS_CURRENT),
-                                        )
-                                    }),
-                            )
-                            .child(ui::secondary(format!(
-                                "{} · UUID {short_uuid}… · {}",
-                                account.kind_label(),
-                                if account.skin_model.is_empty() {
-                                    "classic"
-                                } else {
-                                    account.skin_model.as_str()
-                                }
-                            ))),
+                            .bg(color(if is_current {
+                                ColorRole::SURFACE
+                            } else {
+                                ColorRole::SECONDARY_CONTAINER
+                            }))
+                            .text_color(color(ColorRole::ON_SECONDARY_CONTAINER))
+                            .text_size(rem(11.))
+                            .child(t!("accounts.current")),
                     );
-                if !is_current {
-                    row = row.child(
+                } else {
+                    actions = actions.child(
                         MaterialButton::new(("accounts-switch", index))
                             .variant(ButtonVariant::Tonal)
                             .button_size(ButtonSize::Small)
-                            .child(t::ACCOUNTS_SWITCH)
+                            .child(t!("accounts.switch"))
                             .on_click(cx.listener(move |this, _, _, cx| {
                                 this.current_account = Some(id_current.clone());
                                 this.save_accounts(cx);
@@ -681,24 +677,14 @@ impl AppView {
                     );
                 }
                 if account.kind == AccountKind::Offline {
-                    let id_skin = id.clone();
-                    let next_model = if account.skin_model == "slim" {
-                        "classic"
-                    } else {
-                        "slim"
-                    };
-                    row = row.child(
+                    actions = actions.child(
                         MaterialButton::new(("accounts-skin-model", index))
                             .variant(ButtonVariant::Text)
                             .button_size(ButtonSize::Small)
-                            .child(format!(
-                                "{}：{}",
-                                t::ACCOUNTS_SKIN_MODEL,
-                                if account.skin_model == "slim" {
-                                    "Slim"
-                                } else {
-                                    "Classic"
-                                }
+                            .child(t!(
+                                "common.label_value",
+                                label = (t!("accounts.skin_model")),
+                                value = (skin_label)
                             ))
                             .on_click(cx.listener(move |this, _, _, cx| {
                                 if let Some(a) = this.accounts.iter_mut().find(|a| a.id == id_skin)
@@ -711,53 +697,76 @@ impl AppView {
                     );
                 }
                 if account.is_microsoft() {
-                    row = row.child(
+                    actions = actions.child(
                         MaterialButton::new(("accounts-refresh", index))
                             .variant(ButtonVariant::Text)
                             .button_size(ButtonSize::Small)
-                            .child(t::ACCOUNTS_REFRESH)
+                            .child(t!("common.refresh"))
                             .on_click(cx.listener(move |this, _, _, cx| {
                                 this.refresh_account(&id_refresh, cx);
                             })),
                     );
                 }
-                row = row.child(
+                actions = actions.child(
                     MaterialButton::new(("accounts-remove", index))
                         .variant(ButtonVariant::Text)
                         .tone(ButtonTone::Danger)
                         .button_size(ButtonSize::Small)
-                        .child(t::ACCOUNTS_REMOVE)
+                        .child(t!("common.delete"))
                         .on_click(cx.listener(move |this, _, _, cx| {
                             this.remove_account(&id_remove, cx);
                         })),
                 );
-                column = column.child(ui::card(("account-card", index)).p(rem(4.)).child(row));
-                let _ = id;
+                rows.push(
+                    ItemRow::new(
+                        ElementId::Name(format!("account-row-{}", account.id).into()),
+                        account.username.clone(),
+                    )
+                    .supporting(meta)
+                    .leading(leading_monogram(monogram, is_current))
+                    .selected(is_current)
+                    .trailing(actions)
+                    .on_click(cx.listener({
+                        let id = account.id.clone();
+                        move |this, _, _, cx| {
+                            this.current_account = Some(id.clone());
+                            this.save_accounts(cx);
+                            cx.notify();
+                        }
+                    })),
+                );
             }
+            column = column.child(section_group(
+                t!("accounts.saved"),
+                rows.into_iter().map(ItemRow::into_tile).collect(),
+            ));
         }
         let preview_account = self.selected_account().cloned();
-        let mut skin_card = ui::card("accounts-skin-card")
-            .p(rem(16.))
-            .flex()
-            .flex_col()
-            .gap(rem(8.))
-            .child(ui::section_title(t::ACCOUNTS_SKIN_PREVIEW));
+        let mut skin_tiles = Vec::new();
         if let Some(account) = &preview_account {
-            let mut preview_row = div().flex().items_center().gap(rem(12.)).child(
+            let mut preview_row = div()
+                .flex()
+                .items_center()
+                .gap(rem(theme::SP12))
+                .w_full()
+                .min_w_0();
+            let model = skin_model_label(&account.skin_model);
+            preview_row = preview_row.child(
                 div()
                     .flex()
                     .flex_col()
+                    .gap(rem(2.))
                     .flex_1()
                     .min_w_0()
-                    .child(ui::label(account.username.clone()))
-                    .child(ui::secondary(format!(
-                        "{} · 皮肤模型：{}",
-                        account.kind_label(),
-                        if account.skin_model.is_empty() {
-                            "classic"
-                        } else {
-                            account.skin_model.as_str()
-                        }
+                    .child(ui::styled(
+                        crate::theme::BODY_LARGE,
+                        ColorRole::ON_SURFACE,
+                        account.username.clone(),
+                    ))
+                    .child(ui::secondary(t!(
+                        "accounts.skin_model_2",
+                        arg0 = (account.kind_label()),
+                        arg1 = (model)
                     ))),
             );
             if let Some(path) = &account.skin_path
@@ -767,6 +776,7 @@ impl AppView {
                     div()
                         .w(px(56.))
                         .h(px(112.))
+                        .flex_shrink_0()
                         .rounded(RADIUS_CARD)
                         .overflow_hidden()
                         .bg(color(ColorRole::SURFACE_CONTAINER_HIGHEST))
@@ -778,44 +788,48 @@ impl AppView {
                         ),
                 );
             }
-            skin_card = skin_card.child(preview_row);
+            skin_tiles.push(raw_tile("accounts-skin-preview-tile", preview_row));
         }
-        skin_card = skin_card
-            .child(
-                div()
-                    .flex()
-                    .items_end()
-                    .gap(rem(8.))
-                    .flex_wrap()
-                    .child(
-                        div().flex_1().min_w(px(240.)).child(text_field(
-                            "accounts-skin-path",
-                            self.inputs.entity("acct_skin_path"),
-                            t::ACCOUNTS_SKIN_PATH,
-                        )),
-                    )
-                    .child(
-                        MaterialButton::new("accounts-skin-apply")
-                            .variant(ButtonVariant::Tonal)
-                            .icon(crate::app::symbol("palette"))
-                            .child(t::ACCOUNTS_SKIN_APPLY)
-                            .on_click(cx.listener(|this, _, window, cx| {
-                                this.apply_offline_skin(window, cx)
-                            })),
-                    ),
-            )
-            .child(ui::secondary(
-                "离线皮肤仅作为本地 PNG 预览与模型选择（Classic/Slim）；不会上传到任何服务器。微软/外置账户皮肤由官方或认证服务器档案管理。",
-            ));
-        column = column.child(skin_card);
+        skin_tiles.push(form_tile(
+            "accounts-skin-path-tile",
+            t!("accounts.skin_path"),
+            Some(t!("accounts.offline_skins_are_local_png_previews")),
+            div()
+                .flex()
+                .items_end()
+                .gap(rem(theme::SP8))
+                .flex_wrap()
+                .child(div().flex_1().min_w(px(240.)).child(text_field(
+                    "accounts-skin-path",
+                    self.inputs.entity("acct_skin_path"),
+                    t!("accounts.skin_path"),
+                )))
+                .child(
+                    MaterialButton::new("accounts-skin-apply")
+                        .variant(ButtonVariant::Tonal)
+                        .icon(crate::app::symbol("palette"))
+                        .child(t!("accounts.skin_apply"))
+                        .on_click(
+                            cx.listener(|this, _, window, cx| this.apply_offline_skin(window, cx)),
+                        ),
+                ),
+        ));
+        column = column.child(section_group(t!("accounts.skin_preview"), skin_tiles));
         let content = crate::pages::page_column(cx, false, column);
         let _ = window;
         div()
             .size_full()
             .flex()
             .flex_col()
-            .bg(color(ColorRole::SURFACE))
             .child(scroll_page("accounts-scroll", handle, content))
             .into_any_element()
+    }
+}
+
+fn skin_model_label(model: &str) -> String {
+    if model.eq_ignore_ascii_case("slim") {
+        t!("accounts.skin_slim")
+    } else {
+        t!("accounts.skin_classic")
     }
 }

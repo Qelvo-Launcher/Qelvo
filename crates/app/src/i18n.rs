@@ -1,547 +1,258 @@
-//! 全部界面文案集中在此处，便于以后增加其他语言。
-#![allow(dead_code)]
+//! Language catalog helpers. All user-facing strings live in
+//! `locales/{en,zh-CN}.json` at the workspace root and are translated at compile time by
+//! `rust-i18n` through the `t!` macro below.
 
-pub const APP_NAME: &str = "Qelvo";
-pub const APP_TAGLINE: &str = "Minecraft Java 版启动器";
+/// Translate a catalog key into the active interface language, returning an
+/// owned `String` so callers can freely store it in UI models, errors and
+/// formatted messages.
+#[macro_export]
+macro_rules! t {
+    ($($arg:tt)*) => {
+        ::std::borrow::Cow::into_owned(rust_i18n::t!($($arg)*))
+    };
+}
 
-// 通用
-pub const BACK: &str = "返回";
-pub const CLOSE: &str = "关闭";
-pub const CANCEL: &str = "取消";
-pub const CONFIRM: &str = "确认";
-pub const SAVE: &str = "保存";
-pub const APPLY: &str = "应用";
-pub const RETRY: &str = "重试";
-pub const REFRESH: &str = "刷新";
-pub const ADD: &str = "添加";
-pub const DELETE: &str = "删除";
-pub const REMOVE: &str = "移除";
-pub const COPY: &str = "复制";
-pub const OPEN: &str = "打开";
-pub const SEARCH: &str = "搜索";
-pub const LOADING: &str = "加载中…";
-pub const EMPTY: &str = "暂无内容";
-pub const OFFLINE: &str = "当前离线：正在使用本地缓存，需要网络的操作可能不可用。";
-pub const ERROR_PREFIX: &str = "出错";
-pub const BLOCKED: &str = "受阻";
-pub const DONE: &str = "完成";
-pub const UNVERIFIED: &str = "未验证";
-pub const ALL: &str = "全部";
-pub const NONE: &str = "无";
-pub const RESET: &str = "重置";
-pub const SELECT: &str = "选择";
-pub const CONFIRM_DELETE: &str = "确认删除";
-pub const MOVE_TO_TRASH_HINT: &str = "文件会先移到回收站/备份目录，可恢复。";
-pub const SOURCE_PATH: &str = "来源路径";
-pub const MINIMIZE: &str = "最小化";
-pub const MAXIMIZE: &str = "最大化";
-pub const RESTORE: &str = "还原";
+/// Supported interface languages in display order. The tag is the locale ID
+/// used by `rust_i18n::set_locale` and the file stem in `locales/`.
+pub const LANGUAGES: &[&str] = &["en", "zh-CN"];
 
-// 诊断与提示
-pub const NO_KEYRING_TITLE: &str = "系统密钥环不可用";
-pub const NO_KEYRING_BODY: &str = "未检测到系统密钥环服务：登录状态只保存在本次运行的内存中，关闭启动器后需要重新登录。不会退回明文保存。";
-pub const CLIENT_ID_MISSING: &str = "尚未配置 Microsoft Client ID。请先按 docs/AZURE_SETUP.md 注册应用并填写 Client ID，再添加微软账户。";
-pub const CLIENT_ID_PLACEHOLDER: &str =
-    "未配置 Client ID（占位状态：登录按钮不会调用真实微软服务）";
-pub const CURSEFORGE_BLOCKED: &str = "CurseForge 需要你自行申请 API Key。请设置环境变量 QELVO_CURSEFORGE_API_KEY 或在设置中填写后重试；本启动器不内置他人的 Key。";
-pub const MODRINTH_ZH_BLOCKED: &str =
-    "中文名搜索受阻：需要许可证允许的中文名映射数据源，当前未提供；请使用英文名或项目 ID 搜索。";
-pub const UPDATE_BLOCKED: &str =
-    "更新检查受阻：尚未配置发布渠道与签名公钥，不会下载或安装任何未验签的更新。";
-pub const TERRACOTTA_BLOCKED: &str = "多人联机（陶瓦）功能需要引入第三方程序。请先由项目所有者确认其来源、许可证和风险后再决定是否加入；本启动器不会自动下载或执行第三方程序。";
-pub const LOGIN_REQUIRED: &str =
-    "请先添加并登录一个账户（需要已验证的微软账户才能添加离线/外置账户）。";
-pub const LOGIN_BLOCKED_OFFLINE: &str =
-    "添加离线账户或认证服务器前，必须先用微软账户验证过游戏所有权。";
+/// Normalize any persisted language tag (for example legacy `zh_CN` or
+/// `zh`) to a supported locale ID, falling back to English.
+pub fn normalize_language(tag: &str) -> &'static str {
+    let norm = tag.trim().to_ascii_lowercase().replace('_', "-");
+    if norm.starts_with("zh") {
+        "zh-CN"
+    } else {
+        "en"
+    }
+}
 
-// 标题栏
-pub const TITLE_DOWNLOADS: &str = "下载任务";
-pub const TITLE_LOG: &str = "游戏日志";
-pub const TITLE_LOGIN: &str = "微软登录";
-pub const TITLE_CONFIRM: &str = "请确认";
+/// Switch the active locale. Returns the normalized locale ID.
+pub fn set_language(tag: &str) -> &'static str {
+    let normalized = normalize_language(tag);
+    rust_i18n::set_locale(normalized);
+    normalized
+}
 
-// 首页
-pub const HOME_ACCOUNT: &str = "账户";
-pub const HOME_CURRENT_ACCOUNT: &str = "当前账户";
-pub const HOME_INSTANCE: &str = "实例";
-pub const HOME_CURRENT_INSTANCE: &str = "当前实例";
-pub const HOME_INSTANCE_LIST: &str = "实例列表";
-pub const HOME_DOWNLOAD: &str = "下载";
-pub const HOME_GENERAL: &str = "通用";
-pub const HOME_SETTINGS: &str = "设置";
-pub const HOME_MULTIPLAYER: &str = "多人联机";
-pub const HOME_FEEDBACK: &str = "反馈";
-pub const HOME_NO_ACCOUNT: &str = "未登录";
-pub const HOME_NO_INSTANCE: &str = "无实例";
-pub const HOME_LOGIN: &str = "登录账户";
-pub const HOME_INSTALL_GAME: &str = "安装游戏";
-pub const HOME_LAUNCH: &str = "启动游戏";
-pub const HOME_DOWNLOADING: &str = "下载中";
-pub const HOME_RUNNING: &str = "运行中";
-pub const HOME_SWITCH_INSTANCE: &str = "切换实例";
-pub const HOME_BACKGROUND_HINT: &str = "背景与信息保持简洁";
-pub const HOME_RUNNING_HINT: &str = "游戏正在运行，可在日志窗口查看输出。";
-pub const HOME_EMPTY_HINT: &str = "首次使用：先登录账户，再安装或选择一个游戏实例。";
-pub const HOME_OPEN_LOG: &str = "打开日志";
+/// Native display name for a supported locale tag, always shown in that
+/// language so users can find their way back regardless of the active locale.
+pub fn language_native_name(tag: &str) -> String {
+    match normalize_language(tag) {
+        "zh-CN" => crate::t!("language.native_zh_cn"),
+        _ => crate::t!("language.native_en"),
+    }
+}
 
-// 账户
-pub const ACCOUNTS_TITLE: &str = "账户列表";
-pub const ACCOUNTS_GROUP: &str = "添加账户";
-pub const ACCOUNTS_MICROSOFT: &str = "微软";
-pub const ACCOUNTS_OFFLINE: &str = "离线";
-pub const ACCOUNTS_AUTHLIB: &str = "认证服务器";
-pub const ACCOUNTS_ADD_AUTHLIB: &str = "添加认证服务器";
-pub const ACCOUNTS_SAVED: &str = "已保存账户";
-pub const ACCOUNTS_EMPTY: &str =
-    "还没有账户。点击“微软”使用设备代码登录，或按 docs/AZURE_SETUP.md 配置 Client ID。";
-pub const ACCOUNTS_CURRENT: &str = "当前";
-pub const ACCOUNTS_SWITCH: &str = "设为当前";
-pub const ACCOUNTS_REFRESH: &str = "刷新";
-pub const ACCOUNTS_REMOVE: &str = "删除";
-pub const ACCOUNTS_KIND_MSA: &str = "微软正版";
-pub const ACCOUNTS_KIND_OFFLINE: &str = "离线账户";
-pub const ACCOUNTS_KIND_AUTHLIB: &str = "外置登录";
-pub const ACCOUNTS_SKIN_PREVIEW: &str = "皮肤预览";
-pub const ACCOUNTS_SKIN_MODEL: &str = "皮肤模型";
-pub const ACCOUNTS_OFFLINE_TITLE: &str = "添加离线账户";
-pub const ACCOUNTS_OFFLINE_NAME: &str = "玩家名称";
-pub const ACCOUNTS_OFFLINE_NAME_PH: &str = "输入 3–16 位英文/数字/下划线";
-pub const ACCOUNTS_OFFLINE_UUID: &str = "自定义 UUID（可选）";
-pub const ACCOUNTS_OFFLINE_UUID_PH: &str = "留空则按离线规则生成";
-pub const ACCOUNTS_OFFLINE_CREATE: &str = "创建离线账户";
-pub const ACCOUNTS_AUTHLIB_TITLE: &str = "外置登录（authlib-injector）";
-pub const ACCOUNTS_AUTHLIB_NAME: &str = "认证服务器名称";
-pub const ACCOUNTS_AUTHLIB_NAME_PH: &str = "例如：我的认证服务器";
-pub const ACCOUNTS_AUTHLIB_URL: &str = "认证服务器地址";
-pub const ACCOUNTS_AUTHLIB_URL_PH: &str = "https://example.com/api/yggdrasil";
-pub const ACCOUNTS_AUTHLIB_ADD_BUTTON: &str = "添加认证服务器";
-pub const ACCOUNTS_AUTHLIB_LIST: &str = "已添加的认证服务器";
-pub const ACCOUNTS_AUTHLIB_EMPTY: &str = "尚未添加认证服务器。";
-pub const ACCOUNTS_AUTHLIB_RISK: &str = "认证服务器是你主动添加的第三方服务；请确认其来源可信。";
-pub const ACCOUNTS_MS_LOGIN: &str = "开始微软登录";
-pub const ACCOUNTS_MS_DESC: &str =
-    "使用微软设备代码流程：启动器显示短代码，你在浏览器输入代码并登录。";
-pub const ACCOUNTS_DEVICE_CODE: &str = "设备代码";
-pub const ACCOUNTS_DEVICE_COPY: &str = "复制代码";
-pub const ACCOUNTS_DEVICE_OPEN: &str = "打开浏览器";
-pub const ACCOUNTS_DEVICE_WAIT: &str = "等待你在浏览器中完成登录…";
-pub const ACCOUNTS_DEVICE_COPIED: &str = "代码已复制";
-pub const ACCOUNTS_DEVICE_EXPIRED: &str = "设备代码已过期，请重新开始登录。";
-pub const ACCOUNTS_REFRESH_OK: &str = "账户令牌已刷新";
-pub const ACCOUNTS_REMOVED: &str = "账户已删除";
+#[cfg(test)]
+mod tests {
+    use serde_json::Value;
+    use std::collections::BTreeMap;
 
-// 实例列表 / 实例管理
-pub const INSTANCES_TITLE: &str = "实例列表";
-pub const INSTANCES_FOLDERS: &str = "游戏文件夹";
-pub const INSTANCES_ADD_FOLDER: &str = "添加游戏文件夹";
-pub const INSTANCES_GLOBAL_SETTINGS: &str = "全局游戏设置";
-pub const INSTANCES_EMPTY: &str = "还没有实例。先在“下载”中安装一个游戏版本，或在实例管理中创建。";
-pub const INSTANCES_EMPTY_FOLDER: &str = "此游戏文件夹还没有实例。";
-pub const INSTANCES_DEFAULT_FOLDER: &str = "默认文件夹";
-pub const INSTANCES_ISOLATION: &str = "版本隔离";
-pub const INSTANCES_NEW_NAME_PH: &str = "新实例名称";
-pub const INSTANCES_CREATE_FROM_VERSION: &str = "从版本创建实例";
-pub const INSTANCES_SEARCH_PH: &str = "搜索实例名称或版本";
-pub const INSTANCES_LAST_PLAYED: &str = "上次启动";
-pub const INSTANCES_NEVER: &str = "从未";
-pub const INSTANCES_FOLDER_PATH: &str = "文件夹路径";
-pub const INSTANCES_FOLDER_NAME: &str = "文件夹名称";
-pub const INSTANCES_FOLDER_NAME_PH: &str = "例如：主游戏目录";
-pub const INSTANCES_FOLDER_PATH_PH: &str = "绝对路径或相对路径";
-pub const INSTANCES_ADD_FOLDER_BUTTON: &str = "添加文件夹";
-pub const INSTANCES_ISOLATION_NONE: &str = "不隔离";
-pub const INSTANCES_ISOLATION_ALL: &str = "全部隔离";
-pub const INSTANCES_ISOLATION_MODDED: &str = "仅模组实例";
+    static LOCALE_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
-pub const MANAGE_TITLE: &str = "实例管理";
-pub const MANAGE_GAME_SETTINGS: &str = "游戏设置";
-pub const MANAGE_AUTO_INSTALL: &str = "自动安装";
-pub const MANAGE_MODS: &str = "模组";
-pub const MANAGE_RESOURCEPACKS: &str = "资源包";
-pub const MANAGE_WORLDS: &str = "世界";
-pub const MANAGE_SCHEMATICS: &str = "原理图";
-pub const MANAGE_UPDATE_MODPACK: &str = "更新整合包";
-pub const MANAGE_TEST_GAME: &str = "测试游戏";
-pub const MANAGE_BROWSE: &str = "浏览";
-pub const MANAGE_MANAGE: &str = "管理";
-pub const MANAGE_GEN_SCRIPT: &str = "生成启动脚本";
-pub const MANAGE_RENAME: &str = "重命名";
-pub const MANAGE_COPY: &str = "复制实例";
-pub const MANAGE_DELETE: &str = "删除实例";
-pub const MANAGE_EXPORT_MODPACK: &str = "导出整合包";
-pub const MANAGE_SCREENSHOTS: &str = "截图";
-pub const MANAGE_SERVERS: &str = "服务器";
-pub const MANAGE_UPDATE_ASSETS: &str = "更新资源索引";
-pub const MANAGE_CLEAN: &str = "清理日志";
-pub const MANAGE_OPEN_FOLDER: &str = "打开游戏目录";
-pub const MANAGE_SET_ICON: &str = "设置图标";
-pub const MANAGE_INHERIT_PRESET: &str = "继承全局预设";
-pub const MANAGE_OVERRIDE: &str = "独立覆盖";
-pub const MANAGE_OVERRIDDEN: &str = "已覆盖";
-pub const MANAGE_OVERRIDE_HINT: &str = "实例覆盖项（恢复继承后使用预设值）";
-pub const MANAGE_MEMORY: &str = "内存";
-pub const MANAGE_MEMORY_AUTO: &str = "自动";
-pub const MANAGE_MEMORY_MANUAL: &str = "手动";
-pub const MANAGE_MEMORY_MB: &str = "内存（MiB）";
-pub const MANAGE_JAVA: &str = "Java";
-pub const MANAGE_JAVA_AUTO: &str = "自动选择";
-pub const MANAGE_VISIBILITY: &str = "启动器可见性";
-pub const MANAGE_WINDOW: &str = "窗口";
-pub const MANAGE_WINDOW_MODE: &str = "窗口模式";
-pub const MANAGE_WINDOW_SIZE: &str = "窗口分辨率";
-pub const MANAGE_LANGUAGE: &str = "游戏语言";
-pub const MANAGE_SHOW_LOG: &str = "显示游戏日志";
-pub const MANAGE_DEBUG_LOG: &str = "调试日志";
-pub const MANAGE_INTEGRITY: &str = "完整性检查";
-pub const MANAGE_QUICK_PLAY: &str = "快速游玩";
-pub const MANAGE_QUICK_PLAY_SINGLE: &str = "单人世界";
-pub const MANAGE_QUICK_PLAY_SERVER: &str = "服务器";
-pub const MANAGE_QUICK_PLAY_REALMS: &str = "Realms";
-pub const MANAGE_ADVANCED: &str = "高级";
-pub const MANAGE_RUN_PATH: &str = "运行路径";
-pub const MANAGE_GAME_ARGS: &str = "游戏参数";
-pub const MANAGE_ENV: &str = "环境变量";
-pub const MANAGE_PRIORITY: &str = "进程优先级";
-pub const MANAGE_JVM_ARGS: &str = "JVM 参数";
-pub const MANAGE_PRE_CMD: &str = "启动前命令";
-pub const MANAGE_POST_CMD: &str = "结束后命令";
-pub const MANAGE_WRAPPER_CMD: &str = "包装命令";
-pub const MANAGE_GRAPHICS: &str = "图形";
-pub const MANAGE_GRAPHICS_API: &str = "图形接口";
-pub const MANAGE_RENDERER: &str = "渲染器";
-pub const MANAGE_HIGH_PERF_GPU: &str = "优先高性能 GPU";
-pub const MANAGE_GRAPHICS_UNSUPPORTED: &str =
-    "该版本主要支持 OpenGL；Vulkan 支持取决于版本与驱动。";
-pub const MANAGE_AUTO_INSTALL_TITLE: &str = "自动安装加载器与配套项";
-pub const MANAGE_LOADER_KIND: &str = "加载器";
-pub const MANAGE_LOADER_VERSION: &str = "加载器版本";
-pub const MANAGE_FETCH_VERSIONS: &str = "获取可用版本";
-pub const MANAGE_INSTALL_LOADER: &str = "安装加载器";
-pub const MANAGE_COMPANIONS: &str = "配套项";
-pub const MANAGE_INSTALL_COMPANION: &str = "安装配套项";
-pub const MANAGE_LOCAL_INSTALLER: &str = "从本地安装包安装或升级";
-pub const MANAGE_LOCAL_INSTALLER_PH: &str = "本地安装包路径（.jar/.zip）";
-pub const MANAGE_INSTALL_LOCAL: &str = "校验并安装本地文件";
-pub const MANAGE_INSTALL_WARNING: &str =
-    "Forge/NeoForge 安装器会运行官方安装器；OptiFine/LiteLoader 需你自行提供官方文件。";
-pub const MANAGE_INSTALL_STATE_EMPTY: &str = "点击“获取可用版本”加载官方版本列表。";
-pub const MANAGE_INSTALL_STATE_EMPTY_AFTER: &str = "没有可用版本。";
-pub const MANAGE_MODS_TITLE: &str = "模组与资源包";
-pub const MANAGE_CONTENT_SEARCH_PH: &str = "搜索文件名或模组名";
-pub const MANAGE_CONTENT_ADD: &str = "添加文件";
-pub const MANAGE_CONTENT_ADD_PH: &str = "本地文件路径（支持拖放）";
-pub const MANAGE_CONTENT_EMPTY: &str = "这里还没有内容。可以把文件拖到窗口或输入本地路径添加。";
-pub const MANAGE_CONTENT_TOGGLE: &str = "启用/禁用";
-pub const MANAGE_CONTENT_DELETE: &str = "移至回收站";
-pub const MANAGE_CONTENT_BATCH_ENABLE: &str = "批量启用";
-pub const MANAGE_CONTENT_BATCH_DISABLE: &str = "批量禁用";
-pub const MANAGE_CONTENT_SELECT_ALL: &str = "全选";
-pub const MANAGE_CONTENT_BACKUPS: &str = "最近备份";
-pub const MANAGE_CONTENT_RESTORE: &str = "恢复";
-pub const MANAGE_CONTENT_CHECK_UPDATES: &str = "检查更新";
-pub const MANAGE_CONTENT_CHECK_UPDATES_BLOCKED: &str =
-    "请到下载中心对应项目页检查更新或重新安装新版本。";
-pub const MANAGE_WORLDS_TITLE: &str = "世界列表";
-pub const MANAGE_WORLDS_EMPTY: &str = "还没有世界。启动游戏创建世界后，或导入一个世界压缩包。";
-pub const MANAGE_WORLDS_IMPORT: &str = "导入世界";
-pub const MANAGE_WORLDS_IMPORT_PH: &str = "世界压缩包路径";
-pub const MANAGE_WORLDS_BACKUP: &str = "创建备份";
-pub const MANAGE_WORLDS_OPEN_MANAGE: &str = "世界管理";
-pub const MANAGE_SCHEMATICS_TITLE: &str = "原理图";
-pub const MANAGE_SCHEMATICS_EMPTY: &str = "还没有原理图。支持 .schem、.nbt、.litematic 信息读取。";
-pub const MANAGE_SCHEMATICS_NEW_FOLDER: &str = "新建文件夹";
-pub const MANAGE_SCHEMATICS_FOLDER_NAME_PH: &str = "文件夹名称";
-pub const MANAGE_SCHEMATICS_MOVE: &str = "移动到…";
+    fn flatten(prefix: &str, value: &Value, out: &mut BTreeMap<String, String>) {
+        match value {
+            Value::Object(map) => {
+                for (key, child) in map {
+                    let path = if prefix.is_empty() {
+                        key.clone()
+                    } else {
+                        format!("{prefix}.{key}")
+                    };
+                    flatten(&path, child, out);
+                }
+            }
+            Value::String(text) => {
+                out.insert(prefix.to_string(), text.clone());
+            }
+            other => panic!("catalog values must be strings, got {other:?} at {prefix}"),
+        }
+    }
 
-// 世界管理
-pub const WORLD_TITLE: &str = "世界管理";
-pub const WORLD_INFO: &str = "世界信息";
-pub const WORLD_BACKUPS: &str = "备份";
-pub const WORLD_DATAPACKS: &str = "数据包";
-pub const WORLD_START: &str = "启动游戏";
-pub const WORLD_MANAGE: &str = "管理";
-pub const WORLD_LIST: &str = "世界";
-pub const WORLD_EMPTY: &str = "没有找到世界，请先在实例中创建或导入。";
-pub const WORLD_INFO_DETAIL: &str = "世界详细信息";
-pub const WORLD_NAME: &str = "名称";
-pub const WORLD_VERSION: &str = "游戏版本";
-pub const WORLD_GAMEMODE: &str = "游戏模式";
-pub const WORLD_DIFFICULTY: &str = "难度";
-pub const WORLD_SEED: &str = "种子";
-pub const WORLD_HARDCORE: &str = "极限模式";
-pub const WORLD_DATA_PACKS_ENABLED: &str = "已启用数据包";
-pub const WORLD_BACKUP_EMPTY: &str = "还没有备份。点击“创建备份”生成 zip 备份。";
-pub const WORLD_BACKUP_CREATE: &str = "创建备份";
-pub const WORLD_BACKUP_RESTORE: &str = "恢复此备份";
-pub const WORLD_BACKUP_EXPORT: &str = "导出";
-pub const WORLD_DATAPACK_EMPTY: &str =
-    "未发现数据包。数据包会修改 level.dat 的 DataPacks 列表并先备份 level.dat。";
-pub const WORLD_OPEN_SAVES: &str = "打开世界文件夹";
+    fn catalog(source: &str) -> BTreeMap<String, String> {
+        let value: Value = serde_json::from_str(source).expect("valid catalog JSON");
+        let mut out = BTreeMap::new();
+        flatten("", &value, &mut out);
+        out
+    }
 
-// 下载中心
-pub const DOWNLOAD_TITLE: &str = "下载";
-pub const DOWNLOAD_NEW_GAME: &str = "新游戏";
-pub const DOWNLOAD_GAME: &str = "游戏";
-pub const DOWNLOAD_MODPACK: &str = "整合包";
-pub const DOWNLOAD_CONTENT: &str = "游戏内容";
-pub const DOWNLOAD_MOD: &str = "模组";
-pub const DOWNLOAD_RESOURCEPACK: &str = "资源包";
-pub const DOWNLOAD_SHADER: &str = "光影";
-pub const DOWNLOAD_WORLD: &str = "世界";
-pub const DOWNLOAD_SEARCH_GAME_PH: &str = "搜索版本号";
-pub const DOWNLOAD_SEARCH_CONTENT_PH: &str = "搜索项目名称或 ID（CurseForge 需先配置 Key）";
-pub const DOWNLOAD_SOURCE: &str = "来源";
-pub const DOWNLOAD_SOURCE_MODRINTH: &str = "Modrinth";
-pub const DOWNLOAD_SOURCE_CURSEFORGE: &str = "CurseForge";
-pub const DOWNLOAD_FILTER_RELEASE: &str = "正式版";
-pub const DOWNLOAD_FILTER_SNAPSHOT: &str = "快照";
-pub const DOWNLOAD_FILTER_INSTALLED: &str = "已安装";
-pub const DOWNLOAD_LOAD_GAME_LIST: &str = "加载游戏列表";
-pub const DOWNLOAD_GAME_EMPTY: &str =
-    "还没有加载版本清单。点击“加载游戏列表”从 Mojang 获取；已安装版本会显示在离线缓存中。";
-pub const DOWNLOAD_INSTALL: &str = "安装";
-pub const DOWNLOAD_INSTALLED: &str = "已安装";
-pub const DOWNLOAD_INSTALLING: &str = "安装中";
-pub const DOWNLOAD_IMPORT_MODPACK: &str = "导入整合包";
-pub const DOWNLOAD_IMPORT_MODPACK_PH: &str = "本地整合包路径或 https 链接";
-pub const DOWNLOAD_IMPORT_BUTTON: &str = "导入";
-pub const DOWNLOAD_IMPORT_HINT: &str = "支持 CurseForge、Modrinth、MCBBS、MultiMC、服务器自动更新格式。导入的包是不可信输入，会检查路径与符号链接。";
-pub const DOWNLOAD_MODRINTH_SEARCH_BLOCKED: &str =
-    "中文名搜索受阻：未提供许可证允许的中文数据源，请用英文名或项目 ID。";
-pub const DOWNLOAD_NO_RESULTS: &str = "没有匹配的结果。";
-pub const DOWNLOAD_SEARCH_HINT: &str = "输入关键词搜索，选择项目查看详情与版本。";
-pub const DOWNLOAD_LOADING_RESULTS: &str = "正在搜索 Modrinth…";
-pub const DOWNLOAD_NEXT_PAGE: &str = "下一页";
-pub const DOWNLOAD_PREV_PAGE: &str = "上一页";
-pub const DOWNLOAD_PAGE: &str = "页";
-pub const DOWNLOAD_DETAILS: &str = "项目详情";
-pub const DOWNLOAD_VERSION: &str = "版本";
-pub const DOWNLOAD_DESCRIPTION: &str = "简介";
-pub const DOWNLOAD_DEPENDENCIES: &str = "依赖";
-pub const DOWNLOAD_SELECTED_VERSION: &str = "选中版本";
-pub const DOWNLOAD_NO_VERSIONS: &str = "没有符合当前游戏版本与加载器的版本。";
-pub const DOWNLOAD_INSTALL_SELECTED: &str = "安装选中版本";
-pub const DOWNLOAD_GAME_VERSION: &str = "游戏版本";
-pub const DOWNLOAD_LOADER: &str = "加载器";
-pub const DOWNLOAD_BACK: &str = "返回列表";
-pub const DOWNLOAD_SOURCE_LABEL: &str = "来源";
-pub const DOWNLOAD_AUTHOR: &str = "作者";
-pub const DOWNLOAD_DOWNLOADS: &str = "下载量";
-pub const DOWNLOAD_CHINESE_BLOCKED_LABEL: &str = "中文名搜索";
-pub const DOWNLOAD_GAME_SOURCE_MOJANG: &str = "Mojang 官方";
+    fn placeholders(text: &str) -> Vec<&str> {
+        let mut found = Vec::new();
+        let mut rest = text;
+        while let Some(start) = rest.find("%{") {
+            let after = &rest[start + 2..];
+            let Some(end) = after.find('}') else { break };
+            found.push(&after[..end]);
+            rest = &after[end + 1..];
+        }
+        found.sort_unstable();
+        found
+    }
 
-// 设置
-pub const SETTINGS_TITLE: &str = "设置";
-pub const SETTINGS_GAME_GROUP: &str = "游戏";
-pub const SETTINGS_GLOBAL_GAME: &str = "全局游戏设置";
-pub const SETTINGS_JAVA: &str = "Java 管理";
-pub const SETTINGS_LAUNCHER_GROUP: &str = "启动器";
-pub const SETTINGS_GENERAL: &str = "通用";
-pub const SETTINGS_APPEARANCE: &str = "外观";
-pub const SETTINGS_DOWNLOAD: &str = "下载";
-pub const SETTINGS_HELP_GROUP: &str = "帮助";
-pub const SETTINGS_HELP: &str = "帮助";
-pub const SETTINGS_FEEDBACK: &str = "反馈";
-pub const SETTINGS_ABOUT: &str = "关于";
-pub const SETTINGS_PRESETS: &str = "全局预设";
-pub const SETTINGS_PRESET_NAME_PH: &str = "新预设名称";
-pub const SETTINGS_ADD_PRESET: &str = "添加预设";
-pub const SETTINGS_RENAME_PRESET: &str = "重命名预设";
-pub const SETTINGS_DELETE_PRESET: &str = "删除预设";
-pub const SETTINGS_ACTIVE_PRESET: &str = "当前预设";
-pub const SETTINGS_LANGUAGE: &str = "界面语言";
-pub const SETTINGS_LANGUAGE_VALUE: &str = "简体中文";
-pub const SETTINGS_CHECK_UPDATES: &str = "检查更新";
-pub const SETTINGS_EXPORT_LOGS: &str = "导出启动器日志";
-pub const SETTINGS_EXPORT_LOGS_PH: &str = "导出目标路径";
-pub const SETTINGS_EXPORT_LOGS_BUTTON: &str = "导出日志（已打码）";
-pub const SETTINGS_CLIENT_ID: &str = "Microsoft Client ID";
-pub const SETTINGS_CLIENT_ID_PH: &str = "粘贴 Azure 应用的客户端 ID";
-pub const SETTINGS_SAVE_CLIENT_ID: &str = "保存 Client ID";
-pub const SETTINGS_THEME_MODE: &str = "主题模式";
-pub const SETTINGS_THEME_MODE_SYSTEM: &str = "跟随系统";
-pub const SETTINGS_THEME_MODE_LIGHT: &str = "浅色";
-pub const SETTINGS_THEME_MODE_DARK: &str = "深色";
-pub const SETTINGS_THEME_COLOR: &str = "主题色";
-pub const SETTINGS_THEME_COLOR_DEFAULT: &str = "默认";
-pub const SETTINGS_THEME_COLOR_SYSTEM: &str = "跟随系统";
-pub const SETTINGS_THEME_COLOR_BACKGROUND: &str = "跟随背景图";
-pub const SETTINGS_THEME_COLOR_CUSTOM: &str = "自定义种子色";
-pub const SETTINGS_THEME_SEED_PH: &str = "#RRGGBB 或 RRGGBB";
-pub const SETTINGS_APPLY_SEED: &str = "应用种子色";
-pub const SETTINGS_BACKGROUND: &str = "背景";
-pub const SETTINGS_BACKGROUND_DEFAULT: &str = "默认";
-pub const SETTINGS_BACKGROUND_SOLID: &str = "纯色";
-pub const SETTINGS_BACKGROUND_IMAGE: &str = "图片";
-pub const SETTINGS_BACKGROUND_IMAGE_PH: &str = "背景图片路径";
-pub const SETTINGS_APPLY_BACKGROUND: &str = "应用背景";
-pub const SETTINGS_OPACITY: &str = "不透明度";
-pub const SETTINGS_FONT: &str = "界面字体";
-pub const SETTINGS_FONT_PH: &str = "留空使用 Roboto / 系统中文字体回退";
-pub const SETTINGS_LOG_FONT: &str = "日志字体";
-pub const SETTINGS_LOG_FONT_PH: &str = "留空使用等宽字体";
-pub const SETTINGS_REDUCE_MOTION: &str = "减少动画";
-pub const SETTINGS_CLOSE_ANIMATION: &str = "关闭窗口动画";
-pub const SETTINGS_THEME_PACK: &str = "主题包";
-pub const SETTINGS_THEME_PACK_PH: &str = "主题包 zip 路径（不可信输入，仅导入安全配置）";
-pub const SETTINGS_IMPORT_THEME_PACK: &str = "导入主题包";
-pub const SETTINGS_EXPORT_THEME_PACK: &str = "导出主题包";
-pub const SETTINGS_EXPORT_THEME_PACK_PH: &str = "导出 zip 路径";
-pub const SETTINGS_DOWNLOAD_SOURCE: &str = "下载源";
-pub const SETTINGS_DOWNLOAD_SOURCE_OFFICIAL: &str = "官方（推荐）";
-pub const SETTINGS_DOWNLOAD_SOURCE_MIRROR: &str = "镜像（默认关闭）";
-pub const SETTINGS_MIRROR_URL: &str = "镜像地址";
-pub const SETTINGS_CONCURRENCY: &str = "并发线程数";
-pub const SETTINGS_CACHE_DIR: &str = "缓存目录";
-pub const SETTINGS_CACHE_DIR_PH: &str = "留空使用默认缓存目录";
-pub const SETTINGS_PROXY_MODE: &str = "代理模式";
-pub const SETTINGS_PROXY_SYSTEM: &str = "系统";
-pub const SETTINGS_PROXY_NONE: &str = "无";
-pub const SETTINGS_PROXY_HTTP: &str = "HTTP";
-pub const SETTINGS_PROXY_SOCKS: &str = "SOCKS";
-pub const SETTINGS_PROXY_URL: &str = "代理地址";
-pub const SETTINGS_PROXY_URL_PH: &str = "http://127.0.0.1:7890";
-pub const SETTINGS_PROXY_USER: &str = "代理用户名";
-pub const SETTINGS_PROXY_PASS: &str = "代理密码";
-pub const SETTINGS_SAVE_DOWNLOAD: &str = "保存下载设置";
-pub const SETTINGS_VERIFY_HASH_NOTE: &str = "所有下载始终按官方元数据校验哈希，即使使用镜像。";
-pub const SETTINGS_JAVA_DETECTED: &str = "已检测到的 Java";
-pub const SETTINGS_JAVA_REFRESH: &str = "刷新检测";
-pub const SETTINGS_JAVA_ADD: &str = "手动添加 Java 路径";
-pub const SETTINGS_JAVA_ADD_PH: &str = "/path/to/java";
-pub const SETTINGS_JAVA_ADD_BUTTON: &str = "添加";
-pub const SETTINGS_JAVA_DOWNLOAD: &str = "下载官方 Java 运行时";
-pub const SETTINGS_JAVA_DOWNLOAD_BUTTON: &str = "下载当前版本所需 Java";
-pub const SETTINGS_JAVA_DISABLE: &str = "禁用";
-pub const SETTINGS_JAVA_ENABLE: &str = "启用";
-pub const SETTINGS_JAVA_REMOVE: &str = "卸载/移除";
-pub const SETTINGS_JAVA_EMPTY: &str =
-    "还没有检测到 Java。点击“刷新检测”或手动添加路径；也可以在需要时从 Mojang 官方清单下载。";
-pub const SETTINGS_JAVA_MAJOR: &str = "主版本";
-pub const SETTINGS_JAVA_VENDOR: &str = "发行版";
-pub const SETTINGS_JAVA_SOURCE: &str = "来源";
-pub const SETTINGS_HELP_BODY: &str = "Qelvo 是使用 Rust、GPUI 和 gpui-kit-material 构建的 Minecraft Java 版启动器。\n\n· 先在“账户列表”登录微软账户（需按 docs/AZURE_SETUP.md 配置 Client ID 并获批）。\n· 在“下载”中选择游戏版本安装，或导入整合包/添加本地游戏文件夹。\n· 在“实例管理”中安装加载器、管理模组/资源包/世界/原理图，然后启动游戏。\n· 下载、路径与令牌安全策略见 README 与 docs/DECISIONS.md。";
-pub const SETTINGS_FEEDBACK_BODY: &str = "反馈请通过项目仓库的 Issue 提交，并附上“导出启动器日志”的打码日志与复现步骤。\n本启动器不包含遥测、广告或自动上传。\n多人联机（陶瓦）尚未启用：请先确认第三方程序来源、许可证与风险。";
-pub const SETTINGS_ABOUT_BODY: &str = "Qelvo 0.1.0\nMinecraft 是 Mojang Studios / Microsoft 的商标；本项目与 Mojang 无关。\n开源许可：本项目代码以 MIT 许可发布；第三方组件许可见 Cargo.lock 与依赖仓库（Rust、GPUI、gpui-kit、gpui-kit-material 等）。";
-pub const SETTINGS_ABOUT_DEVICE: &str = "本机信息";
+    #[test]
+    fn catalogs_have_matching_keys_and_placeholders() {
+        let en = catalog(include_str!("../../../locales/en.json"));
+        let zh = catalog(include_str!("../../../locales/zh-CN.json"));
+        assert!(!en.is_empty());
+        let en_keys: Vec<_> = en.keys().collect();
+        let zh_keys: Vec<_> = zh.keys().collect();
+        assert_eq!(en_keys, zh_keys, "catalog keys must match");
+        for (key, en_text) in &en {
+            let zh_text = &zh[key];
+            assert_eq!(
+                placeholders(en_text),
+                placeholders(zh_text),
+                "placeholder mismatch for {key}"
+            );
+            assert!(!en_text.trim().is_empty(), "empty English text for {key}");
+            assert!(!zh_text.trim().is_empty(), "empty Chinese text for {key}");
+        }
+    }
 
-// 多人联机
-pub const MULTIPLAYER_TITLE: &str = "多人联机";
-pub const MULTIPLAYER_DESC: &str =
-    "多人联机（陶瓦）为受阻功能：依赖第三方程序，需要先确认来源、许可证与风险并由用户决定。";
+    #[test]
+    fn language_switches_at_runtime_with_english_default() {
+        let _guard = LOCALE_LOCK.lock().unwrap();
+        super::set_language("en");
+        assert_eq!(super::normalize_language("en"), "en");
+        assert_eq!(super::normalize_language("zh_CN"), "zh-CN");
+        assert_eq!(super::normalize_language("fr"), "en");
+        assert_eq!(super::normalize_language(""), "en");
+        assert_eq!(t!("common.save"), "Save");
+        super::set_language("zh-CN");
+        assert_eq!(t!("common.save"), "保存");
+        assert_eq!(
+            t!("settings.current_theme_color", arg0 = ("#112233")),
+            "当前主题色：#112233"
+        );
+        super::set_language("en");
+        assert_eq!(
+            t!("settings.current_theme_color", arg0 = ("#112233")),
+            "Current theme color: #112233"
+        );
+    }
 
-// 日志/崩溃
-pub const LOG_MAX_LINES: &str = "最大行数";
-pub const LOG_ALWAYS_ON_TOP: &str = "置顶";
-pub const LOG_AUTO_SCROLL: &str = "自动滚动";
-pub const LOG_WRAP: &str = "自动换行";
-pub const LOG_COPY: &str = "复制日志";
-pub const LOG_EXPORT: &str = "导出日志";
-pub const LOG_EXPORT_THREADS: &str = "导出线程栈";
-pub const LOG_KILL: &str = "结束游戏进程";
-pub const LOG_EMPTY: &str = "还没有游戏日志。启动游戏后输出会显示在这里（令牌已打码）。";
-pub const LOG_EXPORT_PH: &str = "导出路径";
-pub const LOG_HIDE: &str = "收起日志";
-pub const LOG_SHOW: &str = "显示日志";
-pub const CRASH_ANALYSIS: &str = "崩溃分析";
-pub const CRASH_EXPORT: &str = "导出崩溃信息（打码）";
-pub const CRASH_FIX: &str = "解决办法";
+    fn source_files(root: &std::path::Path, out: &mut Vec<std::path::PathBuf>) {
+        let Ok(entries) = std::fs::read_dir(root) else {
+            return;
+        };
+        for entry in entries.flatten() {
+            let path = entry.path();
+            if path.is_dir() {
+                source_files(&path, out);
+            } else if path.extension().and_then(|e| e.to_str()) == Some("rs") {
+                out.push(path);
+            }
+        }
+    }
 
-// 下载任务
-pub const JOB_NONE: &str = "没有下载任务。";
-pub const JOB_CANCEL: &str = "取消";
-pub const JOB_RETRY: &str = "重试";
-pub const JOB_COLLAPSE: &str = "收起";
-pub const JOB_EXPAND: &str = "展开";
-pub const JOB_CLOSE: &str = "关闭任务面板";
-pub const JOB_SPEED: &str = "速度";
-pub const JOB_REMAINING: &str = "剩余文件";
-pub const JOB_FAILED: &str = "失败";
-pub const JOB_DONE: &str = "已完成";
-pub const JOB_CANCELLED: &str = "已取消";
-pub const JOB_RUNNING: &str = "进行中";
-pub const JOB_UNKNOWN: &str = "未知任务";
+    fn referenced_keys() -> std::collections::BTreeSet<String> {
+        let app_root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+        let workspace = app_root.parent().unwrap().parent().unwrap();
+        let mut files = Vec::new();
+        source_files(&app_root.join("src"), &mut files);
+        source_files(&workspace.join("crates/core/src"), &mut files);
+        let mut keys = std::collections::BTreeSet::new();
+        for file in files {
+            let source = std::fs::read_to_string(&file).unwrap();
+            let bytes = source.as_bytes();
+            let mut i = 0;
+            while let Some(pos) = source[i..].find("t!(") {
+                let abs = i + pos;
+                if abs > 0
+                    && source[..abs]
+                        .chars()
+                        .next_back()
+                        .is_some_and(|c| c.is_ascii_alphanumeric() || c == '_')
+                {
+                    i = abs + 3;
+                    continue;
+                }
+                let mut j = abs + 3;
+                // Skip whitespace after `t!(`.
+                while j < bytes.len() && bytes[j].is_ascii_whitespace() {
+                    j += 1;
+                }
+                if j < bytes.len() && bytes[j] == b'"' {
+                    let start = j + 1;
+                    let mut end = start;
+                    while end < bytes.len() && bytes[end] != b'"' {
+                        end += 1;
+                    }
+                    if end < bytes.len() {
+                        let key = &source[start..end];
+                        if !key.is_empty() && !key.contains('{') {
+                            keys.insert(key.to_string());
+                        }
+                    }
+                    i = end;
+                } else {
+                    i = j;
+                }
+            }
+        }
+        keys
+    }
 
-// 状态与错误
-pub const LOADING_MANIFEST: &str = "正在获取 Mojang 版本清单…";
-pub const MANIFEST_EMPTY: &str = "版本清单为空。";
-pub const STATUS_OFFLINE_CACHE: &str = "网络不可用，已回退到本地缓存。";
-pub const STATUS_OK: &str = "操作成功";
-pub const UNSAVED: &str = "尚未保存";
-pub const SAVED: &str = "已保存";
-pub const INSTALL_CANCELLED: &str = "安装已取消";
-pub const INSTALL_DONE: &str = "安装完成";
-pub const INSTALL_FAILED: &str = "安装失败";
-pub const TEST_GAME_READY: &str = "测试启动：准备完成，可启动游戏。";
-pub const TEST_GAME_FAILED: &str = "测试启动失败";
-pub const CLEAN_DONE: &str = "日志清理完成";
-pub const SCRIPT_GENERATED: &str = "启动脚本已生成";
-pub const COPIED: &str = "已复制";
-pub const NO_CLIENT_ID: &str = "未配置 Client ID";
-pub const LOG_EXPORTED: &str = "日志已导出";
-pub const THEME_PACK_IMPORTED: &str = "主题包已导入";
-pub const THEME_PACK_EXPORTED: &str = "主题包已导出";
-pub const BACKGROUND_SET: &str = "背景已更新";
-pub const THEME_UPDATED: &str = "主题已更新";
-pub const DOWNLOAD_SETTINGS_SAVED: &str = "下载设置已保存";
-pub const CLIENT_ID_SAVED: &str = "Client ID 已保存";
-pub const MODPACK_IMPORTED: &str = "整合包导入完成";
-pub const MODPACK_EXPORTED: &str = "整合包已导出";
-pub const MODS_ADDED: &str = "文件已添加";
-pub const WORLD_IMPORTED: &str = "世界已导入";
-pub const WORLD_BACKUP_CREATED: &str = "备份已创建";
-pub const WORLD_RESTORED: &str = "备份已恢复";
-pub const SERVER_SAVED: &str = "服务器已保存";
-pub const SERVER_DELETED: &str = "服务器已删除";
-pub const SCREENSHOT_SET_AS_BG: &str = "设为启动器背景";
-pub const SCREENSHOT_COPY: &str = "复制截图";
-pub const SCREENSHOT_DELETE: &str = "删除截图";
-pub const SCHEMATIC_INFO: &str = "原理图信息";
-pub const SERVER_TITLE: &str = "服务器列表";
-pub const SERVER_NAME: &str = "服务器名称";
-pub const SERVER_ADDRESS: &str = "服务器地址";
-pub const SERVER_ADD_EDIT: &str = "添加或编辑服务器";
-pub const SERVER_EMPTY: &str = "还没有保存的服务器。";
-pub const SERVER_COPY_ADDRESS: &str = "复制地址";
-pub const SERVER_DIRECT_JOIN: &str = "直接进入";
-pub const SERVER_EDIT: &str = "编辑";
-pub const NBT_TITLE: &str = "NBT 编辑器";
-pub const NBT_FILE_PH: &str = "NBT 文件路径（level.dat / .dat / .nbt）";
-pub const NBT_LOAD: &str = "读取 NBT";
-pub const NBT_SAVE: &str = "保存修改（先备份）";
-pub const NBT_TREE: &str = "标签树";
-pub const NBT_PATH: &str = "标签路径（点分隔，例如 Data.LevelName）";
-pub const NBT_VALUE: &str = "新值";
-pub const NBT_SET: &str = "修改标签";
-pub const NBT_REMOVE: &str = "删除标签";
-pub const NBT_EMPTY: &str = "未加载 NBT 文件。";
-pub const SCREENSHOT_TITLE: &str = "截图";
-pub const SCREENSHOT_EMPTY: &str = "还没有截图。";
-pub const BROWSE_TITLE: &str = "打开文件夹";
-pub const FOLDER_GAME: &str = "游戏目录";
-pub const FOLDER_MODS: &str = "模组目录";
-pub const FOLDER_RESOURCEPACKS: &str = "资源包目录";
-pub const FOLDER_SAVES: &str = "世界目录";
-pub const FOLDER_SCREENSHOTS: &str = "截图目录";
-pub const FOLDER_LOGS: &str = "日志目录";
-pub const FOLDER_VERSIONS: &str = "版本目录";
-pub const FOLDER_SHADERS: &str = "光影目录";
-pub const FOLDER_SCHEMATICS: &str = "原理图目录";
-pub const UPDATE_MODPACK_PH: &str = "更新用整合包路径或链接";
-pub const UPDATE_MODPACK_BUTTON: &str = "更新整合包";
-pub const RENAME_NEW_NAME: &str = "新名称";
-pub const RENAME_BUTTON: &str = "重命名";
-pub const CONFIRM_DELETE_INSTANCE: &str = "删除实例记录（保留磁盘文件）";
-pub const CONFIRM_DELETE_INSTANCE_FILES: &str = "删除实例及其隔离目录";
-pub const EXPORT_MODPACK_FORMAT: &str = "整合包格式";
-pub const EXPORT_MODPACK_PATH_PH: &str = "导出 zip 路径";
-pub const EXPORT_MODPACK_BUTTON: &str = "导出整合包";
-pub const IMPORT_MR_PACK: &str = "导入整合包";
+    #[test]
+    fn all_referenced_keys_exist_and_no_key_is_stale() {
+        let en = catalog(include_str!("../../../locales/en.json"));
+        let referenced = referenced_keys();
+        let missing: Vec<_> = referenced
+            .difference(&en.keys().cloned().collect())
+            .cloned()
+            .collect();
+        assert!(missing.is_empty(), "missing catalog keys: {missing:?}");
+        let stale: Vec<_> = en
+            .keys()
+            .filter(|k| !referenced.contains(*k))
+            .cloned()
+            .collect();
+        assert!(stale.is_empty(), "unused catalog keys: {stale:?}");
+    }
 
-pub const ACCOUNTS_AUTHLIB_LOGIN: &str = "登录外置账户";
-pub const ACCOUNTS_AUTHLIB_USER: &str = "用户名（通常是邮箱）";
-pub const ACCOUNTS_AUTHLIB_PASS: &str = "密码（仅本次登录）";
-pub const ACCOUNTS_AUTHLIB_INJECTOR: &str = "authlib-injector.jar 路径";
-pub const ACCOUNTS_AUTHLIB_INJECTOR_HINT: &str = "外置账户启动游戏需要本机的 authlib-injector.jar；Qelvo 不自动下载该第三方程序，请由你信任的来源获取后在下方填写路径。";
-pub const ACCOUNTS_SKIN_PATH: &str = "离线皮肤 PNG 路径（可选）";
-pub const ACCOUNTS_SKIN_APPLY: &str = "应用离线皮肤";
+    #[test]
+    fn no_cjk_or_fullwidth_literals_outside_tests() {
+        let app_root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+        let workspace = app_root.parent().unwrap().parent().unwrap();
+        let mut files = Vec::new();
+        source_files(&app_root.join("src"), &mut files);
+        source_files(&workspace.join("crates/core/src"), &mut files);
+        let mut violations = Vec::new();
+        for file in files {
+            if file.ends_with("i18n.rs") {
+                continue;
+            }
+            let source = std::fs::read_to_string(&file).unwrap();
+            for (index, line) in source.lines().enumerate() {
+                if line.trim_start().starts_with("#[cfg(test)]") {
+                    break;
+                }
+                let trimmed = line.trim_start();
+                if trimmed.starts_with("//") {
+                    continue;
+                }
+                if line.chars().any(
+                    |c| matches!(c as u32, 0x3000..=0x303f | 0x4e00..=0x9fff | 0xff00..=0xffef),
+                ) {
+                    violations.push(format!("{}:{}", file.display(), index + 1));
+                }
+            }
+        }
+        assert!(
+            violations.is_empty(),
+            "non-test CJK/fullwidth literals: {violations:?}"
+        );
+    }
+
+    #[test]
+    fn current_percentage_format_interpolates() {
+        let _guard = LOCALE_LOCK.lock().unwrap();
+        super::set_language("en");
+        let en = t!("settings.current", arg0 = (50.0) : {:.0});
+        super::set_language("zh-CN");
+        let zh = t!("settings.current", arg0 = (50.0) : {:.0});
+        super::set_language("en");
+        assert_eq!(en, "Current 50%");
+        assert_eq!(zh, "当前 50%");
+    }
+}

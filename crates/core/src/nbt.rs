@@ -124,13 +124,22 @@ impl<'a> Reader<'a> {
         Self { data, pos: 0 }
     }
     fn read_u8(&mut self) -> Result<u8> {
-        let byte = *self.data.get(self.pos).context("NBT 数据意外结束")?;
+        let byte = *self
+            .data
+            .get(self.pos)
+            .context(t!("core.nbt.unexpected_end_of_nbt_data"))?;
         self.pos += 1;
         Ok(byte)
     }
     fn read_exact(&mut self, len: usize) -> Result<&'a [u8]> {
-        let end = self.pos.checked_add(len).context("NBT 长度溢出")?;
-        let slice = self.data.get(self.pos..end).context("NBT 数据意外结束")?;
+        let end = self
+            .pos
+            .checked_add(len)
+            .context(t!("core.nbt.nbt_length_overflow"))?;
+        let slice = self
+            .data
+            .get(self.pos..end)
+            .context(t!("core.nbt.unexpected_end_of_nbt_data"))?;
         self.pos = end;
         Ok(slice)
     }
@@ -146,7 +155,7 @@ impl<'a> Reader<'a> {
     fn read_len(&mut self) -> Result<usize> {
         let len = self.read_i32()?;
         if len < 0 || len as usize > MAX_ELEMENTS {
-            bail!("NBT 长度非法：{len}");
+            bail!("{}", t!("core.nbt.invalid_nbt_length", len = (len)));
         }
         Ok(len as usize)
     }
@@ -157,7 +166,7 @@ impl<'a> Reader<'a> {
     }
     fn read_payload(&mut self, tag_type: u8, depth: usize) -> Result<Tag> {
         if depth > MAX_DEPTH {
-            bail!("NBT 嵌套过深");
+            bail!("{}", t!("core.nbt.nbt_nesting_too_deep"));
         }
         Ok(match tag_type {
             1 => Tag::Byte(self.read_u8()? as i8),
@@ -213,7 +222,7 @@ impl<'a> Reader<'a> {
                 }
                 Tag::LongArray(items)
             }
-            other => bail!("未知的 NBT 标签类型 {other}"),
+            other => bail!("{}", t!("core.nbt.unknown_nbt_tag_type", other = (other))),
         })
     }
 }
@@ -233,8 +242,8 @@ pub fn parse_nbt(data: &[u8]) -> Result<Tag> {
 /// Parse NBT from a file, automatically detecting gzip (1f 8b), zlib (78 xx)
 /// or raw uncompressed bytes.
 pub fn read_nbt_file(path: &std::path::Path) -> Result<Tag> {
-    let raw =
-        std::fs::read(path).with_context(|| format!("无法读取 NBT 文件 {}", path.display()))?;
+    let raw = std::fs::read(path)
+        .with_context(|| t!("core.nbt.could_not_read_nbt_file", arg0 = (path.display())))?;
     decode_nbt_bytes(&raw)
 }
 
@@ -242,12 +251,16 @@ pub fn decode_nbt_bytes(raw: &[u8]) -> Result<Tag> {
     if raw.starts_with(&[0x1f, 0x8b]) {
         let mut decoder = GzDecoder::new(raw);
         let mut out = Vec::new();
-        decoder.read_to_end(&mut out).context("NBT gzip 解压失败")?;
+        decoder
+            .read_to_end(&mut out)
+            .context(t!("core.nbt.nbt_gzip_decompression_failed"))?;
         parse_nbt(&out)
     } else if raw.len() >= 2 && raw[0] == 0x78 && matches!(raw[1], 0x01 | 0x5e | 0x9c | 0xda) {
         let mut decoder = ZlibDecoder::new(raw);
         let mut out = Vec::new();
-        decoder.read_to_end(&mut out).context("NBT zlib 解压失败")?;
+        decoder
+            .read_to_end(&mut out)
+            .context(t!("core.nbt.nbt_zlib_decompression_failed"))?;
         parse_nbt(&out)
     } else {
         parse_nbt(raw)
@@ -327,7 +340,7 @@ impl Writer {
 
 pub fn to_nbt_bytes(root: &Tag) -> Result<Vec<u8>> {
     if !matches!(root, Tag::Compound(_)) {
-        bail!("NBT 根标签必须是 Compound");
+        bail!("{}", t!("core.nbt.nbt_root_tag_must_be_a"));
     }
     let mut writer = Writer::new();
     writer.out.push(root.type_id());
@@ -401,25 +414,37 @@ pub fn apply_editable(tag: &Tag, value: &EditableTag) -> Result<Tag> {
         (Tag::Double(_), EditableTag::Int(v)) => Tag::Double(*v as f64),
         (Tag::String(_), EditableTag::Text(v)) => Tag::String(v.clone()),
         (Tag::String(_), EditableTag::Int(v)) => Tag::String(v.to_string()),
-        (Tag::Byte(_), EditableTag::Text(v)) => {
-            Tag::Byte(v.trim().parse::<i8>().context("不是有效的字节值")?)
-        }
-        (Tag::Short(_), EditableTag::Text(v)) => {
-            Tag::Short(v.trim().parse::<i16>().context("不是有效的短整数值")?)
-        }
-        (Tag::Int(_), EditableTag::Text(v)) => {
-            Tag::Int(v.trim().parse::<i32>().context("不是有效的整数值")?)
-        }
-        (Tag::Long(_), EditableTag::Text(v)) => {
-            Tag::Long(v.trim().parse::<i64>().context("不是有效的长整数值")?)
-        }
-        (Tag::Float(_), EditableTag::Text(v)) => {
-            Tag::Float(v.trim().parse::<f32>().context("不是有效的浮点值")?)
-        }
-        (Tag::Double(_), EditableTag::Text(v)) => {
-            Tag::Double(v.trim().parse::<f64>().context("不是有效的双精度值")?)
-        }
-        _ => bail!("该标签类型不支持此编辑方式"),
+        (Tag::Byte(_), EditableTag::Text(v)) => Tag::Byte(
+            v.trim()
+                .parse::<i8>()
+                .context(t!("core.nbt.not_a_valid_byte_value"))?,
+        ),
+        (Tag::Short(_), EditableTag::Text(v)) => Tag::Short(
+            v.trim()
+                .parse::<i16>()
+                .context(t!("core.nbt.not_a_valid_short_value"))?,
+        ),
+        (Tag::Int(_), EditableTag::Text(v)) => Tag::Int(
+            v.trim()
+                .parse::<i32>()
+                .context(t!("core.nbt.not_a_valid_integer_value"))?,
+        ),
+        (Tag::Long(_), EditableTag::Text(v)) => Tag::Long(
+            v.trim()
+                .parse::<i64>()
+                .context(t!("core.nbt.not_a_valid_long_value"))?,
+        ),
+        (Tag::Float(_), EditableTag::Text(v)) => Tag::Float(
+            v.trim()
+                .parse::<f32>()
+                .context(t!("core.nbt.not_a_valid_float_value"))?,
+        ),
+        (Tag::Double(_), EditableTag::Text(v)) => Tag::Double(
+            v.trim()
+                .parse::<f64>()
+                .context(t!("core.nbt.not_a_valid_double_value"))?,
+        ),
+        _ => bail!("{}", t!("core.nbt.this_tag_type_does_not_support")),
     })
 }
 
@@ -427,20 +452,20 @@ pub fn apply_editable(tag: &Tag, value: &EditableTag) -> Result<Tag> {
 pub fn set_path(root: &mut Tag, path: &str, value: Tag) -> Result<()> {
     let parts: Vec<&str> = path.split('.').filter(|p| !p.is_empty()).collect();
     if parts.is_empty() {
-        bail!("路径不能为空");
+        bail!("{}", t!("core.nbt.path_cannot_be_empty"));
     }
     let mut current = root;
     for part in &parts[..parts.len() - 1] {
         let map = current
             .as_compound_mut()
-            .context("路径中的父节点不是 Compound")?;
+            .context(t!("core.nbt.parent_node_in_the_path_is"))?;
         current = map
             .entry((*part).to_string())
             .or_insert_with(|| Tag::Compound(BTreeMap::new()));
     }
     let map = current
         .as_compound_mut()
-        .context("路径中的父节点不是 Compound")?;
+        .context(t!("core.nbt.parent_node_in_the_path_is"))?;
     map.insert(parts[parts.len() - 1].to_string(), value);
     Ok(())
 }
@@ -488,7 +513,7 @@ pub fn read_schematic_info(path: &std::path::Path) -> Result<SchematicInfo> {
         .or_else(|| root.get("Version"))
         .and_then(Tag::as_i64)
         .map(|v| format!("Sponge/WorldEdit v{v}"))
-        .unwrap_or_else(|| "未知格式".into());
+        .unwrap_or_else(|| t!("core.nbt.unknown_format"));
     let width = get("Width").and_then(Tag::as_i64).map(|v| v as u32);
     let height = get("Height").and_then(Tag::as_i64).map(|v| v as u32);
     let length = get("Length").and_then(Tag::as_i64).map(|v| v as u32);
@@ -532,22 +557,22 @@ pub fn read_world_info(level_dat: &std::path::Path) -> Result<WorldInfo> {
     let level_name = data
         .get("LevelName")
         .and_then(Tag::as_str)
-        .unwrap_or("未命名世界")
-        .to_string();
+        .map(str::to_owned)
+        .unwrap_or(t!("core.nbt.unnamed_world"));
     let game_mode = match data.get("GameType").and_then(Tag::as_i64).unwrap_or(0) {
-        0 => "生存模式",
-        1 => "创造模式",
-        2 => "冒险模式",
-        3 => "旁观模式",
-        _ => "未知模式",
+        0 => t!("core.nbt.survival_mode"),
+        1 => t!("core.nbt.creative_mode"),
+        2 => t!("core.nbt.adventure_mode"),
+        3 => t!("core.nbt.spectator_mode"),
+        _ => t!("core.nbt.unknown_mode"),
     }
     .to_string();
     let difficulty = match data.get("Difficulty").and_then(Tag::as_i64).unwrap_or(2) {
-        0 => "和平",
-        1 => "简单",
-        2 => "普通",
-        3 => "困难",
-        _ => "未知",
+        0 => t!("core.nbt.peaceful"),
+        1 => t!("core.nbt.easy"),
+        2 => t!("core.nbt.normal"),
+        3 => t!("core.nbt.hard"),
+        _ => t!("manage.unknown"),
     }
     .to_string();
     let version_name = data
@@ -679,8 +704,8 @@ mod tests {
         write_nbt_file(&level, &root, CompressionKind::Gzip).unwrap();
         let info = read_world_info(&level).unwrap();
         assert_eq!(info.level_name, "我的世界");
-        assert_eq!(info.game_mode, "创造模式");
-        assert_eq!(info.difficulty, "普通");
+        assert_eq!(info.game_mode, "Creative Mode");
+        assert_eq!(info.difficulty, "Normal");
         assert_eq!(info.seed, Some(424242));
         assert_eq!(info.version_name.as_deref(), Some("1.21"));
         assert_eq!(

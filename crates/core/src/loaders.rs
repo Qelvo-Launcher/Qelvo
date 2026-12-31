@@ -55,39 +55,90 @@ pub fn check_loader_compatibility(
         && !matches!(kind, LoaderKind::Forge | LoaderKind::OptiFine)
     {
         bail!(
-            "{} 不能与 OptiFine 直接同时安装（需要 OptiFabric 等兼容补丁，本启动器不自动组合）。",
-            kind.label()
+            "{}",
+            t!(
+                "core.loaders.cannot_be_installed_directly_alongside_optifine",
+                arg0 = (kind.label())
+            )
         );
     }
     if kind == LoaderKind::Cleanroom && mc_version != "1.12.2" {
-        bail!("Cleanroom 仅支持 Minecraft 1.12.2，当前版本为 {mc_version}。");
+        bail!(
+            "{}",
+            t!(
+                "core.loaders.cleanroom_only_supports_minecraft_1_12",
+                mc_version = (mc_version)
+            )
+        );
     }
     if kind == LoaderKind::LiteLoader {
         // LiteLoader only targets legacy versions 1.5.2 through 1.12.2.
         if !is_legacy_version(mc_version) {
-            bail!("LiteLoader 仅支持 1.5.2 到 1.12.2，当前版本为 {mc_version}。");
+            bail!(
+                "{}",
+                t!(
+                    "core.loaders.liteloader_only_supports_1_5_2",
+                    mc_version = (mc_version)
+                )
+            );
         }
     }
     if kind == LoaderKind::LegacyFabric && !is_legacy_fabric_version(mc_version) {
-        bail!("Legacy Fabric 仅支持 1.7.10 至 1.13.2，当前版本为 {mc_version}；请改用 Fabric。");
+        bail!(
+            "{}",
+            t!(
+                "core.loaders.legacy_fabric_only_supports_1_7",
+                mc_version = (mc_version)
+            )
+        );
     }
     if kind == LoaderKind::Fabric && is_pre_release_era(mc_version) {
-        bail!("Fabric 不支持如此古老的版本 {mc_version}，请改用 Legacy Fabric。");
+        bail!(
+            "{}",
+            t!(
+                "core.loaders.fabric_does_not_support_such_an",
+                mc_version = (mc_version)
+            )
+        );
     }
     if kind == LoaderKind::Quilt {
         let Some((major, minor)) = parse_mc_major_minor(mc_version) else {
-            bail!("Quilt 无法识别版本号 {mc_version}，不自动安装。");
+            bail!(
+                "{}",
+                t!(
+                    "core.loaders.quilt_does_not_recognize_version_and",
+                    mc_version = (mc_version)
+                )
+            );
         };
         if major == 1 && minor < 14 {
-            bail!("Quilt 仅支持 1.14 及以上版本，{mc_version} 请改用 Fabric 或 Legacy Fabric。");
+            bail!(
+                "{}",
+                t!(
+                    "core.loaders.quilt_only_supports_1_14_and",
+                    mc_version = (mc_version)
+                )
+            );
         }
     }
     if kind == LoaderKind::NeoForge {
         let Some((major, minor)) = parse_mc_major_minor(mc_version) else {
-            bail!("NeoForge 无法识别版本号 {mc_version}，不自动安装。");
+            bail!(
+                "{}",
+                t!(
+                    "core.loaders.neoforge_does_not_recognize_version_and",
+                    mc_version = (mc_version)
+                )
+            );
         };
         if major == 1 && minor < 20 {
-            bail!("NeoForge 仅支持 1.20 及以上版本，{mc_version} 请改用 Forge。");
+            bail!(
+                "{}",
+                t!(
+                    "core.loaders.neoforge_only_supports_1_20_and",
+                    mc_version = (mc_version)
+                )
+            );
         }
     }
     Ok(())
@@ -137,7 +188,10 @@ pub fn parse_maven_metadata_versions(xml: &str) -> Result<Vec<String>> {
         rest = &after[end + "</version>".len()..];
     }
     if versions.is_empty() {
-        bail!("Maven 元数据中没有版本信息");
+        bail!(
+            "{}",
+            t!("core.loaders.maven_metadata_has_no_version_information")
+        );
     }
     Ok(versions)
 }
@@ -208,12 +262,21 @@ pub async fn fetch_loader_versions(
                 .get(&url)
                 .send()
                 .await
-                .context("无法获取 Fabric 加载器版本")?;
+                .context(t!("core.loaders.could_not_fetch_fabric_loader_versions"))?;
             if !response.status().is_success() {
-                bail!("没有找到适用于 {mc_version} 的 {} 版本", kind.label());
+                bail!(
+                    "{}",
+                    t!(
+                        "core.loaders.no_version_found_for",
+                        mc_version = (mc_version),
+                        arg0 = (kind.label())
+                    )
+                );
             }
-            let parsed: Vec<FabricLoaderEntry> =
-                response.json().await.context("加载器元数据解析失败")?;
+            let parsed: Vec<FabricLoaderEntry> = response
+                .json()
+                .await
+                .context(t!("core.loaders.could_not_parse_loader_metadata"))?;
             Ok(parsed
                 .into_iter()
                 .map(|entry| AvailableLoader {
@@ -230,12 +293,20 @@ pub async fn fetch_loader_versions(
                 .get(url)
                 .send()
                 .await
-                .context("无法获取 Quilt 加载器版本")?;
+                .context(t!("core.loaders.could_not_fetch_quilt_loader_versions"))?;
             if !response.status().is_success() {
-                bail!("Quilt 元数据请求失败：HTTP {}", response.status());
+                bail!(
+                    "{}",
+                    t!(
+                        "core.loaders.quilt_metadata_request_failed_http",
+                        arg0 = (response.status())
+                    )
+                );
             }
-            let entries: Vec<FabricLoaderEntry> =
-                response.json().await.context("Quilt 元数据解析失败")?;
+            let entries: Vec<FabricLoaderEntry> = response
+                .json()
+                .await
+                .context(t!("core.loaders.could_not_parse_quilt_metadata"))?;
             Ok(entries
                 .into_iter()
                 .filter(|_| true)
@@ -257,15 +328,28 @@ pub async fn fetch_loader_versions(
                 .get(url)
                 .send()
                 .await
-                .context("无法获取 Forge/NeoForge 版本列表")?;
+                .context(t!("core.loaders.could_not_fetch_forge_neoforge_version"))?;
             if !response.status().is_success() {
-                bail!("Maven 元数据请求失败：HTTP {}", response.status());
+                bail!(
+                    "{}",
+                    t!(
+                        "core.loaders.maven_metadata_request_failed_http",
+                        arg0 = (response.status())
+                    )
+                );
             }
             let xml = response.text().await?;
             let all = parse_maven_metadata_versions(&xml)?;
             let versions = filter_forge_like_versions(kind, mc_version, &all);
             if versions.is_empty() {
-                bail!("没有找到适用于 {mc_version} 的 {} 正式版本", kind.label());
+                bail!(
+                    "{}",
+                    t!(
+                        "core.loaders.no_release_found_for",
+                        mc_version = (mc_version),
+                        arg0 = (kind.label())
+                    )
+                );
             }
             Ok(versions
                 .into_iter()
@@ -297,7 +381,7 @@ pub fn parse_fabric_like_profile(
     let id = profile
         .get("id")
         .and_then(|v| v.as_str())
-        .context("加载器档案缺少 id")?
+        .context(t!("core.loaders.loader_profile_is_missing_id"))?
         .to_string();
     let mut value = profile.clone();
     // Fabric meta returns a full profile already with inheritsFrom, libraries,
@@ -323,7 +407,7 @@ pub fn parse_fabric_like_profile(
         .and_then(|v| v.as_str())
         .is_none_or(|s| s.is_empty())
     {
-        bail!("加载器档案缺少 mainClass");
+        bail!("{}", t!("core.loaders.loader_profile_is_missing_mainclass"));
     }
     let _ = id;
     let _ = merge_version_json;
@@ -348,17 +432,32 @@ pub async fn fetch_fabric_like_profile(
         LoaderKind::Quilt => format!(
             "https://meta.quiltmc.org/v3/versions/loader/{mc_version}/{loader_version}/profile/json"
         ),
-        _ => bail!("{} 不使用元数据档案安装", kind.label()),
+        _ => bail!(
+            "{}",
+            t!(
+                "core.loaders.does_not_support_metadata_profile_installation",
+                arg0 = (kind.label())
+            )
+        ),
     };
     let response = client
         .get(&url)
         .send()
         .await
-        .context("无法获取加载器档案")?;
+        .context(t!("core.loaders.could_not_fetch_loader_profile"))?;
     if !response.status().is_success() {
-        bail!("加载器档案请求失败：HTTP {}", response.status());
+        bail!(
+            "{}",
+            t!(
+                "core.loaders.loader_profile_request_failed_http",
+                arg0 = (response.status())
+            )
+        );
     }
-    let profile: serde_json::Value = response.json().await.context("加载器档案解析失败")?;
+    let profile: serde_json::Value = response
+        .json()
+        .await
+        .context(t!("core.loaders.could_not_parse_loader_profile"))?;
     parse_fabric_like_profile(&profile, mc_version)
 }
 
@@ -379,7 +478,13 @@ pub fn forge_installer_url(kind: LoaderKind, mc_version: &str, version: &str) ->
                 "https://maven.neoforged.net/releases/net/neoforged/neoforge/{artifact}/neoforge-{artifact}-installer.jar"
             ))
         }
-        _ => bail!("{} 不是 Forge 类安装器", kind.label()),
+        _ => bail!(
+            "{}",
+            t!(
+                "core.loaders.is_not_a_forge_family_installer",
+                arg0 = (kind.label())
+            )
+        ),
     }
 }
 
@@ -415,7 +520,7 @@ pub async fn install_profile_json(
             items.push(
                 DownloadItem::new(artifact.url.clone(), dest, artifact.sha1.clone())
                     .with_size(artifact.size)
-                    .with_label(format!("库 {}", lib.name)),
+                    .with_label(t!("core.download.library", arg0 = (lib.name))),
             );
         }
     }
@@ -423,12 +528,15 @@ pub async fn install_profile_json(
         let summary = download_all(client, items, &DownloadOptions::default(), token, None).await;
         if !summary.failed.is_empty() || summary.cancelled {
             bail!(
-                "加载器依赖库下载失败：{}",
-                summary
-                    .failed
-                    .first()
-                    .map(|(_, e)| e.clone())
-                    .unwrap_or_else(|| "已取消".into())
+                "{}",
+                t!(
+                    "core.loaders.failed_to_download_loader_dependency",
+                    arg0 = (summary
+                        .failed
+                        .first()
+                        .map(|(_, e)| e.clone())
+                        .unwrap_or_else(|| t!("jobs.cancelled")))
+                )
             );
         }
     }
@@ -467,9 +575,9 @@ pub async fn run_forge_like_installer(
         .get(&sha_url)
         .send()
         .await
-        .context("无法获取安装器校验值")?
+        .context(t!("core.loaders.could_not_fetch_installer_checksum"))?
         .error_for_status()
-        .context("安装器校验值文件不可用")?
+        .context(t!("core.loaders.installer_checksum_file_is_unavailable"))?
         .text()
         .await?;
     let expected_sha1 = sha_text
@@ -478,13 +586,16 @@ pub async fn run_forge_like_installer(
         .unwrap_or("")
         .to_lowercase();
     if expected_sha1.len() != 40 || !expected_sha1.chars().all(|c| c.is_ascii_hexdigit()) {
-        bail!("安装器 SHA-1 校验值格式无效");
+        bail!(
+            "{}",
+            t!("core.loaders.invalid_installer_sha_1_checksum_format")
+        );
     }
     let item = DownloadItem::new(url.clone(), &installer_path, expected_sha1)
-        .with_label(format!("{} 安装器", kind.label()));
+        .with_label(t!("core.loaders.installer", arg0 = (kind.label())));
     let summary = download_all(client, vec![item], &DownloadOptions::default(), token, None).await;
     if !summary.failed.is_empty() || summary.cancelled {
-        bail!("安装器下载失败");
+        bail!("{}", t!("core.loaders.installer_download_failed"));
     }
     let output = tokio::process::Command::new(java)
         .arg("-jar")
@@ -493,12 +604,15 @@ pub async fn run_forge_like_installer(
         .arg(game_dir)
         .output()
         .await
-        .context("无法运行加载器安装器")?;
+        .context(t!("core.loaders.could_not_run_the_loader_installer"))?;
     if !output.status.success() {
         bail!(
-            "加载器安装器退出码 {}：{}",
-            output.status.code().unwrap_or(-1),
-            String::from_utf8_lossy(&output.stderr)
+            "{}",
+            t!(
+                "core.loaders.loader_installer_exited_with_code",
+                arg0 = (output.status.code().unwrap_or(-1)),
+                arg1 = (String::from_utf8_lossy(&output.stderr))
+            )
         );
     }
     // Determine the installed profile id.
@@ -550,9 +664,15 @@ pub async fn install_loader(
         }
         LoaderKind::Forge | LoaderKind::NeoForge => {
             if !run_installer {
-                bail!("安装 {} 需要先确认运行官方安装器", kind.label());
+                bail!(
+                    "{}",
+                    t!(
+                        "core.loaders.installing_requires_confirming_the_official_installer",
+                        arg0 = (kind.label())
+                    )
+                );
             }
-            let java = java.context("未选择 Java，无法运行安装器")?;
+            let java = java.context(t!("core.loaders.no_java_selected_cannot_run_the"))?;
             let profile_id = run_forge_like_installer(
                 client,
                 paths,
@@ -574,11 +694,14 @@ pub async fn install_loader(
         }
         LoaderKind::OptiFine | LoaderKind::LiteLoader | LoaderKind::Cleanroom => {
             bail!(
-                "{} 需要对应的官方安装包；请使用“从本地安装包安装”选择下载好的安装器，本启动器不会自动抓取第三方镜像。",
-                kind.label()
+                "{}",
+                t!(
+                    "core.loaders.requires_its_official_installer_package_use",
+                    arg0 = (kind.label())
+                )
             );
         }
-        LoaderKind::Vanilla => bail!("原版不需要安装加载器"),
+        LoaderKind::Vanilla => bail!("{}", t!("core.loaders.vanilla_does_not_need_a_loader")),
     };
     instance.version_id = info.profile_version_id.clone();
     instance.loader = Some(info.clone());
@@ -593,7 +716,7 @@ pub fn companion_components(kind: LoaderKind, mc_version: &str) -> Vec<Companion
         LoaderKind::Fabric => vec![CompanionComponent {
             id: "fabric-api".into(),
             name: "Fabric API".into(),
-            description: "大多数 Fabric 模组依赖的基础 API。".into(),
+            description: t!("core.loaders.the_base_api_that_most_fabric"),
             url: format!(
                 "https://api.modrinth.com/v2/project/P7dR8mSH/version?loaders=[\"fabric\"]&game_versions=[\"{mc_version}\"]"
             ),
@@ -605,7 +728,7 @@ pub fn companion_components(kind: LoaderKind, mc_version: &str) -> Vec<Companion
         LoaderKind::Quilt => vec![CompanionComponent {
             id: "qsl".into(),
             name: "Quilt Standard Libraries".into(),
-            description: "Quilt 模组的标准库。".into(),
+            description: t!("core.loaders.the_standard_library_for_quilt_mods"),
             url: "https://api.modrinth.com/v2/project/qsl/version".into(),
             loader: LoaderKind::Quilt,
             sha1: None,
@@ -620,10 +743,14 @@ pub fn companion_components(kind: LoaderKind, mc_version: &str) -> Vec<Companion
 /// type; for jars we record the file path and require the caller to run it
 /// through the same explicit installer path. Returns the local path.
 pub fn accept_local_installer(path: &Path, java: &Path) -> Result<std::process::Command> {
-    let bytes =
-        std::fs::read(path).with_context(|| format!("无法读取安装包 {}", path.display()))?;
+    let bytes = std::fs::read(path).with_context(|| {
+        t!(
+            "core.loaders.could_not_read_installer_package",
+            arg0 = (path.display())
+        )
+    })?;
     if bytes.len() < 4 || &bytes[..2] != b"PK" {
-        bail!("本地安装包不是有效的 jar/zip 文件");
+        bail!("{}", t!("core.loaders.local_installer_package_is_not_a"));
     }
     let digest = sha256_bytes(&bytes);
     let _ = digest;

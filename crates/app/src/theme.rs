@@ -5,12 +5,100 @@ use gpui_kit_material::color::dynamic::{SeedScheme, Variant};
 use gpui_kit_material::color::themes::{Contrast, ThemeId, ThemeMode};
 use gpui_kit_material::motion::{MotionScheme, set_motion_scheme};
 use qelvo_core::settings::{
-    AppearanceSettings, BackgroundSetting, ThemeColorSetting, ThemeModeSetting,
+    AppearanceSettings, BackgroundSetting, ThemeColorSetting, ThemeColorStyle, ThemeModeSetting,
 };
 
-/// Default custom theme seed (Material baseline primary tonal seed, stored in
-/// decimal so interface sources contain no hexadecimal color literals).
-pub const DEFAULT_CUSTOM_SEED: u32 = 6_774_948;
+/// Default seed `#0061A4` (UI_SPEC §2), stored in decimal so interface
+/// sources contain no hexadecimal color literals.
+pub const DEFAULT_CUSTOM_SEED: u32 = 24_996;
+
+/// Spacing scale (UI_SPEC §3): the only gaps/padding the UI may use.
+pub const SP4: f32 = 4.;
+pub const SP8: f32 = 8.;
+pub const SP12: f32 = 12.;
+pub const SP16: f32 = 16.;
+pub const SP24: f32 = 24.;
+pub const SP32: f32 = 32.;
+
+/// Layout sizes (UI_SPEC §3–§5).
+pub const PAGE_PADDING: f32 = SP32;
+pub const CONTENT_MAX_WIDTH: f32 = 840.;
+pub const CARD_GAP: f32 = SP12;
+pub const GROUP_GAP: f32 = SP32;
+pub const RAIL_WIDTH: f32 = 72.;
+pub const TOP_BAR_HEIGHT: f32 = 64.;
+pub const HERO_PADDING: f32 = 40.;
+
+/// Corner radii (UI_SPEC §3): menu 4, chip 8, card 12, overlay 16, dialog 28.
+#[allow(dead_code)]
+pub const RADIUS_MENU: f32 = 4.;
+pub const RADIUS_CARD_PX: f32 = 12.;
+#[allow(dead_code)]
+pub const RADIUS_OVERLAY: f32 = 16.;
+pub const RADIUS_DIALOG: f32 = 28.;
+/// Floating panel corner radius (carminium-style inset panels).
+pub const PANEL_RADIUS: f32 = 20.;
+
+/// Type scale (UI_SPEC §1): (font size, line height, weight) per role.
+/// Nothing renders below 12; Chinese text gets no letter spacing.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub struct TypeSpec {
+    pub size: f32,
+    pub line_height: f32,
+    pub weight: gpui_kit::gpui::FontWeight,
+}
+
+use gpui_kit::gpui::FontWeight;
+pub const DISPLAY_SMALL: TypeSpec = TypeSpec {
+    size: 30.,
+    line_height: 36.,
+    weight: FontWeight::NORMAL,
+};
+pub const HEADLINE_SMALL: TypeSpec = TypeSpec {
+    size: 20.,
+    line_height: 26.,
+    weight: FontWeight::MEDIUM,
+};
+pub const TITLE_LARGE: TypeSpec = TypeSpec {
+    size: 18.,
+    line_height: 24.,
+    weight: FontWeight::MEDIUM,
+};
+pub const TITLE_MEDIUM: TypeSpec = TypeSpec {
+    size: 14.,
+    line_height: 20.,
+    weight: FontWeight::MEDIUM,
+};
+pub const TITLE_SMALL: TypeSpec = TypeSpec {
+    size: 12.,
+    line_height: 16.,
+    weight: FontWeight::MEDIUM,
+};
+pub const BODY_LARGE: TypeSpec = TypeSpec {
+    size: 14.,
+    line_height: 20.,
+    weight: FontWeight::NORMAL,
+};
+pub const BODY_MEDIUM: TypeSpec = TypeSpec {
+    size: 12.,
+    line_height: 16.,
+    weight: FontWeight::NORMAL,
+};
+pub const BODY_SMALL: TypeSpec = TypeSpec {
+    size: 12.,
+    line_height: 16.,
+    weight: FontWeight::NORMAL,
+};
+pub const LABEL_LARGE: TypeSpec = TypeSpec {
+    size: 12.,
+    line_height: 16.,
+    weight: FontWeight::MEDIUM,
+};
+pub const LABEL_MEDIUM: TypeSpec = TypeSpec {
+    size: 12.,
+    line_height: 16.,
+    weight: FontWeight::MEDIUM,
+};
 
 pub fn background_seed(settings: &AppearanceSettings) -> Option<u32> {
     match &settings.background {
@@ -44,19 +132,31 @@ pub fn resolved_theme_mode(settings: &AppearanceSettings, system_dark: bool) -> 
     }
 }
 
+fn variant_for(style: ThemeColorStyle) -> Variant {
+    match style {
+        ThemeColorStyle::TonalSpot => Variant::TonalSpot,
+        ThemeColorStyle::Fidelity => Variant::Fidelity,
+        ThemeColorStyle::Vibrant => Variant::Vibrant,
+        ThemeColorStyle::Expressive => Variant::Expressive,
+        ThemeColorStyle::Neutral => Variant::Neutral,
+        ThemeColorStyle::Monochrome => Variant::Monochrome,
+    }
+}
+
 pub fn scheme_for(settings: &AppearanceSettings, system_dark: bool) -> Scheme {
     let mode = resolved_theme_mode(settings, system_dark);
     let dark = mode == ThemeMode::Dark;
+    let variant = variant_for(settings.theme_color_style);
     match &settings.theme_color {
         ThemeColorSetting::Custom(seed) => SeedScheme::new(*seed)
-            .variant(Variant::TonalSpot)
+            .variant(variant)
             .dark(dark)
             .contrast(0.0)
             .scheme(),
         ThemeColorSetting::FollowBackground => {
             if let Some(seed) = background_seed(settings) {
                 SeedScheme::new(seed)
-                    .variant(Variant::TonalSpot)
+                    .variant(variant)
                     .dark(dark)
                     .contrast(0.0)
                     .scheme()
@@ -65,9 +165,14 @@ pub fn scheme_for(settings: &AppearanceSettings, system_dark: bool) -> Scheme {
             }
         }
         ThemeColorSetting::Default | ThemeColorSetting::FollowSystem => {
-            // "Follow system" uses the neutral baseline palette today; the
-            // system accent source is documented as not implemented.
-            ThemeId::Baseline.scheme(mode, Contrast::Standard)
+            // UI_SPEC §2: default seed #0061A4 through TonalSpot (neutral,
+            // low-chroma surfaces). "Follow system" accent is not implemented
+            // and also uses the default seed.
+            SeedScheme::new(DEFAULT_CUSTOM_SEED)
+                .variant(variant)
+                .dark(dark)
+                .contrast(0.0)
+                .scheme()
         }
     }
 }

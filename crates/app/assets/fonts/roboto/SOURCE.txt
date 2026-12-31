@@ -1,0 +1,1 @@
+Roboto latin subsets (400/500/600 static instances of Roboto 3.015 latin wght) vendored from gpui-kit-material gallery fonts (OFL-1.1, see OFL.txt); CJK falls back to system Noto Sans CJK (full TTC is 19MB, over the 50MB budget).

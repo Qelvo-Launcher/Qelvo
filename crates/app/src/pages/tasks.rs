@@ -2,9 +2,9 @@
 //! asset repair, log cleanup and instance icon.
 
 use crate::app::AppView;
-use crate::i18n as t;
 use crate::runtime::{Command, prepare_launch_plan};
 use crate::state::{DownloadJob, JobState};
+use crate::t;
 use gpui_kit::gpui::prelude::*;
 use gpui_kit::gpui::*;
 use qelvo_core::content;
@@ -15,11 +15,11 @@ use std::path::PathBuf;
 impl AppView {
     pub fn start_launch(&mut self, quick_play: Option<QuickPlayConfig>, cx: &mut Context<Self>) {
         if self.logs.game_running {
-            self.set_status("游戏正在运行中", true, cx);
+            self.set_status(t!("tasks.the_game_is_currently_running"), true, cx);
             return;
         }
         let Some(instance) = self.selected_instance().cloned() else {
-            self.set_status("请先安装或选择一个游戏实例", true, cx);
+            self.set_status(t!("tasks.install_or_select_a_game_instance"), true, cx);
             self.navigate(
                 crate::nav::Page::Download(crate::nav::DownloadTab::Game),
                 cx,
@@ -27,7 +27,7 @@ impl AppView {
             return;
         };
         let Some(account) = self.selected_account().cloned() else {
-            self.set_status(t::LOGIN_REQUIRED, true, cx);
+            self.set_status(t!("diagnostics.login_required"), true, cx);
             self.navigate(crate::nav::Page::Accounts, cx);
             return;
         };
@@ -40,7 +40,7 @@ impl AppView {
             account: account.to_core(),
             quick_play,
         });
-        self.set_status("正在准备启动游戏…", false, cx);
+        self.set_status(t!("tasks.preparing_to_launch_the_game"), false, cx);
         self.kick_poll(cx);
         cx.notify();
     }
@@ -48,7 +48,7 @@ impl AppView {
     pub fn launch_with_server(&mut self, address: String, cx: &mut Context<Self>) {
         let address = address.trim();
         if address.is_empty() {
-            self.set_status("服务器地址不能为空", true, cx);
+            self.set_status(t!("tasks.server_address_cannot_be_empty"), true, cx);
             return;
         }
         self.start_launch(Some(QuickPlayConfig::Multiplayer(address.to_string())), cx);
@@ -56,11 +56,11 @@ impl AppView {
 
     pub fn test_game(&mut self, cx: &mut Context<Self>) {
         let Some(instance) = self.selected_instance().cloned() else {
-            self.set_status(t::TEST_GAME_FAILED, true, cx);
+            self.set_status(t!("status.test_game_failed"), true, cx);
             return;
         };
         let Some(account) = self.selected_account().cloned() else {
-            self.set_status(t::LOGIN_REQUIRED, true, cx);
+            self.set_status(t!("diagnostics.login_required"), true, cx);
             return;
         };
         match prepare_launch_plan(
@@ -75,12 +75,24 @@ impl AppView {
                 let program = plan.program.display();
                 let _ = game_dir;
                 self.set_status(
-                    format!("{}（Java：{program}）", t::TEST_GAME_READY),
+                    t!(
+                        "tasks.test_game_ready_java",
+                        status = (t!("status.test_game_ready")),
+                        program = (program)
+                    ),
                     false,
                     cx,
                 );
             }
-            Err(e) => self.set_status(format!("{}：{e}", t::TEST_GAME_FAILED), true, cx),
+            Err(e) => self.set_status(
+                t!(
+                    "common.label_value",
+                    label = (t!("status.test_game_failed")),
+                    value = (e)
+                ),
+                true,
+                cx,
+            ),
         }
     }
 
@@ -88,7 +100,7 @@ impl AppView {
         let raw = self.inputs.text("update_path", cx);
         let input = raw.trim().to_string();
         if input.is_empty() {
-            self.set_status("请输入整合包本地路径或 https 链接", true, cx);
+            self.set_status(t!("tasks.enter_a_local_modpack_path_or"), true, cx);
             return;
         }
         self.ui.modpack.info = None;
@@ -96,11 +108,15 @@ impl AppView {
         if input.contains("://") {
             let lower = input.to_ascii_lowercase();
             if !lower.starts_with("https://") {
-                self.set_status("安全限制：整合包链接必须使用 HTTPS", true, cx);
+                self.set_status(
+                    t!("tasks.security_restriction_modpack_urls_must_use"),
+                    true,
+                    cx,
+                );
                 return;
             }
             self.ui.modpack.path.clear();
-            self.ui.modpack.status = "正在下载并检查整合包…".into();
+            self.ui.modpack.status = t!("tasks.downloading_and_checking_the_modpack");
             self.pending_refreshes += 1;
             self.runtime.send(Command::FetchModpackUrl {
                 url: input,
@@ -110,11 +126,15 @@ impl AppView {
         } else {
             let path = PathBuf::from(&input);
             if !path.is_file() {
-                self.set_status(format!("找不到整合包文件：{}", path.display()), true, cx);
+                self.set_status(
+                    t!("tasks.modpack_file_not_found", arg0 = (path.display())),
+                    true,
+                    cx,
+                );
                 return;
             }
             self.ui.modpack.path = input;
-            self.ui.modpack.status = "正在检查整合包…".into();
+            self.ui.modpack.status = t!("tasks.checking_the_modpack");
             self.pending_refreshes += 1;
             self.runtime.send(Command::InspectModpack { path });
         }
@@ -129,20 +149,20 @@ impl AppView {
         cx: &mut Context<Self>,
     ) {
         let Some(info) = self.ui.modpack.info.clone() else {
-            self.set_status("请先检查整合包文件", true, cx);
+            self.set_status(t!("tasks.check_the_modpack_file_first"), true, cx);
             return;
         };
         let archive = PathBuf::from(self.ui.modpack.path.trim());
         if !archive.is_file() {
-            self.set_status("整合包文件不存在，请重新检查", true, cx);
+            self.set_status(t!("download.the_modpack_file_does_not_exist"), true, cx);
             return;
         }
         let Some(instance) = self.store.instance(instance_id).cloned() else {
-            self.set_status("找不到实例", true, cx);
+            self.set_status(t!("tasks.instance_not_found"), true, cx);
             return;
         };
         let Some(folder) = self.store.folder(&instance.folder_id).cloned() else {
-            self.set_status("找不到游戏文件夹", true, cx);
+            self.set_status(t!("tasks.game_folder_not_found"), true, cx);
             return;
         };
         let target_dir = instance.game_dir(&folder);
@@ -152,7 +172,7 @@ impl AppView {
             0,
             DownloadJob {
                 id,
-                title: format!("更新整合包：{}", instance.name),
+                title: t!("tasks.update_modpack", arg0 = (instance.name)),
                 progress: Default::default(),
                 state: JobState::Running,
                 cancel: cancel.clone(),
@@ -178,11 +198,11 @@ impl AppView {
 
     pub fn generate_launch_script(&mut self, cx: &mut Context<Self>) {
         let Some(instance) = self.selected_instance().cloned() else {
-            self.set_status("请先选择实例", true, cx);
+            self.set_status(t!("manage.select_an_instance_first"), true, cx);
             return;
         };
         let Some(account) = self.selected_account().cloned() else {
-            self.set_status(t::LOGIN_REQUIRED, true, cx);
+            self.set_status(t!("diagnostics.login_required"), true, cx);
             return;
         };
         let plan = match prepare_launch_plan(
@@ -195,7 +215,7 @@ impl AppView {
         ) {
             Ok((plan, _, _)) => plan,
             Err(e) => {
-                self.set_status(format!("{}：{e}", t::ERROR_PREFIX), true, cx);
+                self.set_status(t!("common.error_detail", error = (e)), true, cx);
                 return;
             }
         };
@@ -217,11 +237,11 @@ impl AppView {
 
     pub fn update_assets_task(&mut self, cx: &mut Context<Self>) {
         let Some(instance) = self.selected_instance().cloned() else {
-            self.set_status("请先选择实例", true, cx);
+            self.set_status(t!("manage.select_an_instance_first"), true, cx);
             return;
         };
         let Some(folder) = self.store.folder(&instance.folder_id).cloned() else {
-            self.set_status("找不到游戏文件夹", true, cx);
+            self.set_status(t!("tasks.game_folder_not_found"), true, cx);
             return;
         };
         let version_id = if folder
@@ -240,7 +260,7 @@ impl AppView {
             0,
             DownloadJob {
                 id,
-                title: format!("更新资源索引：{}", instance.name),
+                title: t!("tasks.update_asset_index", arg0 = (instance.name)),
                 progress: Default::default(),
                 state: JobState::Running,
                 cancel: cancel.clone(),
@@ -263,7 +283,7 @@ impl AppView {
 
     pub fn clean_logs_task(&mut self, cx: &mut Context<Self>) {
         let Some(instance) = self.selected_instance().cloned() else {
-            self.set_status("请先选择实例", true, cx);
+            self.set_status(t!("manage.select_an_instance_first"), true, cx);
             return;
         };
         let store = self.store.clone();
@@ -273,7 +293,11 @@ impl AppView {
             tag: "clean_logs".into(),
             task: Box::new(move || {
                 let removed = store.clean_logs(&instance_id)?;
-                Ok(format!("{}：删除 {removed} 个日志文件", t::CLEAN_DONE))
+                Ok(t!(
+                    "tasks.deleted_log_files",
+                    arg0 = (t!("status.clean_done")),
+                    removed = (removed)
+                ))
             }),
         });
         self.kick_poll(cx);
@@ -289,12 +313,12 @@ impl AppView {
         let path = self.inputs.text("inst_icon_path", cx);
         let trimmed = path.trim();
         if trimmed.is_empty() {
-            self.set_status("请填写图标图片路径", true, cx);
+            self.set_status(t!("tasks.enter_an_icon_image_path"), true, cx);
             return;
         }
         let source = PathBuf::from(trimmed);
         let Some(mut instance) = self.store.instance(instance_id).cloned() else {
-            self.set_status("找不到实例", true, cx);
+            self.set_status(t!("tasks.instance_not_found"), true, cx);
             return;
         };
         match content::set_instance_icon(&mut instance, &source) {
@@ -304,9 +328,9 @@ impl AppView {
                 }
                 self.save_store(cx);
                 self.inputs.clear("inst_icon_path", window, cx);
-                self.set_status("实例图标已更新", false, cx);
+                self.set_status(t!("tasks.instance_icon_updated"), false, cx);
             }
-            Err(e) => self.set_status(format!("{}：{e}", t::ERROR_PREFIX), true, cx),
+            Err(e) => self.set_status(t!("common.error_detail", error = (e)), true, cx),
         }
         cx.notify();
     }

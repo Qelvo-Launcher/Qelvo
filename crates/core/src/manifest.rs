@@ -49,12 +49,12 @@ pub enum VersionKindFilter {
 
 impl VersionKindFilter {
     pub const ALL: [Self; 4] = [Self::All, Self::Release, Self::Snapshot, Self::Installed];
-    pub fn label(self) -> &'static str {
+    pub fn label(self) -> String {
         match self {
-            Self::All => "全部",
-            Self::Release => "正式版",
-            Self::Snapshot => "快照",
-            Self::Installed => "已安装",
+            Self::All => t!("common.all"),
+            Self::Release => t!("download.filter_release"),
+            Self::Snapshot => t!("download.filter_snapshot"),
+            Self::Installed => t!("download.filter_installed"),
         }
     }
 }
@@ -69,15 +69,30 @@ impl VersionManifest {
         cache_path: &Path,
         installed: &[String],
     ) -> Result<Self> {
+        Self::fetch_or_cache_from(client, cache_path, installed, VERSION_MANIFEST_URL).await
+    }
+
+    /// Like [`Self::fetch_or_cache`] but fetches from an explicit manifest URL
+    /// (for example an HTTPS mirror when the user selects a mirror version
+    /// list source).
+    pub async fn fetch_or_cache_from(
+        client: &reqwest::Client,
+        cache_path: &Path,
+        installed: &[String],
+        manifest_url: &str,
+    ) -> Result<Self> {
         let cached = Self::load_cache(cache_path).ok();
         let response = client
-            .get(VERSION_MANIFEST_URL)
+            .get(manifest_url)
             .send()
             .await
             .and_then(|r| r.error_for_status());
         match response {
             Ok(resp) => {
-                let manifest: Self = resp.json().await.context("无法解析 Mojang 版本清单")?;
+                let manifest: Self = resp
+                    .json()
+                    .await
+                    .context(t!("core.manifest.could_not_parse_mojang_version_manifest"))?;
                 let bytes = serde_json::to_vec(&manifest)?;
                 if let Some(parent) = cache_path.parent() {
                     let _ = std::fs::create_dir_all(parent);
@@ -97,9 +112,14 @@ impl VersionManifest {
     }
 
     pub fn load_cache(path: &Path) -> Result<Self> {
-        let bytes = std::fs::read(path)
-            .with_context(|| format!("无法读取版本清单缓存 {}", path.display()))?;
-        serde_json::from_slice(&bytes).context("版本清单缓存损坏")
+        let bytes = std::fs::read(path).with_context(|| {
+            t!(
+                "core.manifest.could_not_read_version_manifest_cache",
+                arg0 = (path.display())
+            )
+        })?;
+        serde_json::from_slice(&bytes)
+            .context(t!("core.manifest.version_manifest_cache_is_corrupted"))
     }
 
     pub fn save_cache(&self, path: &Path) -> Result<()> {
@@ -456,18 +476,25 @@ impl VersionJson {
             .and_then(|r| r.error_for_status())?
             .bytes()
             .await
-            .context("无法下载版本 JSON")?;
+            .context(t!("core.manifest.could_not_download_version_json"))?;
         if let Some(expected) = expected_sha1 {
             let actual = crate::hash::hex(&sha1::Sha1::digest(&bytes));
             if !actual.eq_ignore_ascii_case(expected) {
-                bail!("版本 JSON SHA-1 校验失败：期望 {expected}，实际 {actual}");
+                bail!(
+                    "{}",
+                    t!(
+                        "core.manifest.version_json_sha_1_verification_failed",
+                        expected = (expected),
+                        actual = (actual)
+                    )
+                );
             }
         }
-        serde_json::from_slice(&bytes).context("无法解析版本 JSON")
+        serde_json::from_slice(&bytes).context(t!("core.manifest.could_not_parse_version_json"))
     }
 
     pub fn parse(bytes: &[u8]) -> Result<Self> {
-        serde_json::from_slice(bytes).context("无法解析版本 JSON")
+        serde_json::from_slice(bytes).context(t!("core.manifest.could_not_parse_version_json"))
     }
 
     pub fn java_major(&self) -> u32 {

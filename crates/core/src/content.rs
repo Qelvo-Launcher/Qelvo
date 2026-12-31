@@ -24,13 +24,13 @@ pub enum ContentKind {
 }
 
 impl ContentKind {
-    pub fn label(self) -> &'static str {
+    pub fn label(self) -> String {
         match self {
-            Self::Mod => "模组",
-            Self::ResourcePack => "资源包",
-            Self::ShaderPack => "光影包",
-            Self::Datapack => "数据包",
-            Self::Schematic => "原理图",
+            Self::Mod => t!("manage.mods"),
+            Self::ResourcePack => t!("manage.resourcepacks"),
+            Self::ShaderPack => t!("manage_content.shader_packs"),
+            Self::Datapack => t!("worlds.datapacks"),
+            Self::Schematic => t!("manage.schematics"),
         }
     }
     pub fn dir_name(self) -> &'static str {
@@ -219,11 +219,14 @@ fn toml_string(text: &str, key: &str) -> Option<String> {
 
 /// Enable or disable a mod/pack by renaming to/from `.disabled`.
 pub fn set_content_enabled(item: &ContentItem) -> Result<PathBuf> {
-    let dir = item.path.parent().context("内容文件没有父目录")?;
+    let dir = item
+        .path
+        .parent()
+        .context(t!("core.content.content_file_has_no_parent_directory"))?;
     let name = item
         .path
         .file_name()
-        .context("内容文件没有名称")?
+        .context(t!("core.content.content_file_has_no_name"))?
         .to_string_lossy()
         .into_owned();
     let new_name = if item.enabled {
@@ -242,11 +245,14 @@ pub fn set_content_enabled(item: &ContentItem) -> Result<PathBuf> {
 pub fn add_content_file(dir: &Path, source: &Path, kind: ContentKind) -> Result<PathBuf> {
     let name = source
         .file_name()
-        .context("源文件没有名称")?
+        .context(t!("core.content.source_file_has_no_name"))?
         .to_string_lossy()
         .into_owned();
     if !matches_kind(&name, kind) {
-        bail!("文件类型与目标内容类别不匹配：{name}");
+        bail!(
+            "{}",
+            t!("core.content.file_type_does_not_match_the", name = (name))
+        );
     }
     validate_archive(source, kind)?;
     std::fs::create_dir_all(dir)?;
@@ -254,7 +260,8 @@ pub fn add_content_file(dir: &Path, source: &Path, kind: ContentKind) -> Result<
     if dest.exists() {
         backup_existing(&dest, dir)?;
     }
-    let bytes = std::fs::read(source).with_context(|| format!("无法读取 {}", source.display()))?;
+    let bytes = std::fs::read(source)
+        .with_context(|| t!("core.accounts.could_not_read", arg0 = (source.display())))?;
     atomic_write(&dest, &bytes)?;
     Ok(dest)
 }
@@ -266,18 +273,30 @@ fn validate_archive(path: &Path, kind: ContentKind) -> Result<()> {
         return Ok(());
     }
     let file = std::fs::File::open(path)?;
-    let mut archive = zip::ZipArchive::new(file).context("不是有效的 zip/jar 压缩包")?;
+    let mut archive =
+        zip::ZipArchive::new(file).context(t!("core.content.not_a_valid_zip_jar_archive"))?;
     for index in 0..archive.len() {
         let entry = archive.by_index(index)?;
-        let name = entry
-            .name()
-            .map(|n| n.into_owned())
-            .map_err(|e| anyhow::anyhow!("压缩包条目名称无效：{e}"))?;
+        let name = entry.name().map(|n| n.into_owned()).map_err(|e| {
+            anyhow::anyhow!("{}", t!("core.content.invalid_archive_entry_name", e = (e)))
+        })?;
         if entry.unix_mode().is_some_and(|m| m & 0o170000 == 0o120000) {
-            bail!("压缩包包含符号链接，已拒绝：{name}");
+            bail!(
+                "{}",
+                t!(
+                    "core.content.archive_contains_a_symbolic_link_rejected",
+                    name = (name)
+                )
+            );
         }
         if !name.is_empty() && safe_relative_path(&name).is_err() {
-            bail!("压缩包包含不安全的路径 `{name}`，已拒绝导入");
+            bail!(
+                "{}",
+                t!(
+                    "core.content.archive_contains_an_unsafe_path_import",
+                    name = (name)
+                )
+            );
         }
     }
     Ok(())
@@ -300,7 +319,10 @@ pub fn backup_existing(path: &Path, dir: &Path) -> Result<PathBuf> {
 
 /// Move a content file to the trash folder (recoverable delete).
 pub fn delete_content_recoverable(item: &ContentItem) -> Result<PathBuf> {
-    let dir = item.path.parent().context("内容文件没有父目录")?;
+    let dir = item
+        .path
+        .parent()
+        .context(t!("core.content.content_file_has_no_parent_directory"))?;
     let trash = dir.join(".qelvo-trash");
     std::fs::create_dir_all(&trash)?;
     let name = item
@@ -318,10 +340,10 @@ pub fn delete_content_recoverable(item: &ContentItem) -> Result<PathBuf> {
 /// current file aside.
 pub fn restore_backup(backup: &Path, original: &Path, dir: &Path) -> Result<()> {
     if !backup.is_file() {
-        bail!("找不到备份文件");
+        bail!("{}", t!("core.content.backup_file_not_found"));
     }
     if !backup.starts_with(dir) {
-        bail!("备份文件不在内容目录内");
+        bail!("{}", t!("core.content.backup_file_is_outside_the_content"));
     }
     if original.exists() {
         backup_existing(original, dir)?;
@@ -451,7 +473,7 @@ pub fn dir_size(path: &Path) -> u64 {
 /// always writes via a temporary file then atomic rename.
 pub fn export_world_zip(world_dir: &Path, dest_zip: &Path) -> Result<()> {
     if !world_dir.is_dir() {
-        bail!("世界目录不存在");
+        bail!("{}", t!("core.content.world_directory_does_not_exist"));
     }
     let tmp = dest_zip.with_extension("zip.part");
     {
@@ -498,17 +520,23 @@ fn add_dir_to_zip(
 /// and symlink entries. Returns the number of files extracted.
 pub fn extract_zip_safe(archive_path: &Path, target_dir: &Path) -> Result<usize> {
     let file = std::fs::File::open(archive_path)?;
-    let mut archive = zip::ZipArchive::new(file).context("不是有效的 zip 压缩包")?;
+    let mut archive =
+        zip::ZipArchive::new(file).context(t!("core.content.not_a_valid_zip_archive"))?;
     std::fs::create_dir_all(target_dir)?;
     let mut count = 0usize;
     for index in 0..archive.len() {
         let mut entry = archive.by_index(index)?;
-        let name = entry
-            .name()
-            .map(|n| n.into_owned())
-            .map_err(|e| anyhow::anyhow!("压缩包条目名称无效：{e}"))?;
+        let name = entry.name().map(|n| n.into_owned()).map_err(|e| {
+            anyhow::anyhow!("{}", t!("core.content.invalid_archive_entry_name", e = (e)))
+        })?;
         if entry.unix_mode().is_some_and(|m| m & 0o170000 == 0o120000) {
-            bail!("压缩包包含符号链接，已拒绝解压：{name}");
+            bail!(
+                "{}",
+                t!(
+                    "core.content.archive_contains_a_symbolic_link_extraction",
+                    name = (name)
+                )
+            );
         }
         if entry.is_dir() {
             continue;
@@ -529,7 +557,13 @@ pub fn extract_zip_safe(archive_path: &Path, target_dir: &Path) -> Result<usize>
             && let Ok(canonical_parent) = probe.canonicalize()
             && !canonical_parent.starts_with(&canonical_base)
         {
-            bail!("压缩包条目逃出目标目录：{name}");
+            bail!(
+                "{}",
+                t!(
+                    "core.content.archive_entry_escapes_the_destination_directory",
+                    name = (name)
+                )
+            );
         }
         std::fs::write(&dest, bytes)?;
         count += 1;
@@ -554,7 +588,7 @@ pub fn import_world_zip(saves_dir: &Path, zip_path: &Path, name: Option<&str>) -
                     .file_stem()
                     .map(|s| s.to_string_lossy().into_owned())
             })
-            .unwrap_or_else(|| format!("导入世界-{}", now_millis()));
+            .unwrap_or_else(|| t!("core.content.imported_world", arg0 = (now_millis())));
         let safe_name = sanitize_file_name(&base_name);
         let target = safe_join(saves_dir, &safe_name)?;
         std::fs::rename(&staging, &target).or_else(|_| {
@@ -571,7 +605,7 @@ pub fn import_world_zip(saves_dir: &Path, zip_path: &Path, name: Option<&str>) -
             .collect();
         if dirs.is_empty() {
             let _ = std::fs::remove_dir_all(&staging);
-            bail!("压缩包中没有找到 level.dat，不是有效的世界存档");
+            bail!("{}", t!("core.content.level_dat_not_found_in_archive"));
         }
         let source_world = dirs.remove(0);
         let folder_name = sanitize_file_name(
@@ -604,7 +638,7 @@ pub fn sanitize_file_name(name: &str) -> String {
         .collect();
     let trimmed = cleaned.trim().trim_matches('.').to_string();
     if trimmed.is_empty() {
-        format!("未命名-{}", now_millis())
+        t!("core.content.unnamed", arg0 = (now_millis()))
     } else {
         trimmed
     }
@@ -614,12 +648,12 @@ pub fn sanitize_file_name(name: &str) -> String {
 pub fn copy_world(saves_dir: &Path, folder_name: &str, new_name: &str) -> Result<PathBuf> {
     let source = safe_join(saves_dir, &sanitize_file_name(folder_name))?;
     if !source.is_dir() {
-        bail!("找不到世界存档");
+        bail!("{}", t!("core.content.world_save_not_found"));
     }
     let target_name = sanitize_file_name(new_name);
     let target = safe_join(saves_dir, &target_name)?;
     if target.exists() {
-        bail!("目标世界名称已存在");
+        bail!("{}", t!("core.content.a_world_with_that_name_already"));
     }
     crate::instances::copy_dir_safe(&source, &target)?;
     Ok(target)
@@ -629,7 +663,7 @@ pub fn copy_world(saves_dir: &Path, folder_name: &str, new_name: &str) -> Result
 pub fn delete_world_recoverable(saves_dir: &Path, folder_name: &str) -> Result<PathBuf> {
     let source = safe_join(saves_dir, &sanitize_file_name(folder_name))?;
     if !source.is_dir() {
-        bail!("找不到世界存档");
+        bail!("{}", t!("core.content.world_save_not_found"));
     }
     let trash = saves_dir.join(".qelvo-trash");
     std::fs::create_dir_all(&trash)?;
@@ -650,7 +684,7 @@ pub fn delete_world_recoverable(saves_dir: &Path, folder_name: &str) -> Result<P
 pub fn backup_world(saves_dir: &Path, game_dir: &Path, folder_name: &str) -> Result<PathBuf> {
     let source = safe_join(saves_dir, &sanitize_file_name(folder_name))?;
     if !source.is_dir() {
-        bail!("找不到世界存档");
+        bail!("{}", t!("core.content.world_save_not_found"));
     }
     let backup_dir = game_dir.join("backups").join("worlds");
     std::fs::create_dir_all(&backup_dir)?;
@@ -671,7 +705,7 @@ pub fn restore_world_backup(saves_dir: &Path, backup_zip: &Path) -> Result<PathB
 pub fn export_world(saves_dir: &Path, folder_name: &str, dest_zip: &Path) -> Result<()> {
     let source = safe_join(saves_dir, &sanitize_file_name(folder_name))?;
     if !source.is_dir() {
-        bail!("找不到世界存档");
+        bail!("{}", t!("core.content.world_save_not_found"));
     }
     export_world_zip(&source, dest_zip)
 }
@@ -692,7 +726,7 @@ pub fn list_datapacks(world_dir: &Path) -> Result<Vec<ContentItem>> {
                     size: 0,
                     modified_ms: None,
                     kind: ContentKind::Datapack,
-                    title: Some(format!("{pack}（内置）")),
+                    title: Some(t!("core.content.built_in", pack = (pack))),
                     version: None,
                     description: None,
                 });
@@ -732,7 +766,7 @@ pub fn list_screenshots(dir: &Path) -> Result<Vec<ScreenshotItem>> {
         let date = modified
             .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
             .map(format_ymd)
-            .unwrap_or_else(|| "未知日期".into());
+            .unwrap_or_else(|| t!("core.content.unknown_date"));
         items.push(ScreenshotItem {
             name,
             path,
@@ -774,7 +808,7 @@ pub fn read_servers(path: &Path) -> Result<Vec<ServerEntry>> {
         return Ok(Vec::new());
     }
     let raw = std::fs::read(path)?;
-    let root = nbt::parse_nbt(&raw).context("servers.dat 损坏")?;
+    let root = nbt::parse_nbt(&raw).context(t!("core.content.servers_dat_is_corrupted"))?;
     let mut servers = Vec::new();
     for item in root.get("servers").map(|t| t.list_items()).unwrap_or(&[]) {
         let Some(map) = item.as_compound() else {
@@ -783,8 +817,8 @@ pub fn read_servers(path: &Path) -> Result<Vec<ServerEntry>> {
         let name = map
             .get("name")
             .and_then(Tag::as_str)
-            .unwrap_or("未命名服务器")
-            .to_string();
+            .map(str::to_owned)
+            .unwrap_or(t!("core.content.unnamed_server"));
         let ip = map
             .get("ip")
             .and_then(Tag::as_str)
@@ -816,7 +850,7 @@ fn next_backup_path(path: &Path, extension_prefix: &str) -> Result<PathBuf> {
             return Ok(candidate);
         }
     }
-    bail!("无法为备份生成唯一文件名")
+    bail!("{}", t!("core.content.could_not_generate_a_unique_file"))
 }
 
 pub fn write_servers(path: &Path, servers: &[ServerEntry]) -> Result<()> {
@@ -855,10 +889,13 @@ pub fn add_server(path: &Path, name: &str, ip: &str) -> Result<()> {
     let name = name.trim();
     let ip = ip.trim();
     if name.is_empty() || ip.is_empty() {
-        bail!("服务器名称和地址不能为空");
+        bail!("{}", t!("core.content.server_name_and_address_cannot_be"));
     }
     if ip.contains(char::is_whitespace) {
-        bail!("服务器地址不能包含空白字符");
+        bail!(
+            "{}",
+            t!("core.content.server_address_must_not_contain_whitespace")
+        );
     }
     let mut servers = read_servers(path)?;
     servers.push(ServerEntry {
@@ -872,9 +909,11 @@ pub fn add_server(path: &Path, name: &str, ip: &str) -> Result<()> {
 
 pub fn update_server(path: &Path, index: usize, name: &str, ip: &str) -> Result<()> {
     let mut servers = read_servers(path)?;
-    let server = servers.get_mut(index).context("找不到服务器")?;
+    let server = servers
+        .get_mut(index)
+        .context(t!("core.content.server_not_found"))?;
     if name.trim().is_empty() || ip.trim().is_empty() {
-        bail!("服务器名称和地址不能为空");
+        bail!("{}", t!("core.content.server_name_and_address_cannot_be"));
     }
     server.name = name.trim().to_string();
     server.ip = ip.trim().to_string();
@@ -884,7 +923,7 @@ pub fn update_server(path: &Path, index: usize, name: &str, ip: &str) -> Result<
 pub fn delete_server(path: &Path, index: usize) -> Result<()> {
     let mut servers = read_servers(path)?;
     if index >= servers.len() {
-        bail!("找不到服务器");
+        bail!("{}", t!("core.content.server_not_found"));
     }
     servers.remove(index);
     write_servers(path, &servers)
@@ -958,7 +997,7 @@ fn collect_schematics(root: &Path, dir: &Path, out: &mut Vec<SchematicEntry>) ->
             },
             Err(error) => ResultSchematicInfo {
                 ok: false,
-                format: "无法读取".into(),
+                format: t!("core.content.unable_to_read"),
                 dimensions: None,
                 palette_size: None,
                 error: Some(error.to_string()),
@@ -1002,7 +1041,7 @@ pub fn move_schematic(
     std::fs::create_dir_all(&sub)?;
     let dest = safe_join(&sub, &schematic.name)?;
     if dest.exists() {
-        bail!("目标位置已有同名文件");
+        bail!("{}", t!("core.content.a_file_with_the_same_name"));
     }
     std::fs::rename(&schematic.path, &dest)?;
     Ok(dest)
@@ -1020,7 +1059,7 @@ pub fn instance_content_dir(
 ) -> Result<PathBuf> {
     let folder = store
         .folder(&instance.folder_id)
-        .context("找不到游戏文件夹")?;
+        .context(t!("tasks.game_folder_not_found"))?;
     let dir = match kind {
         ContentKind::Mod => instance.mods_dir(folder),
         ContentKind::ResourcePack => instance.resourcepacks_dir(folder),
@@ -1035,12 +1074,12 @@ pub fn instance_content_dir(
 pub fn set_instance_icon(instance: &mut Instance, source_image: &Path) -> Result<()> {
     let bytes = std::fs::read(source_image)?;
     if bytes.len() > 8 * 1024 * 1024 {
-        bail!("图标文件过大（上限 8 MiB）");
+        bail!("{}", t!("core.content.icon_file_is_too_large_limit"));
     }
     let is_png = bytes.starts_with(&[0x89, b'P', b'N', b'G']);
     let is_jpeg = bytes.starts_with(&[0xFF, 0xD8]);
     if !is_png && !is_jpeg {
-        bail!("图标必须是 PNG 或 JPEG 图片");
+        bail!("{}", t!("core.content.icon_must_be_a_png_or"));
     }
     let ext = if is_png { "png" } else { "jpg" };
     let dest = std::path::PathBuf::from(format!(
@@ -1073,17 +1112,19 @@ pub fn create_zip_from_files(path: &Path, files: &[(&str, &[u8])]) -> Result<()>
 pub fn set_datapack_enabled(world_dir: &Path, pack_id: &str, enabled: bool) -> Result<()> {
     let level = world_dir.join("level.dat");
     if !level.is_file() {
-        bail!("找不到 level.dat");
+        bail!("{}", t!("core.content.level_dat_not_found"));
     }
     let mut root = nbt::read_nbt_file(&level)?;
     let data = match root.as_compound_mut().and_then(|m| m.get_mut("Data")) {
         Some(Tag::Compound(map)) => map,
-        _ => bail!("level.dat 缺少 Data 复合标签"),
+        _ => bail!("{}", t!("core.content.level_dat_is_missing_the_data")),
     };
     let packs = data
         .entry("DataPacks".to_string())
         .or_insert_with(|| Tag::Compound(BTreeMap::new()));
-    let packs_map = packs.as_compound_mut().context("DataPacks 不是复合标签")?;
+    let packs_map = packs
+        .as_compound_mut()
+        .context(t!("core.content.datapacks_is_not_a_compound_tag"))?;
     let extract = |tag: &Tag| -> Vec<String> {
         tag.list_items()
             .iter()

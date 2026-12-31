@@ -19,13 +19,13 @@ pub enum ClassId {
 }
 
 impl ClassId {
-    pub fn label(self) -> &'static str {
+    pub fn label(self) -> String {
         match self {
-            Self::Mods => "模组",
-            Self::Modpacks => "整合包",
-            Self::ResourcePacks => "资源包",
-            Self::Shaders => "光影",
-            Self::Worlds => "世界",
+            Self::Mods => t!("manage.mods"),
+            Self::Modpacks => t!("download.modpack"),
+            Self::ResourcePacks => t!("manage.resourcepacks"),
+            Self::Shaders => t!("download.shader"),
+            Self::Worlds => t!("manage.worlds"),
         }
     }
 }
@@ -153,9 +153,15 @@ pub fn file_download_url(file: &CurseForgeModFile) -> Result<&str> {
         .download_url
         .as_deref()
         .filter(|u| !u.is_empty())
-        .context("CurseForge 文件没有直接下载地址（作者可能关闭了第三方分发，请前往官网下载）")?;
+        .context(t!("core.curseforge.curseforge_file_has_no_direct_download"))?;
     if !is_official_https_url(url) {
-        bail!("安全限制：拒绝非官方 HTTPS 下载地址 {url}");
+        bail!(
+            "{}",
+            t!(
+                "core.curseforge.security_restriction_rejected_non_official_https",
+                url = (url)
+            )
+        );
     }
     Ok(url)
 }
@@ -181,7 +187,11 @@ impl CurseForgeClient {
             });
         let Some(api_key) = key else {
             bail!(
-                "受阻：CurseForge 需要你自己的 API Key（在 https://console.curseforge.com 申请后填入设置或环境变量 {API_KEY_ENV}）。不会使用其他项目的 Key。"
+                "{}",
+                t!(
+                    "core.curseforge.blocked_curseforge_requires_your_own_api",
+                    API_KEY_ENV = (API_KEY_ENV)
+                )
             );
         };
         Ok(Self {
@@ -215,18 +225,38 @@ impl CurseForgeClient {
             .query(query)
             .send()
             .await
-            .with_context(|| format!("无法连接 CurseForge：{path}"))?;
+            .with_context(|| {
+                t!(
+                    "core.curseforge.could_not_connect_to_curseforge",
+                    path = (path)
+                )
+            })?;
         let status = response.status();
         if status.as_u16() == 403 || status.as_u16() == 401 {
-            bail!("CurseForge API Key 无效或没有权限（HTTP {status}）");
+            bail!(
+                "{}",
+                t!(
+                    "core.curseforge.curseforge_api_key_is_invalid_or",
+                    status = (status)
+                )
+            );
         }
         if !status.is_success() {
-            bail!("CurseForge 返回 HTTP {status}（{path}）");
+            bail!(
+                "{}",
+                t!(
+                    "core.curseforge.curseforge_returned_http",
+                    status = (status),
+                    path = (path)
+                )
+            );
         }
-        response
-            .json()
-            .await
-            .with_context(|| format!("CurseForge 响应解析失败：{path}"))
+        response.json().await.with_context(|| {
+            t!(
+                "core.curseforge.could_not_parse_curseforge_response",
+                path = (path)
+            )
+        })
     }
 
     pub async fn search(
@@ -321,7 +351,13 @@ impl CurseForgeClient {
                     let files = self.mod_files(dep.mod_id, None).await?;
                     match files.into_iter().next() {
                         Some(f) => f,
-                        None => bail!("依赖模组 {} 没有可用文件", dep.mod_id),
+                        None => bail!(
+                            "{}",
+                            t!(
+                                "core.curseforge.dependency_mod_has_no_available_file",
+                                arg0 = (dep.mod_id)
+                            )
+                        ),
                     }
                 };
                 pending.push(dep_file);
@@ -343,7 +379,7 @@ mod tests {
             Ok(_) => panic!("expected blocked"),
             Err(e) => e,
         };
-        assert!(error.to_string().contains("受阻"));
+        assert!(error.to_string().contains("API key"));
         assert!(error.to_string().contains("QELVO_CURSEFORGE_API_KEY"));
         assert!(CurseForgeClient::new(reqwest::Client::new(), Some("   ")).is_err());
         assert!(CurseForgeClient::new(reqwest::Client::new(), Some("my-key")).is_ok());

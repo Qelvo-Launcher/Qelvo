@@ -1,6 +1,7 @@
 //! Background worker: all network and heavy disk work runs on a dedicated
 //! Tokio runtime owned by a worker thread, never on the GPUI UI thread.
 
+use crate::t;
 use qelvo_core::accounts::{
     AuthError, DeviceCodeResponse, DevicePoll, MicrosoftAuth, MinecraftAccount,
 };
@@ -48,8 +49,10 @@ pub fn build_http_with_secret(
             builder = builder.no_proxy();
         }
         qelvo_core::settings::ProxyMode::Http | qelvo_core::settings::ProxyMode::Socks => {
-            if let Ok(mut proxy) = reqwest::Proxy::all(&settings.proxy.url) {
-                if !settings.proxy.username.is_empty()
+            let url = settings.proxy.resolved_url();
+            if let Ok(mut proxy) = reqwest::Proxy::all(&url) {
+                if settings.proxy.authentication
+                    && !settings.proxy.username.is_empty()
                     && let Some(password) = proxy_password
                 {
                     proxy = proxy.basic_auth(&settings.proxy.username, password);
@@ -184,6 +187,7 @@ pub enum Command {
         cache: PathBuf,
         installed: Vec<String>,
         http: reqwest::Client,
+        manifest_url: String,
     },
     InstallVersion {
         id: u64,
@@ -439,10 +443,12 @@ async fn handle_command(
             cache,
             installed,
             http,
+            manifest_url,
         } => {
-            let result = VersionManifest::fetch_or_cache(&http, &cache, &installed)
-                .await
-                .map_err(|e| e.to_string());
+            let result =
+                VersionManifest::fetch_or_cache_from(&http, &cache, &installed, &manifest_url)
+                    .await
+                    .map_err(|e| e.to_string());
             let _ = tx.send(Event::Manifest { result });
         }
         Command::InstallVersion {
@@ -496,9 +502,9 @@ async fn handle_command(
                         if tokio::time::Instant::now() > deadline {
                             let _ = tx.send(Event::LoginFinished {
                                 result: Err(LoginFailure {
-                                    title: "设备代码已过期".into(),
-                                    explanation: "设备代码超过有效期，已经不能继续轮询。".into(),
-                                    solution: "请关闭对话框后重新开始微软登录。".into(),
+                                    title: t!("runtime.device_code_expired"),
+                                    explanation: t!("runtime.the_device_code_has_expired_and"),
+                                    solution: t!("runtime.close_the_dialog_and_start_microsoft"),
                                     detail: String::new(),
                                 }),
                             });
@@ -632,22 +638,26 @@ async fn handle_command(
                     }
                 }
                 if items.is_empty() {
-                    anyhow::bail!("所选版本没有适用于当前目录的可下载文件");
+                    anyhow::bail!("{}", t!("runtime.the_selected_version_has_no_downloadable"));
                 }
                 let summary = download_all(&http, items, &options, &cancel, Some(cb)).await;
                 if !summary.failed.is_empty() {
                     anyhow::bail!(
-                        "{} 个文件失败：{}",
-                        summary.failed.len(),
-                        summary.failed[0].1
+                        "{}",
+                        t!(
+                            "runtime.files_failed",
+                            arg0 = (summary.failed.len()),
+                            arg1 = (summary.failed[0].1)
+                        )
                     );
                 }
                 if summary.cancelled {
-                    anyhow::bail!("安装已取消");
+                    anyhow::bail!("{}", t!("status.install_cancelled"));
                 }
-                Ok(format!(
-                    "已安装 {} 个文件（跳过 {} 个）",
-                    summary.completed, summary.skipped
+                Ok(t!(
+                    "runtime.installed_files_skipped",
+                    arg0 = (summary.completed),
+                    arg1 = (summary.skipped)
                 ))
             }
             .await;
@@ -657,7 +667,7 @@ async fn handle_command(
                 cancelled: result
                     .as_ref()
                     .err()
-                    .is_some_and(|e| e.to_string().contains("取消")),
+                    .is_some_and(|e| e.to_string().contains(&t!("common.cancel"))),
                 message: result.unwrap_or_else(|e| e.to_string()),
             });
         }
@@ -706,7 +716,9 @@ async fn handle_command(
                 let file = client.file(mod_id, file_id).await?;
                 let url = qelvo_core::curseforge::file_download_url(&file)?.to_string();
                 let sha1 = qelvo_core::curseforge::sha1_hash(&file)
-                    .ok_or_else(|| anyhow::anyhow!("该文件没有提供 SHA-1 哈希，已拒绝下载"))?
+                    .ok_or_else(|| {
+                        anyhow::anyhow!("{}", t!("runtime.this_file_does_not_provide_a"))
+                    })?
                     .to_string();
                 let name = qelvo_core::paths::sanitize_file_name(&file.file_name);
                 let dest = target_dir.join(name);
@@ -716,12 +728,15 @@ async fn handle_command(
                 let cb = progress_cb(tx.clone(), id);
                 let summary = download_all(&http, vec![item], &options, &cancel, Some(cb)).await;
                 if !summary.failed.is_empty() {
-                    anyhow::bail!("下载失败：{}", summary.failed[0].1);
+                    anyhow::bail!(
+                        "{}",
+                        t!("runtime.download_failed", arg0 = (summary.failed[0].1))
+                    );
                 }
                 if summary.cancelled {
-                    anyhow::bail!("安装已取消");
+                    anyhow::bail!("{}", t!("status.install_cancelled"));
                 }
-                Ok("已安装 CurseForge 文件".to_string())
+                Ok(t!("runtime.curseforge_file_installed").to_string())
             }
             .await;
             let _ = tx.send(Event::JobFinished {
@@ -730,7 +745,7 @@ async fn handle_command(
                 cancelled: result
                     .as_ref()
                     .err()
-                    .is_some_and(|e| e.to_string().contains("取消")),
+                    .is_some_and(|e| e.to_string().contains(&t!("common.cancel"))),
                 message: result.unwrap_or_else(|e| e.to_string()),
             });
         }
@@ -756,36 +771,44 @@ async fn handle_command(
             http,
         } => {
             let result = async {
-                let parsed =
-                    url::Url::parse(&url).map_err(|e| anyhow::anyhow!("整合包链接无效：{e}"))?;
+                let parsed = url::Url::parse(&url).map_err(|e| {
+                    anyhow::anyhow!("{}", t!("runtime.invalid_modpack_url", e = (e)))
+                })?;
                 if parsed.scheme() != "https" {
-                    anyhow::bail!("安全限制：整合包链接必须使用 HTTPS");
+                    anyhow::bail!("{}", t!("tasks.security_restriction_modpack_urls_must_use"));
                 }
                 if parsed.host_str().is_none() {
-                    anyhow::bail!("整合包链接缺少主机名");
+                    anyhow::bail!("{}", t!("runtime.modpack_url_is_missing_a_host"));
                 }
-                let response = http
-                    .get(parsed.clone())
-                    .send()
-                    .await
-                    .map_err(|e| anyhow::anyhow!("无法下载整合包：{e}"))?;
+                let response = http.get(parsed.clone()).send().await.map_err(|e| {
+                    anyhow::anyhow!("{}", t!("runtime.failed_to_download_modpack", e = (e)))
+                })?;
                 if !response.status().is_success() {
-                    anyhow::bail!("整合包链接返回 HTTP {}", response.status());
+                    anyhow::bail!(
+                        "{}",
+                        t!(
+                            "runtime.modpack_url_returned_http",
+                            arg0 = (response.status())
+                        )
+                    );
                 }
                 const MAX_BYTES: u64 = 256 * 1024 * 1024;
                 if response.content_length().is_some_and(|len| len > MAX_BYTES) {
-                    anyhow::bail!("整合包文件超过 256 MB 限制");
+                    anyhow::bail!("{}", t!("runtime.modpack_file_exceeds_the_256_mb"));
                 }
-                let bytes = response
-                    .bytes()
-                    .await
-                    .map_err(|e| anyhow::anyhow!("下载整合包失败：{e}"))?;
+                let bytes = response.bytes().await.map_err(|e| {
+                    anyhow::anyhow!("{}", t!("runtime.failed_to_download_modpack_2", e = (e)))
+                })?;
                 if bytes.len() as u64 > MAX_BYTES {
-                    anyhow::bail!("整合包文件超过 256 MB 限制");
+                    anyhow::bail!("{}", t!("runtime.modpack_file_exceeds_the_256_mb"));
                 }
                 let dir = cache_dir.join("modpacks");
-                std::fs::create_dir_all(&dir)
-                    .map_err(|e| anyhow::anyhow!("无法创建整合包缓存目录：{e}"))?;
+                std::fs::create_dir_all(&dir).map_err(|e| {
+                    anyhow::anyhow!(
+                        "{}",
+                        t!("runtime.failed_to_create_modpack_cache_directory", e = (e))
+                    )
+                })?;
                 let name = parsed
                     .path_segments()
                     .and_then(|mut s| s.next_back())
@@ -794,7 +817,9 @@ async fn handle_command(
                     .unwrap_or_else(|| "modpack.zip".to_string());
                 let digest = qelvo_core::hash::sha256_bytes(&bytes);
                 let dest = dir.join(format!("{}-{}", &digest[..12.min(digest.len())], name));
-                atomic_write(&dest, &bytes).map_err(|e| anyhow::anyhow!("无法保存整合包：{e}"))?;
+                atomic_write(&dest, &bytes).map_err(|e| {
+                    anyhow::anyhow!("{}", t!("runtime.failed_to_save_modpack", e = (e)))
+                })?;
                 let dest_for_inspect = dest.clone();
                 let info = tokio::task::spawn_blocking(move || inspect_modpack(&dest_for_inspect))
                     .await
@@ -818,10 +843,15 @@ async fn handle_command(
         }
         Command::ExportThemePack { path, appearance } => {
             let result = tokio::task::spawn_blocking(move || {
-                let pack =
-                    qelvo_core::theme_pack::ThemePack::from_appearance("Qelvo 主题包", &appearance);
+                let pack = qelvo_core::theme_pack::ThemePack::from_appearance(
+                    t!("runtime.qelvo_theme_pack"),
+                    &appearance,
+                );
                 qelvo_core::theme_pack::export_theme_pack(&path, &pack)?;
-                Ok::<_, anyhow::Error>(format!("主题包已导出到 {}", path.display()))
+                Ok::<_, anyhow::Error>(t!(
+                    "runtime.theme_pack_exported_to",
+                    arg0 = (path.display())
+                ))
             })
             .await
             .unwrap_or_else(|e| Err(anyhow::anyhow!(e.to_string())))
@@ -857,13 +887,13 @@ async fn handle_command(
                 let mut instance = store
                     .instance(&instance_id)
                     .cloned()
-                    .ok_or_else(|| anyhow::anyhow!("找不到实例"))?;
+                    .ok_or_else(|| anyhow::anyhow!("{}", t!("tasks.instance_not_found")))?;
                 let folder = store
                     .folder(&instance.folder_id)
                     .cloned()
                     .unwrap_or_else(|| {
                         qelvo_core::instances::GameFolder::new(
-                            "默认文件夹",
+                            &t!("instances.default_folder"),
                             paths.default_game_dir.clone(),
                         )
                     });
@@ -887,7 +917,11 @@ async fn handle_command(
                     *target = instance;
                 }
                 updated.save(&paths.data_dir.join("instances.json"))?;
-                Ok::<_, anyhow::Error>(format!("{} {} 安装完成", info.kind.label(), info.version))
+                Ok::<_, anyhow::Error>(t!(
+                    "runtime.installation_complete",
+                    arg0 = (info.kind.label()),
+                    arg1 = (info.version)
+                ))
             }
             .await;
             let _ = tx.send(Event::JobFinished {
@@ -896,7 +930,7 @@ async fn handle_command(
                 cancelled: result
                     .as_ref()
                     .err()
-                    .is_some_and(|e| e.to_string().contains("取消")),
+                    .is_some_and(|e| e.to_string().contains(&t!("common.cancel"))),
                 message: result.unwrap_or_else(|e| e.to_string()),
             });
         }
@@ -950,7 +984,7 @@ async fn handle_command(
                     .await
                     .unwrap_or_else(|e| Err(anyhow::anyhow!(e.to_string())))
                     .map_err(|e| e.to_string())
-                    .map(|_| format!("整合包已导出到 {dest_label}"));
+                    .map(|_| t!("runtime.modpack_exported_to", dest_label = (dest_label)));
             let _ = tx.send(Event::JobFinished {
                 id,
                 ok: result.is_ok(),
@@ -979,7 +1013,14 @@ async fn handle_command(
                     ProjectType::Mod,
                 );
                 let Some(version) = filtered.into_iter().next() else {
-                    anyhow::bail!("配套项 {project_id} 没有适用于 Minecraft {mc_version} 的版本");
+                    anyhow::bail!(
+                        "{}",
+                        t!(
+                            "runtime.companion_has_no_version_for_minecraft",
+                            project_id = (project_id),
+                            mc_version = (mc_version)
+                        )
+                    );
                 };
                 let resolved = client
                     .resolve_dependencies(
@@ -1000,15 +1041,21 @@ async fn handle_command(
                 let summary = download_all(&http, items, &options, &cancel, Some(cb)).await;
                 if !summary.failed.is_empty() {
                     anyhow::bail!(
-                        "{} 个文件失败：{}",
-                        summary.failed.len(),
-                        summary.failed[0].1
+                        "{}",
+                        t!(
+                            "runtime.files_failed",
+                            arg0 = (summary.failed.len()),
+                            arg1 = (summary.failed[0].1)
+                        )
                     );
                 }
                 if summary.cancelled {
-                    anyhow::bail!("安装已取消");
+                    anyhow::bail!("{}", t!("status.install_cancelled"));
                 }
-                Ok::<_, anyhow::Error>(format!("配套项安装完成：{} 个文件", summary.completed))
+                Ok::<_, anyhow::Error>(t!(
+                    "runtime.companion_installation_complete_files",
+                    arg0 = (summary.completed)
+                ))
             }
             .await;
             let _ = tx.send(Event::JobFinished {
@@ -1017,7 +1064,7 @@ async fn handle_command(
                 cancelled: result
                     .as_ref()
                     .err()
-                    .is_some_and(|e| e.to_string().contains("取消")),
+                    .is_some_and(|e| e.to_string().contains(&t!("common.cancel"))),
                 message: result.unwrap_or_else(|e| e.to_string()),
             });
         }
@@ -1045,8 +1092,9 @@ async fn handle_command(
                     .join("versions")
                     .join(&version_id)
                     .join(format!("{version_id}.json"));
-                let bytes = std::fs::read(&json_path)
-                    .map_err(|e| anyhow::anyhow!("无法读取版本 JSON：{e}"))?;
+                let bytes = std::fs::read(&json_path).map_err(|e| {
+                    anyhow::anyhow!("{}", t!("runtime.failed_to_read_version_json", e = (e)))
+                })?;
                 let version_json = VersionJson::parse(&bytes)?;
                 let versions_dir = folder_root.join("versions");
                 let libraries_dir = folder_root.join("libraries");
@@ -1063,14 +1111,20 @@ async fn handle_command(
                         index_ref.sha1.clone(),
                     )
                     .with_size(index_ref.size)
-                    .with_label("资源索引");
+                    .with_label(t!("runtime.asset_index"));
                     let summary =
                         download_all(&http, vec![item], &options, &cancel, Some(cb.clone())).await;
                     if !summary.failed.is_empty() {
-                        anyhow::bail!("资源索引下载失败：{}", summary.failed[0].1);
+                        anyhow::bail!(
+                            "{}",
+                            t!(
+                                "runtime.asset_index_download_failed",
+                                arg0 = (summary.failed[0].1)
+                            )
+                        );
                     }
                     if summary.cancelled {
-                        anyhow::bail!("更新已取消");
+                        anyhow::bail!("{}", t!("runtime.update_cancelled"));
                     }
                     if let Ok(index) = load_asset_index(&dest) {
                         asset_index = Some(index);
@@ -1088,13 +1142,16 @@ async fn handle_command(
                 let total = items.len();
                 let summary = download_all(&http, items, &options, &cancel, Some(cb)).await;
                 if summary.cancelled {
-                    anyhow::bail!("更新已取消");
+                    anyhow::bail!("{}", t!("runtime.update_cancelled"));
                 }
                 if !summary.failed.is_empty() {
                     anyhow::bail!(
-                        "{} 个资源文件失败：{}",
-                        summary.failed.len(),
-                        summary.failed[0].1
+                        "{}",
+                        t!(
+                            "runtime.resource_files_failed",
+                            arg0 = (summary.failed.len()),
+                            arg1 = (summary.failed[0].1)
+                        )
                     );
                 }
                 if let Some(index) = &asset_index {
@@ -1106,9 +1163,10 @@ async fn handle_command(
                     let _ = materialize_legacy_assets(index, &assets_dir, &folder_root, &index_id);
                 }
                 let _ = total;
-                Ok::<_, anyhow::Error>(format!(
-                    "资源索引已更新（{} 个文件，跳过 {} 个）",
-                    summary.completed, summary.skipped
+                Ok::<_, anyhow::Error>(t!(
+                    "runtime.asset_index_updated_files_skipped",
+                    arg0 = (summary.completed),
+                    arg1 = (summary.skipped)
                 ))
             }
             .await;
@@ -1118,7 +1176,7 @@ async fn handle_command(
                 cancelled: result
                     .as_ref()
                     .err()
-                    .is_some_and(|e| e.to_string().contains("取消")),
+                    .is_some_and(|e| e.to_string().contains(&t!("common.cancel"))),
                 message: result.unwrap_or_else(|e| e.to_string()),
             });
         }
@@ -1180,22 +1238,22 @@ pub fn prepare_launch_plan(
     let _ = paths;
     let instance = store
         .instance(instance_id)
-        .ok_or_else(|| "找不到实例".to_string())?
+        .ok_or_else(|| t!("tasks.instance_not_found").to_string())?
         .clone();
     let folder = store
         .folder(&instance.folder_id)
         .cloned()
-        .ok_or_else(|| "找不到游戏文件夹".to_string())?;
+        .ok_or_else(|| t!("tasks.game_folder_not_found").to_string())?;
     let version_dir = instance.version_dir(&folder);
     let json_path = version_dir.join(format!("{}.json", instance.version_id));
     if !json_path.is_file() {
-        return Err(format!(
-            "找不到版本 JSON：{}，请先安装该版本",
-            json_path.display()
+        return Err(t!(
+            "runtime.version_json_not_found_install_that",
+            arg0 = (json_path.display())
         ));
     }
     let version = load_merged_version(&folder.versions_dir(), &instance.version_id)
-        .map_err(|e| format!("读取版本 JSON 失败：{e}"))?;
+        .map_err(|e| t!("runtime.failed_to_read_version_json_2", e = (e)))?;
     let game_settings =
         settings.resolve_game_settings(&settings.active_preset_id, &instance.overrides);
     let java_path = match &game_settings.java_selection {
@@ -1204,20 +1262,31 @@ pub fn prepare_launch_plan(
             let required = version.java_major();
             qelvo_core::java::select_java(&settings.java_installations, required)
                 .map(|j| j.path.clone())
-                .ok_or_else(|| format!("没有找到适用于 Java {required} 的 Java 安装，请在“设置 → Java 管理”中检测或下载"))?
+                .ok_or_else(|| {
+                    t!(
+                        "runtime.no_java_installation_found_for_java",
+                        required = (required)
+                    )
+                })?
         }
     };
     let game_dir = instance.game_dir(&folder);
-    let natives_dir = version_dir.join("natives");
+    let natives_dir = if game_settings.use_custom_natives_dir
+        && let Some(custom) = &game_settings.natives_directory
+    {
+        custom.clone()
+    } else {
+        version_dir.join("natives")
+    };
     let client_jar = version_dir.join(format!("{}.jar", instance.version_id));
     if !client_jar.is_file() {
         let base_jar = version_dir.join(format!("{}.jar", instance.base_version));
         if base_jar.is_file() {
             // Loader profiles inherit the base client jar.
         } else {
-            return Err(format!(
-                "找不到客户端 JAR：{}，请先完成游戏下载",
-                client_jar.display()
+            return Err(t!(
+                "runtime.client_jar_not_found_complete_the",
+                arg0 = (client_jar.display())
             ));
         }
     }
@@ -1251,9 +1320,10 @@ pub fn prepare_launch_plan(
         });
     let mut extra_jvm_args = game_settings.jvm_args.clone();
     if let Some(server) = &account.authlib_server {
-        let jar = settings.authlib_injector.as_ref().ok_or_else(|| {
-            "该账户使用外置登录，但尚未配置 authlib-injector.jar。请在“账户列表 → 认证服务器”中填写你信任的 authlib-injector.jar 路径".to_string()
-        })?;
+        let jar = settings
+            .authlib_injector
+            .as_ref()
+            .ok_or_else(|| t!("runtime.this_account_uses_external_login_but").to_string())?;
         let arg =
             qelvo_core::accounts::authlib_injector_arg(jar, server).map_err(|e| e.to_string())?;
         extra_jvm_args.insert(0, arg);
@@ -1269,7 +1339,7 @@ pub fn prepare_launch_plan(
         logging_file: None,
         java_executable: java_path,
         memory_mb: Some(memory),
-        min_memory_mb: None,
+        min_memory_mb: game_settings.min_memory_mb,
         extra_jvm_args,
         extra_game_args: game_settings.game_args.clone(),
         env: game_settings.env.clone(),
@@ -1291,8 +1361,8 @@ pub fn prepare_launch_plan(
         launcher_name: "Qelvo".into(),
         launcher_version: env!("CARGO_PKG_VERSION").into(),
     };
-    let plan =
-        build_launch_plan(&version, &cfg, &ctx).map_err(|e| format!("生成启动参数失败：{e}"))?;
+    let plan = build_launch_plan(&version, &cfg, &ctx)
+        .map_err(|e| t!("runtime.failed_to_generate_launch_arguments", e = (e)))?;
     Ok((plan, game_settings, game_dir))
 }
 
@@ -1315,9 +1385,13 @@ async fn launch_game(
         account,
         quick_play_override,
     )?;
-    std::fs::create_dir_all(&game_dir).map_err(|e| format!("无法创建游戏目录：{e}"))?;
+    std::fs::create_dir_all(&game_dir)
+        .map_err(|e| t!("runtime.failed_to_create_game_directory", e = (e)))?;
     if !plan.program.is_file() {
-        return Err(format!("Java 可执行文件不存在：{}", plan.program.display()));
+        return Err(t!(
+            "runtime.java_executable_does_not_exist",
+            arg0 = (plan.program.display())
+        ));
     }
     let mut secrets = plan.secrets.clone();
     if !account.access_token.is_empty() {
@@ -1341,7 +1415,7 @@ async fn launch_game(
     command.stderr(std::process::Stdio::piped());
     let mut child = command
         .spawn()
-        .map_err(|e| format!("启动游戏进程失败：{e}"))?;
+        .map_err(|e| t!("runtime.failed_to_start_game_process", e = (e)))?;
     let pid = child.id();
     let _ = tx.send(Event::GameStarted { pid });
     let log_path = paths
@@ -1451,7 +1525,7 @@ async fn install_version(
 ) -> Result<String, String> {
     let work = async {
         if version.url.is_empty() {
-            anyhow::bail!("该版本来自本地缓存，没有下载地址，无法安装");
+            anyhow::bail!("{}", t!("runtime.this_version_comes_from_local_cache"));
         }
         let version_id = qelvo_core::paths::safe_relative_path(&version.id)?
             .to_string_lossy()
@@ -1462,7 +1536,9 @@ async fn install_version(
         let assets_dir = default_root.join("assets");
         let version_json = VersionJson::fetch(http, &version.url, version.sha1.as_deref())
             .await
-            .map_err(|e| anyhow::anyhow!("获取版本 JSON 失败：{e}"))?;
+            .map_err(|e| {
+                anyhow::anyhow!("{}", t!("runtime.failed_to_fetch_version_json", e = (e)))
+            })?;
         let version_dir = versions_dir.join(&version_id);
         std::fs::create_dir_all(&version_dir)?;
         let json_path = version_dir.join(format!("{version_id}.json"));
@@ -1476,13 +1552,19 @@ async fn install_version(
             let item =
                 DownloadItem::new(index_ref.url.clone(), dest.clone(), index_ref.sha1.clone())
                     .with_size(index_ref.size)
-                    .with_label("资源索引");
+                    .with_label(t!("runtime.asset_index"));
             let summary = download_all(http, vec![item], options, cancel, Some(cb.clone())).await;
             if !summary.failed.is_empty() {
-                anyhow::bail!("资源索引下载失败：{}", summary.failed[0].1);
+                anyhow::bail!(
+                    "{}",
+                    t!(
+                        "runtime.asset_index_download_failed",
+                        arg0 = (summary.failed[0].1)
+                    )
+                );
             }
             if summary.cancelled {
-                anyhow::bail!("安装已取消");
+                anyhow::bail!("{}", t!("status.install_cancelled"));
             }
             if let Ok(index) = load_asset_index(&dest) {
                 asset_index = Some(index);
@@ -1500,13 +1582,17 @@ async fn install_version(
         let total = items.len();
         let summary = download_all(http, items, options, cancel, Some(cb)).await;
         if summary.cancelled {
-            anyhow::bail!("安装已取消");
+            anyhow::bail!("{}", t!("status.install_cancelled"));
         }
         if !summary.failed.is_empty() {
             anyhow::bail!(
-                "{} 个文件下载失败（共 {total} 个）：{}",
-                summary.failed.len(),
-                summary.failed[0].1
+                "{}",
+                t!(
+                    "runtime.files_failed_to_download_total",
+                    arg0 = (summary.failed.len()),
+                    total = (total),
+                    arg1 = (summary.failed[0].1)
+                )
             );
         }
         if let Some(index) = &asset_index {
@@ -1517,10 +1603,10 @@ async fn install_version(
                 .unwrap_or_else(|| "legacy".into());
             let _ = materialize_legacy_assets(index, &assets_dir, default_root, &index_id);
         }
-        Ok(format!(
-            "版本 {} 安装完成（{} 个文件）",
-            version.id,
-            summary.completed + summary.skipped
+        Ok(t!(
+            "runtime.version_installation_complete_files",
+            arg0 = (version.id),
+            arg1 = (summary.completed + summary.skipped)
         ))
     }
     .await;
@@ -1538,28 +1624,35 @@ async fn download_java(
 ) -> Result<JavaInstallation, String> {
     let all = fetch_java_runtime_all(http)
         .await
-        .map_err(|e| format!("获取 Java 运行时清单失败：{e}"))?;
+        .map_err(|e| t!("runtime.failed_to_fetch_java_runtime_manifest", e = (e)))?;
     let component = java_component_for_major(&all, major)
-        .ok_or_else(|| format!("Mojang 运行时清单中没有适用于 Java {major} 的组件"))?;
+        .ok_or_else(|| t!("runtime.no_component_for_java_in_the", major = (major)))?;
     let platform = qelvo_core::java::java_runtime_platform_key();
     let runtime = select_runtime_from_all(&all, &component, platform).map_err(|e| e.to_string())?;
     let files = fetch_runtime_files_manifest(http, &runtime)
         .await
-        .map_err(|e| format!("获取 Java 运行时文件清单失败：{e}"))?;
+        .map_err(|e| t!("runtime.failed_to_fetch_java_runtime_file", e = (e)))?;
     let runtime_dir = paths.cache_dir.join("java").join(&component);
     std::fs::create_dir_all(&runtime_dir).map_err(|e| e.to_string())?;
     let plan = build_runtime_plan(&runtime, &files, &runtime_dir).map_err(|e| e.to_string())?;
     let cb = progress_cb(tx, id);
     let summary = download_all(http, plan.downloads, options, cancel, Some(cb)).await;
     if summary.cancelled {
-        return Err("Java 下载已取消".into());
+        return Err(t!("runtime.java_download_cancelled"));
     }
     if !summary.failed.is_empty() {
-        return Err(format!("Java 运行时文件下载失败：{}", summary.failed[0].1));
+        return Err(t!(
+            "runtime.java_runtime_file_download_failed",
+            arg0 = (summary.failed[0].1)
+        ));
     }
     apply_runtime_actions(&runtime_dir, &plan.actions).map_err(|e| e.to_string())?;
     let java_name = if cfg!(windows) { "java.exe" } else { "java" };
     let bin = runtime_dir.join("bin").join(java_name);
-    probe_java(&bin, "Mojang 官方运行时")
-        .ok_or_else(|| format!("Java 运行时已下载但无法执行：{}", bin.display()))
+    probe_java(&bin, &t!("runtime.mojang_official_runtime")).ok_or_else(|| {
+        t!(
+            "runtime.java_runtime_downloaded_but_cannot_be",
+            arg0 = (bin.display())
+        )
+    })
 }

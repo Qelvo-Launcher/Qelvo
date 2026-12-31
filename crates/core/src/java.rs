@@ -68,7 +68,7 @@ pub fn parse_java_version_output(output: &str) -> Option<(String, u32, String)> 
     let version = version?;
     let major = parse_java_major(&version)?;
     if vendor.is_empty() {
-        vendor = "Unknown".into();
+        vendor = crate::t!("core.java.unknown_vendor");
     }
     Some((version, major, vendor))
 }
@@ -235,7 +235,7 @@ fn collect_java_dirs_in(root: &Path, out: &mut Vec<(PathBuf, String)>) {
             path.join("bin/java")
         };
         if exe.is_file() {
-            out.push((exe, format!("目录 {}", root.display())));
+            out.push((exe, t!("core.java.directory", arg0 = (root.display()))));
         }
     }
 }
@@ -394,19 +394,32 @@ pub fn select_runtime_from_all(
         .get(platform)
         .and_then(|p| p.get(component))
         .and_then(|c| c.as_array())
-        .with_context(|| format!("Java 运行时清单中没有 {platform}/{component}"))?;
-    let entry: RuntimeManifestEntry = serde_json::from_value(
-        entries
-            .first()
-            .cloned()
-            .with_context(|| format!("{platform}/{component} 的运行时列表为空"))?,
-    )?;
+        .with_context(|| {
+            t!(
+                "core.java.java_runtime_manifest_has_no",
+                platform = (platform),
+                component = (component)
+            )
+        })?;
+    let entry: RuntimeManifestEntry =
+        serde_json::from_value(entries.first().cloned().with_context(|| {
+            t!(
+                "core.java.runtime_list_for_is_empty",
+                platform = (platform),
+                component = (component)
+            )
+        })?)?;
     if let Some(availability) = entry.availability
         && availability.progress < 100
     {
         bail!(
-            "{component} 运行时在平台 {platform} 上不可用（进度 {}%）",
-            availability.progress
+            "{}",
+            t!(
+                "core.java.runtime_is_unavailable_on_platform_progress",
+                component = (component),
+                platform = (platform),
+                arg0 = (availability.progress)
+            )
         );
     }
     Ok(JavaRuntimeManifest {
@@ -442,10 +455,13 @@ pub async fn fetch_java_runtime_all(client: &reqwest::Client) -> Result<serde_js
         .get(JAVA_RUNTIME_MANIFEST_URL)
         .send()
         .await
-        .context("无法获取 Mojang Java 运行时清单")?
+        .context(t!("core.java.could_not_fetch_the_mojang_java"))?
         .error_for_status()
-        .context("Mojang Java 运行时清单返回错误")?;
-    response.json().await.context("无法解析 Java 运行时清单")
+        .context(t!("core.java.mojang_java_runtime_manifest_returned_an"))?;
+    response
+        .json()
+        .await
+        .context(t!("core.java.could_not_parse_the_java_runtime"))
 }
 
 /// Fetch and verify a runtime component manifest JSON.
@@ -457,14 +473,14 @@ pub async fn fetch_runtime_files_manifest(
         .get(&runtime.manifest_url)
         .send()
         .await
-        .context("无法下载 Java 运行时组件清单")?
+        .context(t!("core.java.could_not_download_the_java_runtime"))?
         .error_for_status()?
         .bytes()
         .await?;
     use sha1::Digest as _;
     let actual = crate::hash::hex(&sha1::Sha1::digest(&bytes));
     if !actual.eq_ignore_ascii_case(&runtime.manifest_sha1) {
-        bail!("Java 运行时组件清单 SHA-1 校验失败");
+        bail!("{}", t!("core.java.java_runtime_component_manifest_sha_1"));
     }
     Ok(serde_json::from_slice(&bytes)?)
 }
@@ -489,28 +505,36 @@ pub fn build_runtime_plan(
                     .downloads
                     .as_ref()
                     .and_then(|d| d.raw.as_ref())
-                    .with_context(|| format!("Java 运行时文件 {name} 缺少下载地址"))?;
+                    .with_context(|| {
+                        t!("core.java.java_runtime_file_is_missing_a", name = (name))
+                    })?;
                 downloads.push(
                     DownloadItem::new(raw.url.clone(), dest.clone(), raw.sha1.clone())
                         .with_size(raw.size)
-                        .with_label(format!("Java 运行时 {name}")),
+                        .with_label(t!("core.java.java_runtime", name = (name))),
                 );
                 if entry.executable {
                     actions.push(RuntimeFileAction::SetExecutable(dest));
                 }
             }
             "link" => {
-                let target_text = entry
-                    .target
-                    .as_deref()
-                    .with_context(|| format!("Java 运行时链接 {name} 缺少目标"))?;
+                let target_text = entry.target.as_deref().with_context(|| {
+                    t!("core.java.java_runtime_link_is_missing_a", name = (name))
+                })?;
                 let target_rel = safe_relative_path(target_text)?;
                 actions.push(RuntimeFileAction::Link {
                     path: dest,
                     target: runtime_dir.join(target_rel),
                 });
             }
-            other => bail!("Java 运行时清单包含不支持的条目类型 `{other}`：{name}"),
+            other => bail!(
+                "{}",
+                t!(
+                    "core.java.java_runtime_manifest_contains_an_unsupported",
+                    other = (other),
+                    name = (name)
+                )
+            ),
         }
     }
     Ok(JavaRuntimePlan {
@@ -537,7 +561,7 @@ pub fn apply_runtime_actions(runtime_dir: &Path, actions: &[RuntimeFileAction]) 
             }
             RuntimeFileAction::Link { path, target } => {
                 if !target.starts_with(runtime_dir) {
-                    bail!("Java 运行时链接指向目录之外");
+                    bail!("{}", t!("core.java.java_runtime_link_points_outside_the"));
                 }
                 if let Some(parent) = path.parent() {
                     std::fs::create_dir_all(parent)?;

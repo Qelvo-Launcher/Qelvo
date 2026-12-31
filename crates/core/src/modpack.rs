@@ -72,7 +72,9 @@ pub fn detect_format(archive: &mut zip::ZipArchive<std::fs::File>) -> Result<(Pa
             .by_index(index)?
             .name()
             .map(|n| n.into_owned())
-            .map_err(|e| anyhow::anyhow!("整合包条目名称无效：{e}"))?;
+            .map_err(|e| {
+                anyhow::anyhow!("{}", t!("core.modpack.invalid_modpack_entry_name", e = (e)))
+            })?;
         names.push(name);
     }
     let has = |target: &str| {
@@ -115,13 +117,19 @@ pub fn detect_format(archive: &mut zip::ZipArchive<std::fs::File>) -> Result<(Pa
     if has("server.json") {
         return Ok((PackFormat::ServerAutoUpdate, "server.json".into()));
     }
-    bail!("无法识别整合包格式（需要 Modrinth、CurseForge、MCBBS、MultiMC 或服务器自动更新清单）")
+    bail!(
+        "{}",
+        t!("core.modpack.unrecognized_modpack_format_expected_modrinth_curseforge")
+    )
 }
 
 fn read_archive_text(archive: &mut zip::ZipArchive<std::fs::File>, name: &str) -> Result<String> {
-    let mut entry = archive
-        .by_name(name)
-        .with_context(|| format!("整合包缺少清单文件 {name}"))?;
+    let mut entry = archive.by_name(name).with_context(|| {
+        t!(
+            "core.modpack.modpack_is_missing_manifest_file",
+            name = (name)
+        )
+    })?;
     let mut text = String::new();
     entry.read_to_string(&mut text)?;
     Ok(text)
@@ -162,7 +170,7 @@ fn parse_loader_from_dependencies(kind: LoaderKind, version: String, mc: &str) -
         LoaderKind::Quilt => format!("quilt-loader-{version}-{mc}"),
         LoaderKind::Forge => format!("{mc}-forge-{version}"),
         LoaderKind::NeoForge => format!("{mc}-neoforge-{version}"),
-        other => format!("{mc}-{}-{version}", other.label().to_lowercase()),
+        other => format!("{mc}-{}-{version}", other.id()),
     };
     LoaderInfo {
         kind,
@@ -174,22 +182,27 @@ fn parse_loader_from_dependencies(kind: LoaderKind, version: String, mc: &str) -
 }
 
 fn parse_modpack(path: &Path) -> Result<ModpackInfo> {
-    let file =
-        std::fs::File::open(path).with_context(|| format!("无法打开整合包 {}", path.display()))?;
-    let mut archive = zip::ZipArchive::new(file).context("整合包不是有效的 zip 文件")?;
+    let file = std::fs::File::open(path).with_context(|| {
+        t!(
+            "core.modpack.could_not_open_modpack",
+            arg0 = (path.display())
+        )
+    })?;
+    let mut archive =
+        zip::ZipArchive::new(file).context(t!("core.modpack.modpack_is_not_a_valid_zip"))?;
     let (format, manifest_name) = detect_format(&mut archive)?;
     match format {
         PackFormat::Modrinth => {
             // The manifest is normally at the root.
             let manifest_path = manifest_name.clone();
             let text = read_archive_text(&mut archive, &manifest_path)?;
-            let index: MrpackIndex =
-                serde_json::from_str(&text).context("modrinth.index.json 格式错误")?;
+            let index: MrpackIndex = serde_json::from_str(&text)
+                .context(t!("core.modpack.invalid_modrinth_index_json_format"))?;
             let mc_version = index
                 .dependencies
                 .get("minecraft")
                 .cloned()
-                .context("整合包清单缺少 minecraft 依赖版本")?;
+                .context(t!("core.modpack.modpack_manifest_is_missing_the_minecraft"))?;
             let mut loader = None;
             for (key, kind) in [
                 ("fabric-loader", LoaderKind::Fabric),
@@ -208,18 +221,32 @@ fn parse_modpack(path: &Path) -> Result<ModpackInfo> {
             }
             let mut files = Vec::new();
             for f in index.files {
-                let _ = safe_relative_path(&f.path)
-                    .with_context(|| format!("整合包文件路径不安全：{}", f.path))?;
+                let _ = safe_relative_path(&f.path).with_context(|| {
+                    t!("core.modpack.unsafe_modpack_file_path", arg0 = (f.path))
+                })?;
                 let url = f.downloads.into_iter().next();
                 if let Some(url) = &url {
-                    let parsed = url::Url::parse(url).context("整合包下载地址无效")?;
+                    let parsed = url::Url::parse(url)
+                        .context(t!("core.modpack.invalid_modpack_download_url"))?;
                     if parsed.scheme() != "https" {
-                        bail!("整合包下载地址必须使用 HTTPS：{url}");
+                        bail!(
+                            "{}",
+                            t!(
+                                "core.modpack.modpack_download_url_must_use_https",
+                                url = (url)
+                            )
+                        );
                     }
                 }
                 let sha1 = f.hashes.get("sha1").cloned();
                 if sha1.is_none() && !f.hashes.contains_key("sha512") {
-                    bail!("整合包文件 {} 缺少哈希，已拒绝导入", f.path);
+                    bail!(
+                        "{}",
+                        t!(
+                            "core.modpack.modpack_file_has_no_hash_import",
+                            arg0 = (f.path)
+                        )
+                    );
                 }
                 files.push(ModpackFile {
                     path: f.path,
@@ -246,7 +273,7 @@ fn parse_modpack(path: &Path) -> Result<ModpackInfo> {
             Ok(ModpackInfo {
                 format,
                 name: if index.name.is_empty() {
-                    "未命名整合包".into()
+                    t!("core.modpack.unnamed_modpack")
                 } else {
                     index.name
                 },
@@ -296,8 +323,8 @@ fn parse_modpack(path: &Path) -> Result<ModpackInfo> {
                 required: bool,
             }
             let text = read_archive_text(&mut archive, &manifest_name)?;
-            let manifest: CfManifest =
-                serde_json::from_str(&text).context("CurseForge manifest.json 格式错误")?;
+            let manifest: CfManifest = serde_json::from_str(&text)
+                .context(t!("core.modpack.invalid_curseforge_manifest_json_format"))?;
             let loader = manifest
                 .minecraft
                 .mod_loaders
@@ -323,7 +350,7 @@ fn parse_modpack(path: &Path) -> Result<ModpackInfo> {
             Ok(ModpackInfo {
                 format,
                 name: if manifest.name.is_empty() {
-                    "未命名整合包".into()
+                    t!("core.modpack.unnamed_modpack")
                 } else {
                     manifest.name
                 },
@@ -378,15 +405,16 @@ fn parse_modpack(path: &Path) -> Result<ModpackInfo> {
                 #[serde(default = "default_true")]
                 required: bool,
             }
-            let meta: McbbsMeta =
-                serde_json::from_str(&text).context("mcbbs.packmeta 格式不受支持或已损坏")?;
+            let meta: McbbsMeta = serde_json::from_str(&text).context(t!(
+                "core.modpack.unsupported_or_corrupted_mcbbs_packmeta_format"
+            ))?;
             let mc_version = if meta.minecraft_version.is_empty() {
                 meta.mc_version
             } else {
                 meta.minecraft_version
             };
             if mc_version.is_empty() {
-                bail!("MCBBS 整合包缺少游戏版本");
+                bail!("{}", t!("core.modpack.mcbbs_modpack_is_missing_the_game"));
             }
             let loader = meta.loader.as_ref().and_then(|l| {
                 let kind = match l.r#type.to_ascii_lowercase().as_str() {
@@ -405,8 +433,9 @@ fn parse_modpack(path: &Path) -> Result<ModpackInfo> {
             });
             let mut files = Vec::new();
             for f in meta.files {
-                safe_relative_path(&f.path)
-                    .with_context(|| format!("整合包文件路径不安全：{}", f.path))?;
+                safe_relative_path(&f.path).with_context(|| {
+                    t!("core.modpack.unsafe_modpack_file_path", arg0 = (f.path))
+                })?;
                 files.push(ModpackFile {
                     path: f.path,
                     sha1: f.sha1,
@@ -426,7 +455,7 @@ fn parse_modpack(path: &Path) -> Result<ModpackInfo> {
             Ok(ModpackInfo {
                 format,
                 name: if meta.name.is_empty() {
-                    "未命名整合包".into()
+                    t!("core.modpack.unnamed_modpack")
                 } else {
                     meta.name
                 },
@@ -448,8 +477,8 @@ fn parse_modpack(path: &Path) -> Result<ModpackInfo> {
             let mut mc_version = String::new();
             let mut loader = None;
             if !mmc_pack.trim().is_empty() {
-                let value: serde_json::Value =
-                    serde_json::from_str(&mmc_pack).context("mmc-pack.json 格式错误")?;
+                let value: serde_json::Value = serde_json::from_str(&mmc_pack)
+                    .context(t!("core.modpack.invalid_mmc_pack_json_format"))?;
                 if let Some(components) = value.get("components").and_then(|c| c.as_array()) {
                     for component in components {
                         let uid = component.get("uid").and_then(|v| v.as_str()).unwrap_or("");
@@ -494,7 +523,7 @@ fn parse_modpack(path: &Path) -> Result<ModpackInfo> {
                 }
             }
             if mc_version.is_empty() {
-                bail!("MultiMC 整合包缺少 net.minecraft 组件版本");
+                bail!("{}", t!("core.modpack.multimc_modpack_is_missing_the_net"));
             }
             // MultiMC stores game files under `.minecraft/` or `minecraft/`.
             let overrides_prefix = [".minecraft/", "minecraft/"]
@@ -504,7 +533,7 @@ fn parse_modpack(path: &Path) -> Result<ModpackInfo> {
             let name = path
                 .file_stem()
                 .map(|s| s.to_string_lossy().into_owned())
-                .unwrap_or_else(|| "MultiMC 实例".into());
+                .unwrap_or_else(|| t!("core.instances.multimc_instance"));
             Ok(ModpackInfo {
                 format,
                 name,
@@ -514,13 +543,14 @@ fn parse_modpack(path: &Path) -> Result<ModpackInfo> {
                 loader,
                 files: Vec::new(),
                 overrides_prefix,
-                description: "来自 MultiMC 实例；已忽略其中的自定义启动命令。".into(),
+                description: t!("core.modpack.imported_from_a_multimc_instance_custom"),
             })
         }
         PackFormat::ServerAutoUpdate => {
             let text = read_archive_text(&mut archive, &manifest_name)?;
-            let value: serde_json::Value =
-                serde_json::from_str(&text).context("服务器自动更新清单格式错误")?;
+            let value: serde_json::Value = serde_json::from_str(&text).context(t!(
+                "core.modpack.invalid_server_auto_update_manifest_format"
+            ))?;
             let mc_version = value
                 .get("minecraft")
                 .and_then(|m| m.get("version").or(Some(m)))
@@ -530,7 +560,10 @@ fn parse_modpack(path: &Path) -> Result<ModpackInfo> {
                 .unwrap_or("")
                 .to_string();
             if mc_version.is_empty() {
-                bail!("服务器自动更新清单缺少游戏版本");
+                bail!(
+                    "{}",
+                    t!("core.modpack.server_auto_update_manifest_is_missing")
+                );
             }
             let mut files = Vec::new();
             let empty = Vec::new();
@@ -544,7 +577,8 @@ fn parse_modpack(path: &Path) -> Result<ModpackInfo> {
                     .or_else(|| f.get("filePath"))
                     .and_then(|v| v.as_str())
                     .unwrap_or("");
-                safe_relative_path(up).with_context(|| format!("清单文件路径不安全：{up}"))?;
+                safe_relative_path(up)
+                    .with_context(|| t!("core.modpack.unsafe_manifest_file_path", up = (up)))?;
                 let sha1 = f
                     .get("sha1")
                     .or_else(|| f.get("hashes").and_then(|h| h.get("sha1")))
@@ -556,7 +590,10 @@ fn parse_modpack(path: &Path) -> Result<ModpackInfo> {
                     .and_then(|v| v.as_str())
                     .map(|s| s.to_string());
                 if sha1.is_none() && sha256.is_none() {
-                    bail!("服务器清单文件 {up} 缺少哈希，已拒绝");
+                    bail!(
+                        "{}",
+                        t!("core.modpack.server_manifest_file_has_no_hash", up = (up))
+                    );
                 }
                 files.push(ModpackFile {
                     path: up.to_string(),
@@ -575,8 +612,8 @@ fn parse_modpack(path: &Path) -> Result<ModpackInfo> {
                 name: value
                     .get("name")
                     .and_then(|v| v.as_str())
-                    .unwrap_or("服务器整合包")
-                    .to_string(),
+                    .map(str::to_owned)
+                    .unwrap_or(t!("core.modpack.server_modpack")),
                 version: value
                     .get("version")
                     .and_then(|v| v.as_str())
@@ -637,12 +674,17 @@ pub fn extract_overrides(path: &Path, prefix: &str, target_dir: &Path) -> Result
     let mut count = 0;
     for index in 0..archive.len() {
         let mut entry = archive.by_index(index)?;
-        let name = entry
-            .name()
-            .map(|n| n.into_owned())
-            .map_err(|e| anyhow::anyhow!("整合包条目名称无效：{e}"))?;
+        let name = entry.name().map(|n| n.into_owned()).map_err(|e| {
+            anyhow::anyhow!("{}", t!("core.modpack.invalid_modpack_entry_name", e = (e)))
+        })?;
         if entry.unix_mode().is_some_and(|m| m & 0o170000 == 0o120000) {
-            bail!("整合包包含符号链接，已拒绝：{name}");
+            bail!(
+                "{}",
+                t!(
+                    "core.modpack.archive_contains_a_symbolic_link_rejected",
+                    name = (name)
+                )
+            );
         }
         let Some(rel_name) = name.strip_prefix(prefix) else {
             continue;
@@ -698,14 +740,22 @@ pub async fn install_modpack_files(
         }
         if let (Some(project), Some(file_id)) = (file.curse_project, file.curse_file) {
             let Some(client) = curse else {
-                manual.push(format!("CurseForge 项目 {project} 文件 {file_id}"));
+                manual.push(t!(
+                    "core.modpack.curseforge_project_file",
+                    project = (project),
+                    file_id = (file_id)
+                ));
                 continue;
             };
             let cf_file = client.file(project, file_id).await?;
             let url = match file_download_url(&cf_file) {
                 Ok(url) => url.to_string(),
                 Err(_) => {
-                    manual.push(format!("{}（{}）", cf_file.file_name, cf_file.display_name));
+                    manual.push(t!(
+                        "core.modpack.manual_entry",
+                        file_name = (cf_file.file_name),
+                        display_name = (cf_file.display_name)
+                    ));
                     continue;
                 }
             };
@@ -736,7 +786,13 @@ pub async fn install_modpack_files(
             if let Some(sha1) = &file.sha1
                 && !sha1_bytes(&bytes).eq_ignore_ascii_case(sha1)
             {
-                bail!("整合包内置文件 {archive_path_rel} 哈希校验失败");
+                bail!(
+                    "{}",
+                    t!(
+                        "core.modpack.modpack_built_in_file_failed_hash",
+                        archive_path_rel = (archive_path_rel)
+                    )
+                );
             }
             if let Some(parent) = dest.parent() {
                 std::fs::create_dir_all(parent)?;
@@ -745,12 +801,18 @@ pub async fn install_modpack_files(
             continue;
         }
         let Some(url) = &file.url else {
-            manual.push(format!("{}（没有下载地址）", file.path));
+            manual.push(t!("core.modpack.no_download_url", arg0 = (file.path)));
             continue;
         };
         // Only HTTPS allowed for pack downloads.
         if !url.starts_with("https://") {
-            bail!("整合包下载地址必须使用 HTTPS：{url}");
+            bail!(
+                "{}",
+                t!(
+                    "core.modpack.modpack_download_url_must_use_https",
+                    url = (url)
+                )
+            );
         }
         let mut item = DownloadItem::new(url.clone(), dest, file.sha1.clone().unwrap_or_default())
             .with_label(file.path.clone());
@@ -901,7 +963,7 @@ fn export_dir_recursive(
 #[allow(clippy::too_many_arguments)]
 pub fn export_modpack(request: &ModpackExportRequest, game_dir: &Path, dest: &Path) -> Result<()> {
     if request.mc_version.trim().is_empty() {
-        bail!("导出整合包需要游戏版本");
+        bail!("{}", t!("core.modpack.exporting_a_modpack_requires_a_game"));
     }
     let tmp = dest.with_extension("zip.part");
     {
@@ -943,7 +1005,7 @@ pub fn export_modpack(request: &ModpackExportRequest, game_dir: &Path, dest: &Pa
                     LoaderKind::Quilt => format!("quilt-{}", l.version),
                     LoaderKind::Forge => format!("forge-{}", l.version),
                     LoaderKind::NeoForge => format!("neoforge-{}", l.version),
-                    other => format!("{}-{}", other.label().to_lowercase(), l.version),
+                    other => format!("{}-{}", other.id(), l.version),
                 });
                 let mut loaders = Vec::new();
                 if let Some(id) = loader_id {
@@ -974,7 +1036,7 @@ pub fn export_modpack(request: &ModpackExportRequest, game_dir: &Path, dest: &Pa
                             LoaderKind::Forge => "forge".to_string(),
                             LoaderKind::NeoForge => "neoforge".to_string(),
                             LoaderKind::LegacyFabric => "legacyfabric".to_string(),
-                            other => other.label().to_lowercase(),
+                            other => other.id().to_string(),
                         },
                         "version": l.version
                     })

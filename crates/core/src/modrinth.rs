@@ -158,14 +158,14 @@ impl ProjectType {
             Self::Datapack => "datapack",
         }
     }
-    pub fn label(self) -> &'static str {
+    pub fn label(self) -> String {
         match self {
-            Self::Mod => "模组",
-            Self::Modpack => "整合包",
-            Self::ResourcePack => "资源包",
-            Self::Shader => "光影",
-            Self::World => "世界",
-            Self::Datapack => "数据包",
+            Self::Mod => t!("manage.mods"),
+            Self::Modpack => t!("download.modpack"),
+            Self::ResourcePack => t!("manage.resourcepacks"),
+            Self::Shader => t!("download.shader"),
+            Self::World => t!("manage.worlds"),
+            Self::Datapack => t!("worlds.datapacks"),
         }
     }
 }
@@ -253,8 +253,8 @@ fn facet_escape(value: &str) -> String {
 /// Chinese localized titles through the API; displaying machine-translated
 /// names would require a licensed translation database, so the feature is
 /// marked blocked instead of silently returning inaccurate results.
-pub fn chinese_name_search_status() -> &'static str {
-    "受阻：Modrinth 官方 API 不提供中文项目名，且没有许可证允许的中文翻译数据源；中文名搜索不可用，请使用原名或作者搜索。"
+pub fn chinese_name_search_status() -> String {
+    t!("core.modrinth.blocked_the_official_modrinth_api_does")
 }
 
 pub struct ModrinthClient {
@@ -294,15 +294,24 @@ impl ModrinthClient {
         let response = request
             .send()
             .await
-            .with_context(|| format!("无法连接 Modrinth：{path}"))?;
+            .with_context(|| t!("core.modrinth.could_not_connect_to_modrinth", path = (path)))?;
         let status = response.status();
         if !status.is_success() {
-            bail!("Modrinth 返回 HTTP {status}（{path}）");
+            bail!(
+                "{}",
+                t!(
+                    "core.modrinth.modrinth_returned_http",
+                    status = (status),
+                    path = (path)
+                )
+            );
         }
-        response
-            .json::<T>()
-            .await
-            .with_context(|| format!("Modrinth 响应解析失败：{path}"))
+        response.json::<T>().await.with_context(|| {
+            t!(
+                "core.modrinth.could_not_parse_modrinth_response",
+                path = (path)
+            )
+        })
     }
 
     pub async fn search(&self, query: &SearchQuery) -> Result<SearchResponse> {
@@ -319,12 +328,21 @@ impl ModrinthClient {
             .query(&owned_pairs)
             .send()
             .await
-            .context("无法连接 Modrinth 搜索")?;
+            .context(t!("core.modrinth.could_not_connect_to_modrinth_search"))?;
         let status = response.status();
         if !status.is_success() {
-            bail!("Modrinth 搜索返回 HTTP {status}");
+            bail!(
+                "{}",
+                t!(
+                    "core.modrinth.modrinth_search_returned_http",
+                    status = (status)
+                )
+            );
         }
-        response.json().await.context("Modrinth 搜索响应解析失败")
+        response
+            .json()
+            .await
+            .context(t!("core.modrinth.could_not_parse_modrinth_search_response"))
     }
 
     pub async fn project(&self, id_or_slug: &str) -> Result<ModrinthProject> {
@@ -355,11 +373,20 @@ impl ModrinthClient {
             .query(&[("ids", ids_json)])
             .send()
             .await
-            .context("无法连接 Modrinth")?;
+            .context(t!("core.modrinth.could_not_connect_to_modrinth_2"))?;
         if !response.status().is_success() {
-            bail!("Modrinth 返回 HTTP {}", response.status());
+            bail!(
+                "{}",
+                t!(
+                    "core.modrinth.modrinth_returned_http_2",
+                    arg0 = (response.status())
+                )
+            );
         }
-        response.json().await.context("Modrinth 版本列表解析失败")
+        response
+            .json()
+            .await
+            .context(t!("core.modrinth.could_not_parse_modrinth_version_list"))
     }
 
     /// Filter versions by game version and loader. `date_published` is already
@@ -432,7 +459,13 @@ impl ModrinthClient {
                         pending.push(chosen);
                         resolved_any = true;
                     } else {
-                        bail!("依赖项目 {project_id} 没有适用于当前游戏版本/加载器的文件");
+                        bail!(
+                            "{}",
+                            t!(
+                                "core.modrinth.dependency_project_has_no_file_for",
+                                project_id = (project_id)
+                            )
+                        );
                     }
                 }
             }
@@ -456,24 +489,42 @@ impl ModrinthClient {
             version.files.iter().collect()
         };
         if primary.is_empty() {
-            bail!("该版本没有可下载文件");
+            bail!(
+                "{}",
+                t!("core.modrinth.this_version_has_no_downloadable_files")
+            );
         }
         let mut items = Vec::new();
         for file in primary {
             if !is_official_https_url(&file.url)
                 && !file.url.starts_with("https://cdn.modrinth.com/")
             {
-                bail!("安全限制：拒绝非官方 HTTPS 下载地址 {}", file.url);
+                bail!(
+                    "{}",
+                    t!(
+                        "core.modrinth.security_restriction_rejected_non_official_https",
+                        arg0 = (file.url)
+                    )
+                );
             }
             if file.hashes.sha1.is_empty() && file.hashes.sha512.is_empty() {
-                bail!("拒绝下载未提供哈希的文件 {}", file.filename);
+                bail!(
+                    "{}",
+                    t!(
+                        "core.modrinth.refusing_to_download_a_file_without",
+                        arg0 = (file.filename)
+                    )
+                );
             }
             if file.filename.contains('/')
                 || file.filename.contains('\\')
                 || file.filename.contains("..")
                 || file.filename.trim().is_empty()
             {
-                bail!("文件名不安全：{}", file.filename);
+                bail!(
+                    "{}",
+                    t!("core.modrinth.unsafe_file_name", arg0 = (file.filename))
+                );
             }
             let safe_name = crate::paths::sanitize_file_name(&file.filename);
             let dest = target_dir.join(&safe_name);
@@ -517,7 +568,10 @@ pub fn sanitize_path_segment(value: &str) -> Result<String> {
             .all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.'))
         || trimmed.contains("..")
     {
-        bail!("无效的项目标识：{value}");
+        bail!(
+            "{}",
+            t!("core.modrinth.invalid_project_identifier", value = (value))
+        );
     }
     Ok(trimmed.to_string())
 }
@@ -618,7 +672,7 @@ mod tests {
 
     #[test]
     fn chinese_search_is_explicitly_blocked() {
-        assert!(chinese_name_search_status().contains("受阻"));
+        assert!(chinese_name_search_status().contains("not supported"));
     }
 
     #[test]

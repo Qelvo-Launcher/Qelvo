@@ -39,16 +39,26 @@ pub fn verify_update_package(
 ) -> Result<()> {
     let actual = crate::hash::sha256_bytes(bytes);
     if !actual.eq_ignore_ascii_case(manifest.sha256.trim()) {
-        bail!("更新包 SHA-256 不匹配，已拒绝安装");
+        bail!(
+            "{}",
+            t!("core.update.update_package_sha_256_mismatch_installation")
+        );
     }
     if manifest.signature.trim().is_empty() {
-        bail!("更新包缺少签名，已拒绝安装");
+        bail!(
+            "{}",
+            t!("core.update.update_package_is_missing_a_signature")
+        );
     }
     match trusted_public_key {
         Some(key) if !key.trim().is_empty() => Err(anyhow::anyhow!(
-            "当前构建未配置受信任的更新签名公钥，无法验签（状态：受阻）"
+            "{}",
+            t!("core.update.this_build_has_no_trusted_update")
         )),
-        _ => bail!("未配置更新签名公钥，拒绝安装未验签的更新包"),
+        _ => bail!(
+            "{}",
+            t!("core.update.no_update_signing_public_key_configured")
+        ),
     }
 }
 
@@ -56,8 +66,7 @@ pub fn check_for_updates(current_version: &str) -> UpdateStatus {
     UpdateStatus {
         state: UpdateState::BlockedNoReleaseChannel,
         current_version: current_version.to_string(),
-        message: "尚未配置发布渠道与更新签名公钥，检查更新功能受阻；不会自动下载或安装任何更新。"
-            .into(),
+        message: t!("core.update.no_release_channel_or_update_signing"),
     }
 }
 
@@ -85,6 +94,6 @@ mod tests {
     fn status_is_explicitly_blocked() {
         let status = check_for_updates("0.1.0");
         assert_eq!(status.state, UpdateState::BlockedNoReleaseChannel);
-        assert!(status.message.contains("受阻"));
+        assert!(status.message.contains("disabled"));
     }
 }

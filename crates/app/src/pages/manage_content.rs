@@ -4,8 +4,10 @@
 //! pack directory access.
 
 use crate::app::{AppView, ConfirmAction, Modal};
-use crate::i18n as t;
+use crate::components::{ItemRow, leading_icon, raw_tile, section_group};
 use crate::pages::{scroll_page, text_field};
+use crate::t;
+use crate::theme;
 use crate::ui;
 use gpui_kit::gpui::prelude::*;
 use gpui_kit::gpui::*;
@@ -28,11 +30,11 @@ impl AppView {
 
     pub fn open_content_folder(&mut self, kind: ContentKind, cx: &mut Context<Self>) {
         let Some(dir) = self.content_dir_for_kind(kind) else {
-            self.set_status("请先选择实例", true, cx);
+            self.set_status(t!("manage.select_an_instance_first"), true, cx);
             return;
         };
         if let Err(e) = std::fs::create_dir_all(&dir) {
-            self.set_status(format!("{}：{e}", t::ERROR_PREFIX), true, cx);
+            self.set_status(t!("common.error_detail", error = (e)), true, cx);
             return;
         }
         self.open_path_task(dir, cx);
@@ -42,7 +44,7 @@ impl AppView {
         let raw = self.inputs.text("content_add_path", cx);
         let trimmed = raw.trim();
         if trimmed.is_empty() {
-            self.set_status("请填写本地文件路径，或直接把文件拖入窗口", true, cx);
+            self.set_status(t!("manage_content.enter_a_local_file_path_or"), true, cx);
             return;
         }
         let source = PathBuf::from(trimmed);
@@ -59,19 +61,23 @@ impl AppView {
         cx: &mut Context<Self>,
     ) -> bool {
         let Some(dir) = self.content_dir_for_kind(kind) else {
-            self.set_status("请先选择实例", true, cx);
+            self.set_status(t!("manage.select_an_instance_first"), true, cx);
             return false;
         };
         match content::add_content_file(&dir, source, kind) {
             Ok(dest) => {
                 self.refresh_content_items();
                 self.ui.shader_items = self.shader_items();
-                self.set_status(format!("已添加 {}", dest.display()), false, cx);
+                self.set_status(
+                    t!("manage_content.added", arg0 = (dest.display())),
+                    false,
+                    cx,
+                );
                 cx.notify();
                 true
             }
             Err(e) => {
-                self.set_status(format!("{}：{e}", t::ERROR_PREFIX), true, cx);
+                self.set_status(t!("common.error_detail", error = (e)), true, cx);
                 cx.notify();
                 false
             }
@@ -105,9 +111,17 @@ impl AppView {
         self.refresh_content_items();
         self.ui.shader_items = self.shader_items();
         if let Some(err) = last_err {
-            self.set_status(format!("已添加 {ok} 个文件；部分失败：{err}"), ok == 0, cx);
+            self.set_status(
+                t!(
+                    "manage_content.added_files_some_failed",
+                    ok = (ok),
+                    err = (err)
+                ),
+                ok == 0,
+                cx,
+            );
         } else {
-            self.set_status(format!("已添加 {ok} 个文件"), false, cx);
+            self.set_status(t!("manage_content.added_files", ok = (ok)), false, cx);
         }
         cx.notify();
     }
@@ -120,7 +134,7 @@ impl AppView {
 
     pub fn content_toggle(&mut self, path: PathBuf, cx: &mut Context<Self>) {
         let Some(item) = self.content_items.iter().find(|i| i.path == path).cloned() else {
-            self.set_status("找不到该文件，可能已被移除", true, cx);
+            self.set_status(t!("manage_content.file_not_found_it_may_have"), true, cx);
             return;
         };
         let was_enabled = item.enabled;
@@ -130,16 +144,20 @@ impl AppView {
             Ok(_) => {
                 self.refresh_content_items();
                 self.set_status(
-                    format!(
-                        "已{} {}",
-                        if was_enabled { "禁用" } else { "启用" },
-                        item.name
+                    t!(
+                        "manage_content.text",
+                        arg0 = (if was_enabled {
+                            t!("settings.java_disable")
+                        } else {
+                            t!("settings.java_enable")
+                        }),
+                        arg1 = (item.name)
                     ),
                     false,
                     cx,
                 );
             }
-            Err(e) => self.set_status(format!("{}：{e}", t::ERROR_PREFIX), true, cx),
+            Err(e) => self.set_status(t!("common.error_detail", error = (e)), true, cx),
         }
         cx.notify();
     }
@@ -159,16 +177,20 @@ impl AppView {
             Ok(_) => {
                 self.ui.shader_items = self.shader_items();
                 self.set_status(
-                    format!(
-                        "已{} {}",
-                        if was_enabled { "禁用" } else { "启用" },
-                        item.name
+                    t!(
+                        "manage_content.text",
+                        arg0 = (if was_enabled {
+                            t!("settings.java_disable")
+                        } else {
+                            t!("settings.java_enable")
+                        }),
+                        arg1 = (item.name)
                     ),
                     false,
                     cx,
                 );
             }
-            Err(e) => self.set_status(format!("{}：{e}", t::ERROR_PREFIX), true, cx),
+            Err(e) => self.set_status(t!("common.error_detail", error = (e)), true, cx),
         }
         cx.notify();
     }
@@ -181,22 +203,27 @@ impl AppView {
             .cloned()
             .collect();
         if items.is_empty() {
-            self.set_status("请先选择要操作的文件", true, cx);
+            self.set_status(t!("manage_content.select_files_to_act_on_first"), true, cx);
             return;
         }
         match content::batch_set_enabled(&items, enabled) {
             Ok(changed) => {
                 self.refresh_content_items();
                 self.set_status(
-                    format!(
-                        "批量{}完成，共变更 {changed} 个文件",
-                        if enabled { "启用" } else { "禁用" }
+                    t!(
+                        "manage_content.batch_complete_files_changed",
+                        arg0 = (if enabled {
+                            t!("settings.java_enable")
+                        } else {
+                            t!("settings.java_disable")
+                        }),
+                        changed = (changed)
                     ),
                     false,
                     cx,
                 );
             }
-            Err(e) => self.set_status(format!("{}：{e}", t::ERROR_PREFIX), true, cx),
+            Err(e) => self.set_status(t!("common.error_detail", error = (e)), true, cx),
         }
         cx.notify();
     }
@@ -213,21 +240,28 @@ impl AppView {
         match content::restore_backup(&backup, &original, &dir) {
             Ok(()) => {
                 self.refresh_content_items();
-                self.set_status(format!("已从备份恢复 {original_name}"), false, cx);
+                self.set_status(
+                    t!(
+                        "manage_content.restored_from_backup",
+                        original_name = (original_name)
+                    ),
+                    false,
+                    cx,
+                );
             }
-            Err(e) => self.set_status(format!("{}：{e}", t::ERROR_PREFIX), true, cx),
+            Err(e) => self.set_status(t!("common.error_detail", error = (e)), true, cx),
         }
         cx.notify();
     }
 
     pub fn ask_delete_content(&mut self, item: &ContentItem, cx: &mut Context<Self>) {
         self.modal = Some(Modal::Confirm {
-            title: t::MANAGE_CONTENT_DELETE.to_string(),
-            body: format!(
-                "确定删除 {}？文件会移入内容目录的 .qelvo-trash，可手动恢复。",
-                item.name
+            title: t!("manage.content_delete").to_string(),
+            body: t!(
+                "manage_content.delete_files_are_moved_to_the",
+                arg0 = (item.name)
             ),
-            confirm_label: t::DELETE.to_string(),
+            confirm_label: t!("common.delete").to_string(),
             danger: true,
             action: ConfirmAction::DeleteContent {
                 path: item.path.clone(),
@@ -237,7 +271,7 @@ impl AppView {
     }
 
     pub fn content_check_updates(&mut self, cx: &mut Context<Self>) {
-        self.set_status(t::MANAGE_CONTENT_CHECK_UPDATES_BLOCKED, false, cx);
+        self.set_status(t!("manage.content_check_updates_blocked"), false, cx);
         cx.notify();
     }
 
@@ -251,11 +285,6 @@ impl AppView {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let kind = self.content_kind;
-        let title = match kind {
-            ContentKind::Mod => t::MANAGE_MODS_TITLE,
-            ContentKind::ResourcePack => t::MANAGE_MODS_TITLE,
-            _ => t::MANAGE_MODS_TITLE,
-        };
         let search = self.content_search_query(cx);
         let items: Vec<ContentItem> = self
             .content_items
@@ -283,32 +312,39 @@ impl AppView {
         let selected_count = self.selected_content.len();
         let has_instance = self.selected_instance().is_some();
 
-        let mut column = div().flex().flex_col().gap(rem(16.)).w_full();
-        column = column.child(ui::page_header(
-            title,
-            Some(
-                "管理实例的模组与资源包：搜索、添加（支持拖放）、启停、批量操作、删除与备份恢复。",
-            ),
-        ));
+        let mut column = div().flex().flex_col().gap(rem(theme::GROUP_GAP)).w_full();
 
         let mut toolbar = div().flex().items_end().gap(rem(8.)).flex_wrap().w_full();
         toolbar = toolbar
-            .child(div().w(px(220.)).child(text_field(
-                "manage-content-search",
-                self.inputs.entity("manage_search"),
-                t::MANAGE_CONTENT_SEARCH_PH,
-            )))
-            .child(div().w(px(320.)).child(text_field(
-                "manage-content-add-field",
-                self.inputs.entity("content_add_path"),
-                t::MANAGE_CONTENT_ADD_PH,
-            )))
+            .child(
+                div()
+                    .flex_1()
+                    .min_w(px(180.))
+                    .max_w(px(260.))
+                    .child(text_field(
+                        "manage-content-search",
+                        self.inputs.entity("manage_search"),
+                        t!("manage.content_search_ph"),
+                    )),
+            )
+            .child(
+                div()
+                    .flex_1()
+                    .min_w(px(240.))
+                    .max_w(px(360.))
+                    .child(text_field(
+                        "manage-content-add-field",
+                        self.inputs.entity("content_add_path"),
+                        t!("manage.content_add_ph"),
+                    )),
+            )
             .child(
                 MaterialButton::new("manage-content-add")
                     .variant(ButtonVariant::Filled)
+                    .button_size(ButtonSize::Small)
                     .icon(crate::app::symbol("add"))
                     .disabled(!has_instance)
-                    .child(t::MANAGE_CONTENT_ADD)
+                    .child(t!("manage.content_add"))
                     .on_click(cx.listener(|this, _, window, cx| {
                         this.content_add_from_input(window, cx);
                     })),
@@ -316,31 +352,32 @@ impl AppView {
             .child(
                 MaterialButton::new("manage-content-open-dir")
                     .variant(ButtonVariant::Tonal)
+                    .button_size(ButtonSize::Small)
                     .icon(crate::app::symbol("folder_open"))
                     .disabled(!has_instance)
-                    .child(t::MANAGE_OPEN_FOLDER)
+                    .child(t!("manage.open_folder"))
                     .on_click(cx.listener(move |this, _, _, cx| {
                         this.open_content_folder(kind, cx);
                     })),
             );
-        column = column.child(
-            ui::card("manage-content-toolbar")
-                .p(rem(16.))
-                .child(toolbar),
-        );
 
         // Visible drop zone (also the whole page accepts drops via on_drop).
         let drop_hint = if kind == ContentKind::Mod {
-            "把 .jar 模组文件拖到窗口即可添加"
+            t!("manage_content.drag_jar_mod_files_onto_the")
         } else {
-            "把资源包 .zip 拖到窗口即可添加"
+            t!("manage_content.drag_resource_pack_zip_files_onto")
         };
-        column = column.child(
-            drop_target("manage-content-drop", drop_hint, false)
-                .w_full()
-                .p(rem(16.))
-                .child(ui::secondary(drop_hint)),
-        );
+        let drop_zone = drop_target("manage-content-drop", drop_hint.clone(), false)
+            .w_full()
+            .p(rem(16.))
+            .child(ui::secondary(drop_hint));
+        column = column.child(section_group(
+            t!("manage.content_add"),
+            vec![
+                raw_tile("manage-content-toolbar", toolbar),
+                raw_tile("manage-content-drop-tile", drop_zone),
+            ],
+        ));
 
         // Batch toolbar.
         let mut batch = div()
@@ -355,7 +392,7 @@ impl AppView {
                     .variant(ButtonVariant::Text)
                     .button_size(ButtonSize::Small)
                     .disabled(items.is_empty())
-                    .child(t::MANAGE_CONTENT_SELECT_ALL)
+                    .child(t!("manage.content_select_all"))
                     .on_click(cx.listener(move |this, _, _, cx| {
                         this.selected_content.clear();
                         for item in &this.content_items {
@@ -369,7 +406,7 @@ impl AppView {
                     .variant(ButtonVariant::Tonal)
                     .button_size(ButtonSize::Small)
                     .disabled(selected_count == 0)
-                    .child(t::MANAGE_CONTENT_BATCH_ENABLE)
+                    .child(t!("manage.content_batch_enable"))
                     .on_click(cx.listener(|this, _, _, cx| this.content_batch_enable(true, cx))),
             )
             .child(
@@ -377,121 +414,101 @@ impl AppView {
                     .variant(ButtonVariant::Tonal)
                     .button_size(ButtonSize::Small)
                     .disabled(selected_count == 0)
-                    .child(t::MANAGE_CONTENT_BATCH_DISABLE)
+                    .child(t!("manage.content_batch_disable"))
                     .on_click(cx.listener(|this, _, _, cx| this.content_batch_enable(false, cx))),
             )
             .child(
                 MaterialButton::new("manage-content-check-updates")
                     .variant(ButtonVariant::Text)
                     .button_size(ButtonSize::Small)
-                    .child(t::MANAGE_CONTENT_CHECK_UPDATES)
+                    .child(t!("manage.content_check_updates"))
                     .on_click(cx.listener(|this, _, _, cx| this.content_check_updates(cx))),
             )
-            .child(ui::secondary(format!("已选择 {}", selected_count)));
-        column = column.child(batch);
+            .child(ui::secondary(t!(
+                "manage_content.selected",
+                arg0 = (selected_count)
+            )));
 
-        let mut list_card = ui::card("manage-content-list")
-            .p(rem(16.))
-            .child(ui::section_title(match kind {
-                ContentKind::ResourcePack => "资源包列表",
-                _ => "模组列表",
-            }));
+        let list_title = match kind {
+            ContentKind::ResourcePack => t!("manage_content.resource_pack_list"),
+            _ => t!("manage_content.mod_list"),
+        };
+        let mut list_tiles = vec![raw_tile("manage-content-batch", batch)];
         if items.is_empty() {
-            list_card = list_card.child(ui::empty_state(
+            list_tiles.push(raw_tile(
                 "manage-content-empty",
-                t::MANAGE_CONTENT_EMPTY,
+                ui::empty_state("manage-content-empty", t!("manage.content_empty")),
             ));
         }
+        let kind_icon = match kind {
+            ContentKind::Mod => "extension",
+            ContentKind::ResourcePack => "image",
+            ContentKind::ShaderPack => "auto_awesome",
+            ContentKind::Datapack => "category",
+            ContentKind::Schematic => "view_in_ar",
+        };
         for (index, item) in items.iter().enumerate() {
             let path_toggle = item.path.clone();
             let path_delete = item.path.clone();
             let path_select = item.path.clone();
             let selected = self.selected_content.contains(&item.path);
-            let subtitle = {
-                let mut parts = vec![item.name.clone()];
+            let supporting = {
+                let mut parts = Vec::new();
+                if item.title.is_some() {
+                    parts.push(item.name.clone());
+                }
                 if let Some(version) = &item.version {
                     parts.push(version.clone());
                 }
                 parts.push(ui::format_bytes(item.size));
                 parts.push(if item.enabled {
-                    "已启用".into()
+                    t!("manage_content.enabled")
                 } else {
-                    "已禁用".into()
+                    t!("manage_content.disabled")
                 });
                 parts.join(" · ")
             };
-            let mut row = div()
-                .flex()
-                .items_center()
-                .justify_between()
-                .gap(rem(8.))
-                .flex_wrap()
-                .p(rem(8.))
-                .rounded(RADIUS_CARD)
-                .bg(color(ColorRole::SURFACE_CONTAINER))
-                .child(
-                    div()
-                        .flex()
-                        .items_center()
-                        .gap(rem(10.))
-                        .min_w(px(220.))
-                        .child(
-                            FilterChip::new(
-                                ElementId::Name(format!("manage-content-select-{index}").into()),
-                                if selected { "已选" } else { "选择" },
-                            )
-                            .selected(selected)
-                            .on_toggle(cx.listener(
-                                move |this, _, _, cx| {
-                                    if !this.selected_content.remove(&path_select) {
-                                        this.selected_content.insert(path_select.clone());
-                                    }
-                                    cx.notify();
-                                },
-                            )),
-                        )
-                        .child(
-                            div()
-                                .flex()
-                                .flex_col()
-                                .min_w_0()
-                                .child(ui::label(
-                                    item.title.clone().unwrap_or_else(|| item.name.clone()),
-                                ))
-                                .child(ui::secondary(subtitle)),
-                        ),
-                );
+            let headline = item.title.clone().unwrap_or_else(|| item.name.clone());
+            let mut row = ItemRow::new(("manage-content-row", index), headline)
+                .supporting(supporting)
+                .leading(leading_icon(
+                    if selected { "check_circle" } else { kind_icon },
+                    selected,
+                ))
+                .selected(selected)
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    if !this.selected_content.remove(&path_select) {
+                        this.selected_content.insert(path_select.clone());
+                    }
+                    cx.notify();
+                }));
             if let Some(desc) = &item.description {
-                row = row.child(div().max_w(px(300.)).child(ui::secondary(desc.clone())));
+                row = row.meta(desc.clone());
             }
-            row = row.child(
+            row = row.trailing(
                 div()
                     .flex()
                     .items_center()
                     .gap(rem(4.))
-                    .flex_wrap()
                     .child(
                         MaterialButton::new(("manage-content-toggle", index))
                             .variant(ButtonVariant::Tonal)
                             .button_size(ButtonSize::Small)
-                            .child(if item.enabled { "禁用" } else { "启用" })
+                            .child(if item.enabled {
+                                t!("settings.java_disable")
+                            } else {
+                                t!("settings.java_enable")
+                            })
                             .on_click(cx.listener(move |this, _, _, cx| {
                                 this.content_toggle(path_toggle.clone(), cx);
                             })),
-                    )
-                    .child(
-                        MaterialButton::new(("manage-content-update", index))
-                            .variant(ButtonVariant::Text)
-                            .button_size(ButtonSize::Small)
-                            .child(t::MANAGE_CONTENT_CHECK_UPDATES)
-                            .on_click(cx.listener(|this, _, _, cx| this.content_check_updates(cx))),
                     )
                     .child(
                         MaterialButton::new(("manage-content-delete", index))
                             .variant(ButtonVariant::Text)
                             .tone(ButtonTone::Danger)
                             .button_size(ButtonSize::Small)
-                            .child(t::MANAGE_CONTENT_DELETE)
+                            .child(t!("manage.content_delete"))
                             .on_click(cx.listener(move |this, _, _, cx| {
                                 if let Some(item) = this
                                     .content_items
@@ -504,122 +521,98 @@ impl AppView {
                             })),
                     ),
             );
-            list_card = list_card.child(row);
+            list_tiles.push(row.into_tile());
         }
-        column = column.child(list_card);
+        column = column.child(section_group(list_title, list_tiles));
 
         // Backup rollback section.
-        let mut backup_card = ui::card("manage-content-backups")
-            .p(rem(16.))
-            .child(ui::section_title(t::MANAGE_CONTENT_BACKUPS));
+        let mut backup_tiles = Vec::new();
         if backups.is_empty() {
-            backup_card = backup_card.child(ui::secondary(
-                "还没有回退备份。添加同名文件时会自动把旧文件移入 .qelvo-backups。",
+            backup_tiles.push(raw_tile(
+                "manage-content-backups-empty",
+                ui::secondary(t!("manage_content.no_fallback_backups_yet_adding_a")),
             ));
         }
         for (index, backup) in backups.iter().enumerate() {
             let path = backup.path.clone();
             let original_name = original_from_backup_name(&backup.name);
-            backup_card = backup_card.child(
-                div()
-                    .flex()
-                    .items_center()
-                    .justify_between()
-                    .gap(rem(8.))
-                    .flex_wrap()
-                    .p(rem(8.))
-                    .rounded(RADIUS_CARD)
-                    .bg(color(ColorRole::SURFACE_CONTAINER))
-                    .child(
-                        div()
-                            .flex()
-                            .flex_col()
-                            .min_w(px(180.))
-                            .child(ui::label(backup.name.clone()))
-                            .child(ui::secondary(format!(
-                                "原文件：{original_name} · {}",
-                                ui::format_bytes(backup.size)
-                            ))),
-                    )
-                    .child(
+            backup_tiles.push(
+                ItemRow::new(("manage-content-backup-row", index), backup.name.clone())
+                    .supporting(t!(
+                        "manage_content.original_file",
+                        original_name = (original_name),
+                        arg0 = (ui::format_bytes(backup.size))
+                    ))
+                    .leading(leading_icon("history", false))
+                    .trailing(
                         MaterialButton::new(("manage-content-restore", index))
                             .variant(ButtonVariant::Tonal)
                             .button_size(ButtonSize::Small)
-                            .child(t::MANAGE_CONTENT_RESTORE)
+                            .child(t!("manage.content_restore"))
                             .on_click(cx.listener(move |this, _, _, cx| {
                                 this.restore_content_backup(path.clone(), cx);
                             })),
-                    ),
+                    )
+                    .into_tile(),
             );
         }
-        column = column.child(backup_card);
+        column = column.child(section_group(t!("manage.content_backups"), backup_tiles));
 
         // Resource packs tab also exposes shader pack management.
         if kind == ContentKind::ResourcePack {
-            let mut shader_card = ui::card("manage-shaderpacks").p(rem(16.)).child(
-                div()
-                    .flex()
-                    .items_center()
-                    .justify_between()
-                    .gap(rem(8.))
-                    .flex_wrap()
-                    .child(ui::section_title("光影包"))
-                    .child(
-                        MaterialButton::new("manage-shader-open-dir")
-                            .variant(ButtonVariant::Tonal)
-                            .button_size(ButtonSize::Small)
-                            .icon(crate::app::symbol("folder_open"))
-                            .child(t::MANAGE_OPEN_FOLDER)
-                            .on_click(cx.listener(|this, _, _, cx| {
-                                this.open_content_folder(ContentKind::ShaderPack, cx);
-                            })),
-                    ),
-            );
+            let mut shader_tiles = vec![raw_tile(
+                "manage-shader-actions",
+                div().flex().justify_end().w_full().child(
+                    MaterialButton::new("manage-shader-open-dir")
+                        .variant(ButtonVariant::Tonal)
+                        .button_size(ButtonSize::Small)
+                        .icon(crate::app::symbol("folder_open"))
+                        .child(t!("manage.open_folder"))
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            this.open_content_folder(ContentKind::ShaderPack, cx);
+                        })),
+                ),
+            )];
             if shaders.is_empty() {
-                shader_card = shader_card.child(ui::secondary(
-                    "还没有光影包。可在下载中心安装，或把 zip 放入 shaderpacks 文件夹。",
+                shader_tiles.push(raw_tile(
+                    "manage-shader-empty",
+                    ui::secondary(t!("manage_content.no_shader_packs_yet_install_one")),
                 ));
             }
             for (index, item) in shaders.iter().enumerate() {
                 let path = item.path.clone();
-                shader_card = shader_card.child(
-                    div()
-                        .flex()
-                        .items_center()
-                        .justify_between()
-                        .gap(rem(8.))
-                        .flex_wrap()
-                        .p(rem(8.))
-                        .rounded(RADIUS_CARD)
-                        .bg(color(ColorRole::SURFACE_CONTAINER))
-                        .child(
-                            div()
-                                .flex()
-                                .flex_col()
-                                .child(ui::label(item.name.clone()))
-                                .child(ui::secondary(format!(
-                                    "{} · {}, {}",
-                                    if item.enabled {
-                                        "已启用"
-                                    } else {
-                                        "已禁用"
-                                    },
-                                    ui::format_bytes(item.size),
-                                    t::MANAGE_CONTENT_CHECK_UPDATES
-                                ))),
-                        )
-                        .child(
+                shader_tiles.push(
+                    ItemRow::new(("manage-shader-row", index), item.name.clone())
+                        .supporting(format!(
+                            "{} · {}",
+                            if item.enabled {
+                                t!("manage_content.enabled")
+                            } else {
+                                t!("manage_content.disabled")
+                            },
+                            ui::format_bytes(item.size)
+                        ))
+                        .leading(leading_icon("auto_awesome", item.enabled))
+                        .trailing(
                             MaterialButton::new(("manage-shader-toggle", index))
                                 .variant(ButtonVariant::Tonal)
                                 .button_size(ButtonSize::Small)
-                                .child(if item.enabled { "禁用" } else { "启用" })
+                                .child(if item.enabled {
+                                    t!("settings.java_disable")
+                                } else {
+                                    t!("settings.java_enable")
+                                })
                                 .on_click(cx.listener(move |this, _, _, cx| {
                                     this.shader_toggle(path.clone(), cx);
                                 })),
-                        ),
+                        )
+                        .into_tile(),
                 );
             }
-            column = column.child(shader_card);
+            column = column.child(section_group(
+                t!("manage_content.shader_packs"),
+                shader_tiles,
+            ));
         }
 
         let content = crate::pages::page_column(cx, false, column);
@@ -630,7 +623,6 @@ impl AppView {
             .size_full()
             .flex()
             .flex_col()
-            .bg(color(ColorRole::SURFACE))
             .on_drop::<ExternalPaths>(cx.listener(|this, paths: &ExternalPaths, _, cx| {
                 let list: Vec<PathBuf> = paths.paths().to_vec();
                 this.content_add_paths(list, cx);

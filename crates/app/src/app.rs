@@ -1,15 +1,16 @@
 //! Root application view: state, background event handling, navigation and the
 //! shared shell (title bar + per-page sidebar + content area).
 
+use crate::components::{ItemRow, leading_icon, segmented_group};
 use crate::forms::TextInputs;
-use crate::i18n as t;
 use crate::nav::*;
 use crate::runtime::{Command, Event, Runtime};
 use crate::state::*;
+use crate::t;
 use crate::theme;
 use gpui_kit::gpui::prelude::*;
 use gpui_kit::gpui::*;
-use gpui_kit_material::icons::Symbol;
+use gpui_kit_material::icons::{Icon, Symbol};
 use gpui_kit_material::prelude::*;
 use qelvo_core::accounts::AuthlibStore;
 use qelvo_core::config::{AppPaths, load_client_id};
@@ -27,8 +28,7 @@ use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::time::Duration;
 
-pub const TITLE_BAR_HEIGHT: Pixels = px(48.);
-pub const WIDE_BREAKPOINT: f32 = 840.;
+pub const TITLE_BAR_HEIGHT: Pixels = px(crate::theme::TOP_BAR_HEIGHT);
 pub const RAIL_BREAKPOINT: f32 = 600.;
 
 #[derive(Clone)]
@@ -130,6 +130,7 @@ pub struct UiPrefs {
     pub shader_items: Vec<ContentItem>,
     pub settings_preset_loaded: Option<String>,
     pub settings_appearance_loaded: bool,
+    pub settings_open: Option<String>,
     pub authlib_selected_server: Option<String>,
     pub authlib_logging: bool,
 }
@@ -167,6 +168,7 @@ impl Default for UiPrefs {
             shader_items: Vec::new(),
             settings_preset_loaded: None,
             settings_appearance_loaded: false,
+            settings_open: None,
             authlib_selected_server: None,
             authlib_logging: false,
         }
@@ -200,7 +202,7 @@ impl PackFormatChoice {
             Self::ServerAutoUpdate => PackFormat::ServerAutoUpdate,
         }
     }
-    pub fn label(self) -> &'static str {
+    pub fn label(self) -> String {
         self.to_core().label()
     }
     pub const ALL: [Self; 4] = [
@@ -257,7 +259,6 @@ pub struct AppView {
     pub system_dark: bool,
     pub applied_theme_key: Option<(String, f32)>,
     pub pending_theme_frame: bool,
-    pub drawer_open: bool,
     pub scroll_handles: HashMap<&'static str, ScrollHandle>,
     pub poll_scheduled: bool,
     pub pending_refreshes: usize,
@@ -266,24 +267,93 @@ pub struct AppView {
     pub page_transition_frame_pending: bool,
 }
 
-pub fn caption_labels() -> CaptionLabels {
-    CaptionLabels {
-        minimize: t::MINIMIZE.into(),
-        maximize: t::MAXIMIZE.into(),
-        restore: t::RESTORE.into(),
-        close: t::CLOSE.into(),
-    }
-}
-
 pub fn symbol(name: &'static str) -> Symbol {
     Symbol::named(name).unwrap_or_else(|| Symbol::named("info").expect("info symbol exists"))
+}
+
+thread_local! {
+    static SKIN_HEAD_CACHE: std::cell::RefCell<std::collections::HashMap<std::path::PathBuf, Option<std::sync::Arc<gpui_kit::gpui::RenderImage>>>> =
+        std::cell::RefCell::new(std::collections::HashMap::new());
+}
+
+/// Front face of a Minecraft skin texture (uv 8,8 8x8) as a renderable
+/// image, cached per path. None for unreadable/non-skin files.
+pub fn skin_head_image(
+    path: &std::path::Path,
+) -> Option<std::sync::Arc<gpui_kit::gpui::RenderImage>> {
+    SKIN_HEAD_CACHE.with(|cache| {
+        if let Some(hit) = cache.borrow().get(path) {
+            return hit.clone();
+        }
+        let rendered = (|| {
+            let img = image::open(path).ok()?;
+            if img.width() < 16 || img.height() < 16 {
+                return None;
+            }
+            let mut head = img.crop_imm(8, 8, 8, 8).to_rgba8();
+            // gpui's RenderImage stores pixels in BGRA order.
+            for pixel in head.as_chunks_mut::<4>().0 {
+                pixel.swap(0, 2);
+            }
+            let frame = image::Frame::new(head);
+            Some(std::sync::Arc::new(gpui_kit::gpui::RenderImage::new(vec![
+                frame,
+            ])))
+        })();
+        cache
+            .borrow_mut()
+            .insert(path.to_path_buf(), rendered.clone());
+        rendered
+    })
+}
+
+thread_local! {
+    static BUNDLED_BACKGROUND: std::cell::OnceCell<Option<std::sync::Arc<gpui_kit::gpui::RenderImage>>> =
+        const { std::cell::OnceCell::new() };
+}
+
+/// The launcher's default window backdrop: HMCL's built-in `2021-08-26`
+/// wallpaper (`assets/img/wallpapers/2021-08-26.jpg`, the upstream fallback),
+/// decoded once per UI thread. Missing/corrupt assets simply fall back to
+/// the tonal surface colour.
+pub fn bundled_background_image() -> Option<std::sync::Arc<gpui_kit::gpui::RenderImage>> {
+    BUNDLED_BACKGROUND.with(|cell| {
+        cell.get_or_init(|| {
+            let bytes = include_bytes!("../assets/backgrounds/hmcl-2021-08-26.jpg");
+            let mut rgba = image::load_from_memory(bytes).ok()?.to_rgba8();
+            // gpui's RenderImage stores pixels in BGRA order.
+            for pixel in rgba.as_chunks_mut::<4>().0 {
+                pixel.swap(0, 2);
+            }
+            let frame = image::Frame::new(rgba);
+            Some(std::sync::Arc::new(gpui_kit::gpui::RenderImage::new(vec![
+                frame,
+            ])))
+        })
+        .clone()
+    })
+}
+
+/// Material icon for navigation: filled (FILL=1) when selected.
+pub fn collapsed_icon(name: &'static str, selected: bool) -> Icon {
+    if selected {
+        symbol(name)
+            .icon()
+            .filled(true)
+            .style(gpui_kit_material::icons::Style::Rounded)
+            .into()
+    } else {
+        symbol(name).into()
+    }
 }
 
 impl AppView {
     pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
         let paths = AppPaths::detect();
         let _ = paths.ensure();
-        let settings = LauncherSettings::load(&paths.settings_file()).unwrap_or_default();
+        let mut settings = LauncherSettings::load(&paths.settings_file()).unwrap_or_default();
+        settings.download.proxy.host_port_from_url();
+        crate::i18n::set_language(&settings.language);
         let store = InstanceStore::load(&paths.data_dir.join("instances.json")).unwrap_or_default();
         let mut accounts: Vec<AccountRecord> =
             load_json(&paths.accounts_file()).unwrap_or_default();
@@ -301,7 +371,7 @@ impl AppView {
         let client_cfg = load_client_id(&paths).unwrap_or(qelvo_core::config::ClientIdConfig {
             client_id: None,
             placeholder: true,
-            source: "未配置".into(),
+            source: t!("app.not_configured"),
         });
         let current_account = accounts.first().map(|a| a.id.clone());
         let current_instance = store
@@ -323,12 +393,6 @@ impl AppView {
                     .filter(|s| !s.is_empty())
             });
         let inputs = TextInputs::new(window, cx);
-        if let Some(key) = &curse_api_key {
-            inputs.set("settings_curse_key", key.clone(), window, cx);
-        }
-        if let Some(code) = client_cfg.client_id.clone() {
-            inputs.set("settings_client_id", code, window, cx);
-        }
         // Populate appearance inputs from saved settings.
         if let Some(font) = &settings.appearance.font_family {
             inputs.set("settings_font", font.clone(), window, cx);
@@ -351,8 +415,14 @@ impl AppView {
             );
         }
         inputs.set(
-            "settings_proxy_url",
-            settings.download.proxy.url.clone(),
+            "settings_proxy_host",
+            settings.download.proxy.host.clone(),
+            window,
+            cx,
+        );
+        inputs.set(
+            "settings_proxy_port",
+            settings.download.proxy.port.to_string(),
             window,
             cx,
         );
@@ -374,6 +444,10 @@ impl AppView {
             text: text.to_string(),
             error: false,
         });
+        let initial_search_source = match settings.default_addon_source {
+            qelvo_core::settings::AddonSource::CurseForge => "curseforge",
+            qelvo_core::settings::AddonSource::Modrinth => "modrinth",
+        };
         let mut this = Self {
             runtime: Runtime::start(),
             paths,
@@ -385,7 +459,11 @@ impl AppView {
             current_account,
             current_instance,
             current_folder,
-            nav_stack: vec![Page::Home],
+            nav_stack: vec![if std::env::var_os("QELVO_UI_GALLERY").is_some() {
+                Page::Gallery
+            } else {
+                Page::Home
+            }],
             inputs,
             _subscriptions: Vec::new(),
             manifest: None,
@@ -400,7 +478,10 @@ impl AppView {
             login: None,
             client_id_configured: client_cfg.client_id.is_some(),
             client_id_source: client_cfg.source,
-            search: SearchState::default(),
+            search: SearchState {
+                source: initial_search_source.into(),
+                ..Default::default()
+            },
             detail: None,
             logs: LogState {
                 lines: Vec::new(),
@@ -435,7 +516,6 @@ impl AppView {
             system_dark: false,
             applied_theme_key: None,
             pending_theme_frame: false,
-            drawer_open: false,
             scroll_handles: HashMap::new(),
             poll_scheduled: false,
             pending_refreshes: 0,
@@ -459,12 +539,20 @@ impl AppView {
         this
     }
 
+    fn panel_opacity(&self) -> f32 {
+        if self.settings.appearance.window_transparent {
+            0.72
+        } else {
+            1.0
+        }
+    }
+
     pub fn theme_key(&self) -> (String, f32) {
         let a = &self.settings.appearance;
         (
             format!(
-                "{:?}-{:?}-{:?}-{}",
-                a.theme_mode, a.theme_color, a.background, self.system_dark
+                "{:?}-{:?}-{:?}-{:?}-{}",
+                a.theme_mode, a.theme_color, a.theme_color_style, a.background, self.system_dark
             ),
             a.text_scale,
         )
@@ -550,13 +638,21 @@ impl AppView {
 
     pub fn save_settings_silent(&mut self, cx: &mut Context<Self>) {
         if let Err(e) = self.settings.save(&self.paths.settings_file()) {
-            self.set_status(format!("{} 设置：{e}", t::ERROR_PREFIX), true, cx);
+            self.set_status(
+                t!("app.settings", arg0 = (t!("common.error_prefix")), e = (e)),
+                true,
+                cx,
+            );
         }
     }
 
     pub fn save_store(&mut self, cx: &mut Context<Self>) {
         if let Err(e) = self.store.save(&self.paths.data_dir.join("instances.json")) {
-            self.set_status(format!("{} 实例列表：{e}", t::ERROR_PREFIX), true, cx);
+            self.set_status(
+                t!("app.instances", arg0 = (t!("common.error_prefix")), e = (e)),
+                true,
+                cx,
+            );
         }
     }
 
@@ -572,7 +668,11 @@ impl AppView {
             })
             .collect();
         if let Err(e) = save_json(&self.paths.accounts_file(), &public) {
-            self.set_status(format!("{} 账户：{e}", t::ERROR_PREFIX), true, cx);
+            self.set_status(
+                t!("app.accounts", arg0 = (t!("common.error_prefix")), e = (e)),
+                true,
+                cx,
+            );
         }
     }
 
@@ -653,6 +753,11 @@ impl AppView {
     ) {
         match action {
             SidebarAction::Navigate(page) => {
+                if matches!(page, Page::Accounts)
+                    && self.ui.accounts_add_mode == AccountsAddMode::None
+                {
+                    self.ui.accounts_add_mode = AccountsAddMode::Microsoft;
+                }
                 match page {
                     Page::Manage(tab) => {
                         self.content_kind = match tab {
@@ -819,9 +924,11 @@ impl AppView {
                                     self.current_folder = Some(folder_id);
                                     self.save_store(cx);
                                 }
-                                Err(e) => {
-                                    self.set_status(format!("{}：{e}", t::ERROR_PREFIX), true, cx)
-                                }
+                                Err(e) => self.set_status(
+                                    t!("common.error_detail", error = (e)),
+                                    true,
+                                    cx,
+                                ),
                             }
                         }
                         self.set_status(message, false, cx);
@@ -870,12 +977,13 @@ impl AppView {
                 match result {
                     Ok(java) => {
                         if let Some(job) = self.jobs.iter_mut().find(|j| j.id == id) {
-                            job.state = JobState::Done("Java 下载完成".into());
+                            job.state = JobState::Done(t!("app.java_download_complete"));
                         }
                         self.settings.java_installations.push(java);
                         self.save_settings_silent(cx);
-                        self.ui.java_add_status = Some("官方 Java 运行时已下载并校验".into());
-                        self.set_status("官方 Java 运行时已下载并校验", false, cx);
+                        self.ui.java_add_status =
+                            Some(t!("app.the_official_java_runtime_has_been"));
+                        self.set_status(t!("app.the_official_java_runtime_has_been"), false, cx);
                     }
                     Err(e) => {
                         if let Some(job) = self.jobs.iter_mut().find(|j| j.id == id) {
@@ -891,7 +999,7 @@ impl AppView {
                 match result {
                     Ok(tag) => {
                         self.ui.nbt_loaded = Some((path.clone(), tag));
-                        self.ui.nbt_status = Some(format!("已读取 {}", path.display()));
+                        self.ui.nbt_status = Some(t!("app.loaded", arg0 = (path.display())));
                     }
                     Err(e) => {
                         self.ui.nbt_loaded = None;
@@ -906,7 +1014,7 @@ impl AppView {
                         Ok(code) => {
                             login.user_code = Some(code.user_code.clone());
                             login.verification_url = code.verification_url().to_string();
-                            login.status = t::ACCOUNTS_DEVICE_WAIT.to_string();
+                            login.status = t!("accounts.device_wait").to_string();
                             login.waiting = true;
                             login.expires_at = Some(
                                 std::time::Instant::now()
@@ -930,7 +1038,7 @@ impl AppView {
                     self.save_accounts(cx);
                     self.login = None;
                     self.ui.accounts_add_mode = AccountsAddMode::None;
-                    self.set_status(t::ACCOUNTS_SAVED, false, cx);
+                    self.set_status(t!("accounts.saved"), false, cx);
                 }
                 Err(failure) => {
                     if let Some(login) = self.login.as_mut() {
@@ -953,13 +1061,17 @@ impl AppView {
                             self.persist_account_tokens(&snapshot);
                             self.save_accounts(cx);
                         }
-                        self.ui.refresh_result = Some(t::ACCOUNTS_REFRESH_OK.to_string());
-                        self.set_status(t::ACCOUNTS_REFRESH_OK, false, cx);
+                        self.ui.refresh_result = Some(t!("accounts.refresh_ok").to_string());
+                        self.set_status(t!("accounts.refresh_ok"), false, cx);
                     }
                     Err(failure) => {
                         self.ui.refresh_result = Some(failure.detail.clone());
                         self.set_status(
-                            format!("{}：{}", failure.title, failure.explanation),
+                            t!(
+                                "common.label_value",
+                                label = (failure.title),
+                                value = (failure.explanation)
+                            ),
                             true,
                             cx,
                         );
@@ -978,11 +1090,7 @@ impl AppView {
                         self.accounts.push(record);
                         self.save_accounts(cx);
                         self.ui.account_error = None;
-                        self.set_status(
-                            "外置账户已登录并保存（令牌存入系统密钥环/内存）",
-                            false,
-                            cx,
-                        );
+                        self.set_status(t!("app.external_account_signed_in_and_saved"), false, cx);
                     }
                     Err(e) => {
                         self.ui.account_error = Some(e.clone());
@@ -1055,12 +1163,12 @@ impl AppView {
                 if self.ui.modpack.path == path.to_string_lossy() {
                     match result {
                         Ok(info) => {
-                            self.ui.modpack.status = format!(
-                                "{}：{} {}（{}）",
-                                info.format.label(),
-                                info.name,
-                                info.version,
-                                info.mc_version
+                            self.ui.modpack.status = t!(
+                                "common.modpack_summary",
+                                format = (info.format.label()),
+                                name = (info.name),
+                                version = (info.version),
+                                mc = (info.mc_version)
                             );
                             self.ui.modpack.info = Some(info);
                         }
@@ -1077,17 +1185,17 @@ impl AppView {
                 match result {
                     Ok(report) => {
                         if let Some(job) = self.jobs.iter_mut().find(|j| j.id == id) {
-                            job.state = JobState::Done(format!(
-                                "{} 个文件",
-                                report.downloaded + report.overrides_extracted
+                            job.state = JobState::Done(t!(
+                                "app.files",
+                                arg0 = (report.downloaded + report.overrides_extracted)
                             ));
                         }
                         self.set_status(
-                            format!(
-                                "{}：已写入 {} 个文件，跳过 {} 个",
-                                t::MODPACK_IMPORTED,
-                                report.downloaded + report.overrides_extracted,
-                                report.skipped
+                            t!(
+                                "app.wrote_files_skipped",
+                                arg0 = (t!("status.modpack_imported")),
+                                arg1 = (report.downloaded + report.overrides_extracted),
+                                arg2 = (report.skipped)
                             ),
                             false,
                             cx,
@@ -1120,12 +1228,12 @@ impl AppView {
                 match result {
                     Ok((info, path)) => {
                         self.ui.modpack.path = path.to_string_lossy().into_owned();
-                        self.ui.modpack.status = format!(
-                            "{}：{} {}（{}）",
-                            info.format.label(),
-                            info.name,
-                            info.version,
-                            info.mc_version
+                        self.ui.modpack.status = t!(
+                            "common.modpack_summary",
+                            format = (info.format.label()),
+                            name = (info.name),
+                            version = (info.version),
+                            mc = (info.mc_version)
                         );
                         self.ui.modpack.info = Some(info);
                         let _ = url;
@@ -1144,8 +1252,9 @@ impl AppView {
                         self.settings.appearance = appearance;
                         self.ui.settings_appearance_loaded = false;
                         self.save_settings_silent(cx);
-                        self.ui.theme_pack_status = Some(t::THEME_PACK_IMPORTED.to_string());
-                        self.set_status(t::THEME_PACK_IMPORTED, false, cx);
+                        self.ui.theme_pack_status =
+                            Some(t!("status.theme_pack_imported").to_string());
+                        self.set_status(t!("status.theme_pack_imported"), false, cx);
                     }
                     Err(e) => {
                         self.ui.theme_pack_status = Some(e.clone());
@@ -1167,9 +1276,15 @@ impl AppView {
                         }
                     }
                     "launch_script" => match result {
-                        Ok(path) => {
-                            self.set_status(format!("{}：{path}", t::SCRIPT_GENERATED), false, cx)
-                        }
+                        Ok(path) => self.set_status(
+                            t!(
+                                "common.label_value",
+                                label = (t!("status.script_generated")),
+                                value = (path)
+                            ),
+                            false,
+                            cx,
+                        ),
                         Err(e) => self.set_status(e, true, cx),
                     },
                     "java_add" => match result {
@@ -1183,19 +1298,28 @@ impl AppView {
                                         .iter()
                                         .any(|j| j.path == java.path)
                                     {
-                                        self.ui.java_add_status = Some("该 Java 已在列表中".into());
-                                        self.set_status("该 Java 已在列表中", false, cx);
+                                        self.ui.java_add_status =
+                                            Some(t!("app.that_java_is_already_in_the"));
+                                        self.set_status(
+                                            t!("app.that_java_is_already_in_the"),
+                                            false,
+                                            cx,
+                                        );
                                     } else {
                                         self.settings.java_installations.push(java);
                                         self.save_settings_silent(cx);
-                                        self.ui.java_add_status = Some("Java 已添加".into());
-                                        self.set_status("Java 已添加", false, cx);
+                                        self.ui.java_add_status = Some(t!("app.java_added"));
+                                        self.set_status(t!("app.java_added"), false, cx);
                                     }
                                 }
                                 Err(e) => {
                                     self.ui.java_add_status =
-                                        Some(format!("解析 Java 信息失败：{e}"));
-                                    self.set_status(format!("解析 Java 信息失败：{e}"), true, cx);
+                                        Some(t!("app.failed_to_parse_java_info", e = (e)));
+                                    self.set_status(
+                                        t!("app.failed_to_parse_java_info", e = (e)),
+                                        true,
+                                        cx,
+                                    );
                                 }
                             }
                         }
@@ -1207,12 +1331,22 @@ impl AppView {
                     "export_logs" => match result {
                         Ok(path) => {
                             self.ui.selected_log_export = Some(path.clone());
-                            self.set_status(format!("{}：{path}", t::LOG_EXPORTED), false, cx);
+                            self.set_status(
+                                t!(
+                                    "common.label_value",
+                                    label = (t!("status.log_exported")),
+                                    value = (path)
+                                ),
+                                false,
+                                cx,
+                            );
                         }
                         Err(e) => self.set_status(e, true, cx),
                     },
                     "export_crash" => match result {
-                        Ok(path) => self.set_status(format!("崩溃信息已导出：{path}"), false, cx),
+                        Ok(path) => {
+                            self.set_status(t!("app.crash_info_exported", path = (path)), false, cx)
+                        }
                         Err(e) => self.set_status(e, true, cx),
                     },
                     "update_assets" => match result {
@@ -1226,6 +1360,10 @@ impl AppView {
                         }
                         self.refresh_instances(cx);
                     }
+                    "clean_cache" => match result {
+                        Ok(msg) => self.set_status(msg, false, cx),
+                        Err(e) => self.set_status(e, true, cx),
+                    },
                     "local_installer" => {
                         match result {
                             Ok(msg) => self.set_status(msg, false, cx),
@@ -1261,7 +1399,11 @@ impl AppView {
                     instance.last_played = Some(qelvo_core::instances::now_millis() as i64);
                 }
                 self.save_store(cx);
-                self.set_status(format!("游戏已启动（PID {}）", pid.unwrap_or(0)), false, cx);
+                self.set_status(
+                    t!("app.game_launched_pid", arg0 = (pid.unwrap_or(0))),
+                    false,
+                    cx,
+                );
             }
             Event::GameOutput { line } => {
                 self.logs.lines.push(line);
@@ -1288,7 +1430,7 @@ impl AppView {
                 let full_log = self.logs.lines.join("\n");
                 self.logs.crash = qelvo_core::crash::analyze_crash(&full_log, code);
                 if success {
-                    self.set_status("游戏已退出", false, cx);
+                    self.set_status(t!("app.game_exited"), false, cx);
                 } else {
                     let msg = self
                         .logs
@@ -1296,7 +1438,10 @@ impl AppView {
                         .as_ref()
                         .map(|c| c.cause.user_message())
                         .unwrap_or_else(|| {
-                            format!("游戏非正常退出（退出码 {}）", code.unwrap_or(-1))
+                            t!(
+                                "app.game_exited_unexpectedly_exit_code",
+                                arg0 = (code.unwrap_or(-1))
+                            )
                         });
                     self.set_status(msg, true, cx);
                     self.show_log_dialog = true;
@@ -1317,7 +1462,11 @@ impl AppView {
     }
 
     pub fn download_options(&self) -> DownloadOptions {
-        DownloadOptions::from_settings(&self.settings.download)
+        let mut download = self.settings.download.clone();
+        if self.settings.auto_download_threads {
+            download.concurrency = qelvo_core::download::DEFAULT_CONCURRENCY;
+        }
+        DownloadOptions::from_settings(&download)
     }
 
     pub fn load_manifest(&mut self, cx: &mut Context<Self>) {
@@ -1329,13 +1478,31 @@ impl AppView {
         self.pending_refreshes += 1;
         let cache = self.paths.manifest_cache();
         let installed = self.installed_version_ids();
+        let manifest_url = self.resolved_version_manifest_url();
         self.runtime.send(Command::LoadManifest {
             cache,
             installed,
             http: self.http(),
+            manifest_url,
         });
         self.kick_poll(cx);
         cx.notify();
+    }
+
+    fn resolved_version_manifest_url(&self) -> String {
+        use qelvo_core::settings::DownloadSource;
+        if self.settings.version_list_source == DownloadSource::Mirror {
+            let mirror = self.settings.download.mirror_base_url.trim();
+            if !mirror.is_empty()
+                && let Ok(url) = qelvo_core::download::rewrite_for_mirror(
+                    qelvo_core::manifest::VERSION_MANIFEST_URL,
+                    mirror,
+                )
+            {
+                return url;
+            }
+        }
+        qelvo_core::manifest::VERSION_MANIFEST_URL.to_string()
     }
 
     pub fn installed_version_ids(&self) -> Vec<String> {
@@ -1519,10 +1686,10 @@ impl AppView {
         if let Some(existing) = self.store.folders.iter().find(|f| f.root == root) {
             return existing.id.clone();
         }
-        let name = t::INSTANCES_DEFAULT_FOLDER;
+        let name = t!("instances.default_folder");
         match self
             .store
-            .add_folder(name, root, qelvo_core::instances::IsolationMode::None)
+            .add_folder(&name, root, qelvo_core::instances::IsolationMode::None)
         {
             Ok(folder) => {
                 let id = folder.id.clone();
@@ -1549,7 +1716,7 @@ impl AppView {
             let id = instance.id.clone();
             self.modal = Some(Modal::UpdateModpack { instance_id: id });
         } else {
-            self.set_status(t::HOME_NO_INSTANCE, true, cx);
+            self.set_status(t!("home.no_instance"), true, cx);
         }
     }
 
@@ -1557,8 +1724,784 @@ impl AppView {
         if let Some(dir) = self.ui.selected_world_dir.clone() {
             self.modal = Some(Modal::NewWorldBackup { world_dir: dir });
         } else {
-            self.set_status(t::WORLD_EMPTY, true, cx);
+            self.set_status(t!("worlds.empty"), true, cx);
         }
+    }
+
+    // ---- New layered layout helpers ----
+
+    /// Custom title bar with three window controls (min/max/close) on the
+    /// semi-transparent background layer. No border, no native title bar.
+    fn render_title_bar(
+        &self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+        insets: gpui_kit::gpui::Edges<gpui_kit::gpui::Pixels>,
+        title: String,
+        is_home: bool,
+    ) -> AnyElement {
+        let back_available = self.nav_stack.len() > 1;
+        let _ = is_home;
+
+        let mut children: Vec<AnyElement> = Vec::new();
+
+        // Far left: back button whenever there is somewhere to go back to.
+        if back_available {
+            children.push(
+                IconButton::new("title-back", symbol("arrow_back"), t!("common.back"))
+                    .variant(IconButtonVariant::Standard)
+                    .on_click(cx.listener(|this, _, _, cx| this.back(cx)))
+                    .into_any_element(),
+            );
+        }
+
+        // The title bar always shows the app name; the current page is
+        // named inside the content panel instead.
+        children.push(
+            div()
+                .id("titlebar-drag")
+                .flex_1()
+                .min_w_0()
+                .truncate()
+                .on_mouse_down(MouseButton::Left, |_, window, _| {
+                    window.start_window_move();
+                })
+                .text_size(rem(crate::theme::TITLE_MEDIUM.size))
+                .line_height(rem(crate::theme::TITLE_MEDIUM.line_height))
+                .font_weight(FontWeight::MEDIUM)
+                .child(t!("app.name"))
+                .into_any_element(),
+        );
+        let _ = &title;
+
+        // Trailing: settings entry, jobs, log, and window controls
+        children.push(
+            IconButton::new("title-settings", symbol("settings"), t!("home.settings"))
+                .variant(IconButtonVariant::Standard)
+                .button_size(ButtonSize::ExtraSmall)
+                .on_click(cx.listener(|this, _, _, cx| {
+                    this.navigate(Page::Settings(SettingsTab::General), cx);
+                    cx.notify();
+                }))
+                .into_any_element(),
+        );
+        children.push(
+            IconButton::new("title-jobs", symbol("download"), t!("titlebar.downloads"))
+                .variant(IconButtonVariant::Standard)
+                .button_size(ButtonSize::ExtraSmall)
+                .on_click(cx.listener(|this, _, _, cx| {
+                    this.job_panel_open = !this.job_panel_open;
+                    cx.notify();
+                }))
+                .into_any_element(),
+        );
+        children.push(
+            IconButton::new("title-log", symbol("terminal"), t!("titlebar.log"))
+                .variant(IconButtonVariant::Standard)
+                .button_size(ButtonSize::ExtraSmall)
+                .on_click(cx.listener(|this, _, window, cx| {
+                    this.show_log_dialog = true;
+                    window.refresh();
+                    cx.notify();
+                }))
+                .into_any_element(),
+        );
+
+        // Window controls (minimize, maximize, close) - custom drawn
+        children.push(self.render_window_controls(window, cx).into_any_element());
+
+        div()
+            .id("qelvo-titlebar")
+            .w_full()
+            .flex_shrink_0()
+            .pt(insets.top)
+            .pl(insets.left)
+            .pr(insets.right)
+            .h(px(40.))
+            .flex()
+            .items_center()
+            .gap(px(4.))
+            .px(px(16.))
+            .when(!self.settings.appearance.title_bar_transparent, |d| {
+                d.bg(color(ColorRole::SURFACE_CONTAINER_LOW))
+            })
+            .children(children)
+            .into_any_element()
+    }
+
+    /// Custom window control buttons (minimize, maximize, close).
+    fn render_window_controls(&self, _window: &mut Window, cx: &mut Context<Self>) -> Div {
+        div()
+            .flex()
+            .items_center()
+            .gap(px(4.))
+            .child(
+                IconButton::new("win-min", symbol("minimize"), t!("common.minimize"))
+                    .variant(IconButtonVariant::Standard)
+                    .button_size(ButtonSize::ExtraSmall)
+                    .on_click(cx.listener(move |_, _, window, _| {
+                        window.minimize_window();
+                    })),
+            )
+            .child(
+                IconButton::new("win-max", symbol("fullscreen"), t!("app.maximize_restore"))
+                    .variant(IconButtonVariant::Standard)
+                    .button_size(ButtonSize::ExtraSmall)
+                    .on_click(cx.listener(move |_, _, window, _| {
+                        window.toggle_fullscreen();
+                    })),
+            )
+            .child(
+                IconButton::new("win-close", symbol("close"), t!("common.close"))
+                    .variant(IconButtonVariant::Standard)
+                    .button_size(ButtonSize::ExtraSmall)
+                    .on_click(cx.listener(move |_, _, _, cx| {
+                        cx.quit();
+                    })),
+            )
+    }
+
+    /// Home page with left collapsed navigation bar.
+    fn render_home_with_nav(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
+        let content = self.render_home(window, cx);
+
+        div()
+            .flex()
+            .flex_1()
+            .min_h_0()
+            .min_w_0()
+            .gap(px(16.))
+            .child(
+                // Left collapsed nav panel (floating, rounded)
+                div()
+                    .w(px(crate::theme::RAIL_WIDTH))
+                    .flex_shrink_0()
+                    .h_full()
+                    .min_h_0()
+                    .rounded(px(crate::theme::PANEL_RADIUS))
+                    .overflow_hidden()
+                    .shadow_md()
+                    .bg(color(ColorRole::SURFACE_CONTAINER_LOW).opacity(self.panel_opacity()))
+                    .child(self.render_collapsed_nav(cx)),
+            )
+            .child(
+                // Main content panel (floating, rounded, more translucent)
+                div()
+                    .flex()
+                    .flex_col()
+                    .flex_1()
+                    .min_w_0()
+                    .min_h_0()
+                    .rounded(px(crate::theme::PANEL_RADIUS))
+                    .overflow_hidden()
+                    .shadow_md()
+                    .bg(color(ColorRole::SURFACE).opacity(self.panel_opacity()))
+                    .child(content),
+            )
+            .into_any_element()
+    }
+
+    /// Non-home pages: ONE floating panel split into two columns.
+    /// Left (narrow): page title (small) + segmented card-group navigation.
+    /// Right: the page content. Narrow windows stack the group on top.
+    fn render_page_with_list_nav(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+        page: Page,
+        _title: String,
+        width: f32,
+    ) -> AnyElement {
+        let content = match page {
+            Page::Accounts => self.render_accounts(window, cx),
+            Page::Instances => self.render_instances(window, cx),
+            Page::Manage(tab) => self.render_manage(tab, window, cx),
+            Page::Worlds(tab) => self.render_worlds(tab, window, cx),
+            Page::Download(tab) => self.render_download(tab, window, cx),
+            Page::ProjectDetail => self.render_project_detail(window, cx),
+            Page::Settings(tab) => self.render_settings(tab, window, cx),
+            Page::Multiplayer => self.render_multiplayer(window, cx),
+            Page::Gallery => self.render_gallery(window, cx),
+            Page::Home => unreachable!(),
+        };
+
+        let panel = |inner: AnyElement| {
+            div()
+                .flex()
+                .flex_1()
+                .min_w_0()
+                .min_h_0()
+                .rounded(px(crate::theme::PANEL_RADIUS))
+                .overflow_hidden()
+                .shadow_md()
+                .bg(color(ColorRole::SURFACE).opacity(self.panel_opacity()))
+                .child(inner)
+                .into_any_element()
+        };
+
+        if width >= RAIL_BREAKPOINT {
+            // Both columns are centered as one group inside the panel
+            // when the window is wider than the group.
+            panel(
+                div()
+                    .flex()
+                    .justify_center()
+                    .flex_1()
+                    .min_w_0()
+                    .min_h_0()
+                    .child(
+                        div()
+                            .flex()
+                            .flex_1()
+                            .min_w_0()
+                            .min_h_0()
+                            .max_w(px(1120.))
+                            .child(self.render_page_nav_column(page, cx))
+                            .child(
+                                div()
+                                    .flex()
+                                    .flex_col()
+                                    .flex_1()
+                                    .min_w_0()
+                                    .min_h_0()
+                                    .child(content),
+                            ),
+                    )
+                    .into_any_element(),
+            )
+        } else {
+            panel(
+                div()
+                    .flex()
+                    .flex_col()
+                    .flex_1()
+                    .min_w_0()
+                    .min_h_0()
+                    .child(self.render_page_nav_top(page, cx))
+                    .child(
+                        div()
+                            .flex()
+                            .flex_col()
+                            .flex_1()
+                            .min_w_0()
+                            .min_h_0()
+                            .child(content),
+                    )
+                    .into_any_element(),
+            )
+        }
+    }
+
+    /// Left column: small page title on top, segmented card-group below.
+    fn render_page_nav_column(&self, current_page: Page, cx: &mut Context<Self>) -> AnyElement {
+        div()
+            .id("qelvo-page-nav-column")
+            .w(px(240.))
+            .flex_shrink_0()
+            .h_full()
+            .min_h_0()
+            .flex()
+            .flex_col()
+            .px(rem(crate::theme::SP16))
+            .pt(rem(crate::theme::SP24))
+            .child(
+                div()
+                    .px(rem(crate::theme::SP12))
+                    .pb(rem(crate::theme::SP12))
+                    .text_size(rem(crate::theme::HEADLINE_SMALL.size))
+                    .line_height(rem(crate::theme::HEADLINE_SMALL.line_height))
+                    .font_weight(FontWeight::MEDIUM)
+                    .text_color(color(ColorRole::ON_SURFACE))
+                    .child(self.page_title_short(current_page.clone()).to_string()),
+            )
+            .child(self.render_segmented_nav_group(current_page, cx))
+            .into_any_element()
+    }
+
+    /// Narrow form: small title + horizontal segmented pills on top.
+    fn render_page_nav_top(&self, current_page: Page, cx: &mut Context<Self>) -> AnyElement {
+        let is_accounts = matches!(current_page, Page::Accounts);
+        let items = self.page_nav_items(current_page.clone());
+        let mut row = div()
+            .id("qelvo-page-nav-row")
+            .flex()
+            .items_center()
+            .gap(rem(crate::theme::SP8))
+            .overflow_x_scroll()
+            .px(rem(crate::theme::SP16))
+            .pb(rem(crate::theme::SP16));
+        for (key, label, icon, selected, page) in items {
+            let action = SidebarAction::Navigate(page);
+            let account_mode = is_accounts.then(|| account_mode_for_key(&key));
+            row =
+                row.child(
+                    div()
+                        .id(ElementId::Name(format!("page-nav-pill-{key}").into()))
+                        .flex_shrink_0()
+                        .flex()
+                        .items_center()
+                        .gap(rem(crate::theme::SP8))
+                        .h(px(40.))
+                        .px(rem(crate::theme::SP16))
+                        .rounded_full()
+                        .bg(color(if selected {
+                            ColorRole::SECONDARY_CONTAINER
+                        } else {
+                            ColorRole::SURFACE_CONTAINER_LOW
+                        }))
+                        .cursor_pointer()
+                        .hover(|d| d.bg(color(ColorRole::ON_SURFACE).opacity(0.08)))
+                        .on_click(cx.listener(move |this, _, window, cx| {
+                            if let Some(mode) = account_mode {
+                                this.ui.accounts_add_mode = mode;
+                            }
+                            this.sidebar_activate(action.clone(), window, cx);
+                            cx.notify();
+                        }))
+                        .child(collapsed_icon(icon, selected).size(px(20.)).color(color(
+                            if selected {
+                                ColorRole::ON_SECONDARY_CONTAINER
+                            } else {
+                                ColorRole::ON_SURFACE_VARIANT
+                            },
+                        )))
+                        .child(
+                            div()
+                                .text_size(rem(crate::theme::LABEL_LARGE.size))
+                                .line_height(rem(crate::theme::LABEL_LARGE.line_height))
+                                .font_weight(if selected {
+                                    FontWeight::MEDIUM
+                                } else {
+                                    FontWeight::NORMAL
+                                })
+                                .text_color(color(if selected {
+                                    ColorRole::ON_SECONDARY_CONTAINER
+                                } else {
+                                    ColorRole::ON_SURFACE
+                                }))
+                                .child(label),
+                        ),
+                );
+        }
+
+        div()
+            .flex_shrink_0()
+            .child(
+                div()
+                    .px(rem(crate::theme::SP24))
+                    .pt(rem(crate::theme::SP16))
+                    .pb(rem(crate::theme::SP8))
+                    .text_size(rem(crate::theme::HEADLINE_SMALL.size))
+                    .line_height(rem(crate::theme::HEADLINE_SMALL.line_height))
+                    .font_weight(FontWeight::MEDIUM)
+                    .text_color(color(ColorRole::ON_SURFACE))
+                    .child(self.page_title_short(current_page).to_string()),
+            )
+            .child(row)
+            .into_any_element()
+    }
+
+    /// Segmented card group navigation (Material You expressive list):
+    /// library segmented tiles, no hand-drawn dividers.
+    fn render_segmented_nav_group(&self, current_page: Page, cx: &mut Context<Self>) -> AnyElement {
+        let is_accounts = matches!(current_page, Page::Accounts);
+        let items = self.page_nav_items(current_page);
+        let mut tiles = Vec::new();
+        for (key, label, icon, selected, page) in items {
+            let action = SidebarAction::Navigate(page);
+            let account_mode = is_accounts.then(|| account_mode_for_key(&key));
+            tiles.push(
+                ItemRow::new(ElementId::Name(format!("page-nav-{key}").into()), label)
+                    .leading(leading_icon(icon, selected))
+                    .selected(selected)
+                    .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
+                        if let Some(mode) = account_mode {
+                            this.ui.accounts_add_mode = mode;
+                        }
+                        this.sidebar_activate(action.clone(), window, cx);
+                        cx.notify();
+                    }))
+                    .into_tile(),
+            );
+        }
+        segmented_group(tiles).into_any_element()
+    }
+
+    /// Collapsed left navigation for home page (72px wide).
+    /// Top: Home, Instances, Download. Bottom: Account (avatar), Multiplayer.
+    fn render_collapsed_nav(&self, cx: &mut Context<Self>) -> AnyElement {
+        div()
+            .id("qelvo-collapsed-nav")
+            .flex()
+            .flex_col()
+            .h_full()
+            .min_h_0()
+            .child(
+                // Top section
+                div()
+                    .flex()
+                    .flex_col()
+                    .items_center()
+                    .gap(px(4.))
+                    .pt(px(16.))
+                    .child(self.collapsed_nav_item("home", "home", true, cx))
+                    .child(self.collapsed_nav_item("instances", "inventory_2", false, cx))
+                    .child(self.collapsed_nav_item("download", "download", false, cx)),
+            )
+            .child(div().flex_1())
+            .child(
+                // Bottom section (pinned to bottom)
+                div()
+                    .flex()
+                    .flex_col()
+                    .items_center()
+                    .gap(px(4.))
+                    .pb(px(16.))
+                    .flex_shrink_0()
+                    .child(self.collapsed_nav_account(cx))
+                    .child(self.collapsed_nav_item("multiplayer", "diversity_3", false, cx)),
+            )
+            .into_any_element()
+    }
+
+    fn collapsed_nav_item(
+        &self,
+        key: &str,
+        icon: &'static str,
+        selected: bool,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let page = match key {
+            "home" => Page::Home,
+            "instances" => Page::Instances,
+            "download" => Page::Download(DownloadTab::Game),
+            "multiplayer" => Page::Multiplayer,
+            _ => Page::Home,
+        };
+        let action = SidebarAction::Navigate(page);
+
+        div()
+            .id(ElementId::Name(format!("collapsed-nav-{key}").into()))
+            .w(px(56.))
+            .h(px(56.))
+            .rounded_full()
+            .flex()
+            .items_center()
+            .justify_center()
+            .cursor_pointer()
+            .when(selected, |d| d.bg(color(ColorRole::SECONDARY_CONTAINER)))
+            .hover(|d| d.bg(color(ColorRole::ON_SURFACE).opacity(0.08)))
+            .on_click(cx.listener(move |this, _, window, cx| {
+                this.sidebar_activate(action.clone(), window, cx);
+                cx.notify();
+            }))
+            .child(
+                collapsed_icon(icon, selected)
+                    .size(px(24.))
+                    .color(color(if selected {
+                        ColorRole::ON_SECONDARY_CONTAINER
+                    } else {
+                        ColorRole::ON_SURFACE_VARIANT
+                    })),
+            )
+            .into_any_element()
+    }
+
+    /// Account button at bottom of collapsed nav: circular, shows the
+    /// selected account's skin head (front face of the 64x64 texture at
+    /// uv 8,8..16,16, scaled 6x and cropped), or a person icon if none.
+    fn collapsed_nav_account(&self, cx: &mut Context<Self>) -> AnyElement {
+        let account = self.selected_account();
+        let (tooltip, skin_path) = match account {
+            Some(acc) => (
+                t!("app.current_account", arg0 = (acc.username)),
+                acc.skin_path.clone(),
+            ),
+            None => (t!("accounts.group").to_string(), None),
+        };
+
+        let head = skin_path
+            .as_ref()
+            .filter(|path| path.is_file())
+            .and_then(|path| skin_head_image(path));
+        let inner: AnyElement = match head {
+            Some(image) => img(gpui_kit::gpui::ImageSource::Render(image))
+                .w(px(48.))
+                .h(px(48.))
+                .rounded_full()
+                .into_any_element(),
+            None => div()
+                .w(px(48.))
+                .h(px(48.))
+                .rounded_full()
+                .flex()
+                .items_center()
+                .justify_center()
+                .bg(color(ColorRole::SURFACE_CONTAINER_HIGH))
+                .border_1()
+                .border_color(color(ColorRole::OUTLINE_VARIANT))
+                .child(
+                    Icon::from(symbol(if account.is_some() {
+                        "person"
+                    } else {
+                        "person_add"
+                    }))
+                    .size(px(24.))
+                    .color(color(ColorRole::ON_SURFACE)),
+                )
+                .into_any_element(),
+        };
+
+        div()
+            .id("collapsed-nav-account")
+            .cursor_pointer()
+            .aria_label(tooltip)
+            .on_click(cx.listener(|this, _, _, cx| {
+                this.navigate(Page::Accounts, cx);
+                cx.notify();
+            }))
+            .child(inner)
+            .into_any_element()
+    }
+
+    fn page_nav_items(&self, current: Page) -> Vec<(String, String, &'static str, bool, Page)> {
+        match current {
+            Page::Settings(_) => vec![
+                (
+                    "settings-global".into(),
+                    t!("instances.global_settings"),
+                    "tune",
+                    matches!(current, Page::Settings(SettingsTab::GlobalGame)),
+                    Page::Settings(SettingsTab::GlobalGame),
+                ),
+                (
+                    "settings-java".into(),
+                    "Java".into(),
+                    "coffee",
+                    matches!(current, Page::Settings(SettingsTab::Java)),
+                    Page::Settings(SettingsTab::Java),
+                ),
+                (
+                    "settings-general".into(),
+                    t!("home.general"),
+                    "settings",
+                    matches!(current, Page::Settings(SettingsTab::General)),
+                    Page::Settings(SettingsTab::General),
+                ),
+                (
+                    "settings-appearance".into(),
+                    t!("settings.appearance"),
+                    "palette",
+                    matches!(current, Page::Settings(SettingsTab::Appearance)),
+                    Page::Settings(SettingsTab::Appearance),
+                ),
+                (
+                    "settings-download".into(),
+                    t!("home.download"),
+                    "download",
+                    matches!(current, Page::Settings(SettingsTab::Download)),
+                    Page::Settings(SettingsTab::Download),
+                ),
+                (
+                    "settings-help".into(),
+                    t!("settings.help_group"),
+                    "help",
+                    matches!(current, Page::Settings(SettingsTab::Help)),
+                    Page::Settings(SettingsTab::Help),
+                ),
+                (
+                    "settings-feedback".into(),
+                    t!("home.feedback"),
+                    "feedback",
+                    matches!(current, Page::Settings(SettingsTab::Feedback)),
+                    Page::Settings(SettingsTab::Feedback),
+                ),
+                (
+                    "settings-about".into(),
+                    t!("settings.about"),
+                    "info",
+                    matches!(current, Page::Settings(SettingsTab::About)),
+                    Page::Settings(SettingsTab::About),
+                ),
+            ],
+            Page::Manage(_) => vec![
+                (
+                    "manage-settings".into(),
+                    t!("manage.game_settings"),
+                    "tune",
+                    matches!(current, Page::Manage(ManageTab::GameSettings)),
+                    Page::Manage(ManageTab::GameSettings),
+                ),
+                (
+                    "manage-auto".into(),
+                    t!("manage.auto_install"),
+                    "auto_awesome",
+                    matches!(current, Page::Manage(ManageTab::AutoInstall)),
+                    Page::Manage(ManageTab::AutoInstall),
+                ),
+                (
+                    "manage-mods".into(),
+                    t!("manage.mods"),
+                    "extension",
+                    matches!(current, Page::Manage(ManageTab::Mods)),
+                    Page::Manage(ManageTab::Mods),
+                ),
+                (
+                    "manage-resourcepacks".into(),
+                    t!("manage.resourcepacks"),
+                    "palette",
+                    matches!(current, Page::Manage(ManageTab::ResourcePacks)),
+                    Page::Manage(ManageTab::ResourcePacks),
+                ),
+                (
+                    "manage-worlds".into(),
+                    t!("manage.worlds"),
+                    "public",
+                    matches!(current, Page::Worlds(WorldTab::Info)),
+                    Page::Worlds(WorldTab::Info),
+                ),
+                (
+                    "manage-schematics".into(),
+                    t!("manage.schematics"),
+                    "grid_view",
+                    matches!(current, Page::Manage(ManageTab::Schematics)),
+                    Page::Manage(ManageTab::Schematics),
+                ),
+            ],
+            Page::Worlds(_) => vec![
+                (
+                    "world-info".into(),
+                    t!("app.info"),
+                    "info",
+                    matches!(current, Page::Worlds(WorldTab::Info)),
+                    Page::Worlds(WorldTab::Info),
+                ),
+                (
+                    "world-backups".into(),
+                    t!("worlds.backups"),
+                    "history",
+                    matches!(current, Page::Worlds(WorldTab::Backups)),
+                    Page::Worlds(WorldTab::Backups),
+                ),
+                (
+                    "world-datapacks".into(),
+                    t!("worlds.datapacks"),
+                    "language",
+                    matches!(current, Page::Worlds(WorldTab::DataPacks)),
+                    Page::Worlds(WorldTab::DataPacks),
+                ),
+            ],
+            Page::Download(_) => vec![
+                (
+                    "dl-game".into(),
+                    t!("download.game"),
+                    "sports_esports",
+                    matches!(current, Page::Download(DownloadTab::Game)),
+                    Page::Download(DownloadTab::Game),
+                ),
+                (
+                    "dl-modpack".into(),
+                    t!("download.modpack"),
+                    "inventory",
+                    matches!(current, Page::Download(DownloadTab::Modpack)),
+                    Page::Download(DownloadTab::Modpack),
+                ),
+                (
+                    "dl-mod".into(),
+                    t!("manage.mods"),
+                    "extension",
+                    matches!(current, Page::Download(DownloadTab::Mod)),
+                    Page::Download(DownloadTab::Mod),
+                ),
+                (
+                    "dl-rp".into(),
+                    t!("manage.resourcepacks"),
+                    "palette",
+                    matches!(current, Page::Download(DownloadTab::ResourcePack)),
+                    Page::Download(DownloadTab::ResourcePack),
+                ),
+                (
+                    "dl-shader".into(),
+                    t!("download.shader"),
+                    "flare",
+                    matches!(current, Page::Download(DownloadTab::Shader)),
+                    Page::Download(DownloadTab::Shader),
+                ),
+                (
+                    "dl-world".into(),
+                    t!("manage.worlds"),
+                    "public",
+                    matches!(current, Page::Download(DownloadTab::World)),
+                    Page::Download(DownloadTab::World),
+                ),
+            ],
+            Page::Accounts => {
+                let mode = self.ui.accounts_add_mode;
+                vec![
+                    (
+                        "acct-ms".into(),
+                        t!("app.microsoft_account"),
+                        "login",
+                        matches!(mode, AccountsAddMode::Microsoft | AccountsAddMode::None),
+                        Page::Accounts,
+                    ),
+                    (
+                        "acct-offline".into(),
+                        t!("accounts.kind_offline"),
+                        "wifi_off",
+                        matches!(mode, AccountsAddMode::Offline),
+                        Page::Accounts,
+                    ),
+                    (
+                        "acct-authlib".into(),
+                        t!("accounts.kind_authlib"),
+                        "dns",
+                        matches!(mode, AccountsAddMode::Authlib),
+                        Page::Accounts,
+                    ),
+                ]
+            }
+            Page::Instances => vec![
+                (
+                    "inst-list".into(),
+                    t!("home.instance_list"),
+                    "inventory_2",
+                    true,
+                    Page::Instances,
+                ),
+                (
+                    "inst-folders".into(),
+                    t!("app.folder_management"),
+                    "folder",
+                    false,
+                    Page::Instances,
+                ),
+            ],
+            _ => vec![],
+        }
+    }
+
+    fn page_title_short(&self, page: Page) -> String {
+        match page {
+            Page::Settings(_) => t!("home.settings"),
+            Page::Manage(_) => t!("manage.manage"),
+            Page::Worlds(_) => t!("manage.worlds"),
+            Page::Download(_) => t!("home.download"),
+            Page::Accounts => t!("home.account"),
+            Page::Instances => t!("home.instance"),
+            Page::Multiplayer => t!("home.multiplayer"),
+            Page::Gallery => t!("app.component_gallery"),
+            Page::ProjectDetail => t!("download.details"),
+            Page::Home => t!("app.home"),
+        }
+    }
+}
+
+fn account_mode_for_key(key: &str) -> AccountsAddMode {
+    match key {
+        "acct-offline" => AccountsAddMode::Offline,
+        "acct-authlib" => AccountsAddMode::Authlib,
+        _ => AccountsAddMode::Microsoft,
     }
 }
 
@@ -1596,41 +2539,82 @@ impl Render for AppView {
                 }
             }
         }
+
         let page = self.page();
-        let sidebar = self.sidebar_model(cx);
+        let is_home = matches!(page, Page::Home);
         let width = f32::from(window.viewport_size().width);
-        let rem_px = f32::from(window.rem_size());
-        let design_width = width * (16.0 / rem_px.max(1.0));
-        let layout = if design_width >= WIDE_BREAKPOINT {
-            LayoutMode::Full
-        } else if design_width >= RAIL_BREAKPOINT {
-            LayoutMode::Rail
-        } else {
-            LayoutMode::Drawer
-        };
-        if layout != LayoutMode::Drawer {
-            self.drawer_open = false;
-        }
-        let content = match page {
-            Page::Home => self.render_home(window, cx),
-            Page::Accounts => self.render_accounts(window, cx),
-            Page::Instances => self.render_instances(window, cx),
-            Page::Manage(tab) => self.render_manage(tab, window, cx),
-            Page::Worlds(tab) => self.render_worlds(tab, window, cx),
-            Page::Download(tab) => self.render_download(tab, window, cx),
-            Page::ProjectDetail => self.render_project_detail(window, cx),
-            Page::Settings(tab) => self.render_settings(tab, window, cx),
-            Page::Multiplayer => self.render_multiplayer(window, cx),
-        };
-        let title = page.title(self);
-        let back_available = self.nav_stack.len() > 1;
-        let font = self
-            .settings
-            .appearance
-            .font_family
-            .clone()
-            .unwrap_or_else(|| "Noto Sans CJK SC".to_string());
         let insets = window.insets().effective();
+        let title = page.clone().title(self);
+        let font = "Google Sans".to_string();
+
+        // ---- Layer 0: Window background (lowest opacity layer) ----
+        // A distinct container tone (plus the user's background image when
+        // set) so the floating panels above read as separate layers.
+        let bg_opacity = self.settings.appearance.opacity.clamp(0.2, 1.0);
+        let background = &self.settings.appearance.background;
+        let custom_background = match background {
+            qelvo_core::settings::BackgroundSetting::Image(path) if path.is_file() => {
+                Some(path.clone())
+            }
+            _ => None,
+        };
+        let mut background_layer = div()
+            .absolute()
+            .inset_0()
+            .bg(color(ColorRole::SURFACE_CONTAINER))
+            .child(
+                div()
+                    .absolute()
+                    .inset_0()
+                    .bg(color(ColorRole::PRIMARY_CONTAINER).opacity(0.35)),
+            );
+        let mut has_backdrop = false;
+        if let Some(path) = custom_background {
+            has_backdrop = true;
+            background_layer = background_layer.child(
+                img(path)
+                    .absolute()
+                    .inset_0()
+                    .size_full()
+                    .object_fit(ObjectFit::Cover)
+                    .opacity(bg_opacity),
+            );
+        } else if matches!(
+            background,
+            qelvo_core::settings::BackgroundSetting::Default
+                | qelvo_core::settings::BackgroundSetting::Image(_)
+        ) && let Some(image) = bundled_background_image()
+        {
+            has_backdrop = true;
+            background_layer = background_layer.child(
+                img(gpui_kit::gpui::ImageSource::Render(image))
+                    .absolute()
+                    .inset_0()
+                    .size_full()
+                    .object_fit(ObjectFit::Cover)
+                    .opacity(bg_opacity),
+            );
+        }
+        if has_backdrop {
+            // Soft top scrim keeps the transparent title bar legible over
+            // bright areas of the backdrop without dimming the whole photo.
+            background_layer =
+                background_layer.child(div().absolute().inset_0().bg(linear_gradient(
+                    180.,
+                    linear_color_stop(color(ColorRole::SURFACE).opacity(0.34), 0.0),
+                    linear_color_stop(color(ColorRole::SURFACE).opacity(0.0), 0.2),
+                )));
+        }
+
+        // ---- Layer 1: Title bar (custom, no border, on background) ----
+        let title_bar = self.render_title_bar(window, cx, insets, title.clone(), is_home);
+
+        // ---- Layer 2: Nav + Content (higher opacity) ----
+        let nav_content = if is_home {
+            self.render_home_with_nav(window, cx)
+        } else {
+            self.render_page_with_list_nav(window, cx, page, title, width)
+        };
 
         let mut root = div()
             .id("qelvo-root")
@@ -1639,17 +2623,16 @@ impl Render for AppView {
             .overflow_hidden()
             .flex()
             .flex_col()
-            .bg(color(ColorRole::SURFACE))
+            .bg(color(ColorRole::SURFACE)) // fallback, covered by background_layer
             .text_color(color(ColorRole::ON_SURFACE))
             .font_family(font)
             .on_key_down(cx.listener(|this, event: &KeyDownEvent, _window, cx| {
-                if event.keystroke.key == "escape" && this.modal.is_none() && this.login.is_none() {
-                    if this.drawer_open {
-                        this.drawer_open = false;
-                        cx.notify();
-                    } else if this.nav_stack.len() > 1 {
-                        this.back(cx);
-                    }
+                if event.keystroke.key == "escape"
+                    && this.modal.is_none()
+                    && this.login.is_none()
+                    && this.nav_stack.len() > 1
+                {
+                    this.back(cx);
                 }
             }))
             .on_mouse_down(
@@ -1659,137 +2642,24 @@ impl Render for AppView {
                         this.back(cx);
                     }
                 }),
-            );
-
-        // Title bar: custom Material title bar with back action + page title.
-        let mut title_bar = TitleBar::new("title-bar", TITLE_BAR_HEIGHT, caption_labels());
-        let mut title_children: Vec<AnyElement> = Vec::new();
-        if layout == LayoutMode::Drawer {
-            title_children.push(
-                IconButton::new("title-menu", symbol("menu"), "打开导航")
-                    .variant(IconButtonVariant::Standard)
-                    .on_click(cx.listener(|this, _, _, cx| {
-                        this.drawer_open = !this.drawer_open;
-                        cx.notify();
-                    }))
-                    .into_any_element(),
-            );
-        }
-        if back_available {
-            title_children.push(
-                IconButton::new("title-back", symbol("arrow_back"), t::BACK)
-                    .variant(IconButtonVariant::Standard)
-                    .on_click(cx.listener(|this, _, _, cx| this.back(cx)))
-                    .into_any_element(),
-            );
-        }
-        title_children.push(
-            div()
-                .flex_1()
-                .min_w_0()
-                .truncate()
-                .text_size(rem(16.))
-                .font_weight(FontWeight::MEDIUM)
-                .child(title)
-                .into_any_element(),
-        );
-        title_children.push(
-            IconButton::new("title-jobs", symbol("download"), t::TITLE_DOWNLOADS)
-                .variant(IconButtonVariant::Standard)
-                .on_click(cx.listener(|this, _, _, cx| {
-                    this.job_panel_open = !this.job_panel_open;
-                    cx.notify();
-                }))
-                .into_any_element(),
-        );
-        title_children.push(
-            IconButton::new("title-log", symbol("terminal"), t::TITLE_LOG)
-                .variant(IconButtonVariant::Standard)
-                .on_click(cx.listener(|this, _, window, cx| {
-                    this.show_log_dialog = true;
-                    window.refresh();
-                    cx.notify();
-                }))
-                .into_any_element(),
-        );
-        title_bar = title_bar.children(title_children);
-        root = root.child(
-            div()
-                .w_full()
-                .flex_shrink_0()
-                .pt(insets.top)
-                .pl(insets.left)
-                .pr(insets.right)
-                .bg(color(ColorRole::SURFACE_CONTAINER_LOW))
-                .border_b_1()
-                .border_color(color(ColorRole::OUTLINE_VARIANT))
-                .child(
-                    title_bar
-                        .bg(color(ColorRole::SURFACE_CONTAINER_LOW))
-                        .gap(px(4.))
-                        .px(px(4.)),
-                ),
-        );
-
-        let sidebar_element = match layout {
-            LayoutMode::Full => self.render_full_sidebar(&sidebar, cx),
-            LayoutMode::Rail => self.render_rail(&sidebar, cx),
-            LayoutMode::Drawer => div().into_any_element(),
-        };
-        let body = div()
-            .relative()
-            .left(px(page_offset))
-            .opacity(page_opacity)
-            .flex()
-            .flex_1()
-            .min_h_0()
-            .min_w_0()
-            .child(sidebar_element)
+            )
+            .child(background_layer)
+            .child(title_bar)
             .child(
                 div()
-                    .id("qelvo-content")
-                    .flex()
-                    .flex_col()
-                    .flex_1()
-                    .min_w_0()
-                    .min_h_0()
                     .relative()
-                    .child(content),
+                    .left(px(page_offset))
+                    .opacity(page_opacity)
+                    .flex()
+                    .flex_1()
+                    .min_h_0()
+                    .min_w_0()
+                    .px(px(16.))
+                    .pb(px(16.))
+                    .child(nav_content),
             );
-        root = root.child(body);
-
-        if layout == LayoutMode::Drawer {
-            let open = self.drawer_open;
-            let drawer = self.render_drawer(&sidebar, cx);
-            root = root.child(
-                div()
-                    .absolute()
-                    .inset_0()
-                    .when(open, |d| {
-                        d.child(
-                            div()
-                                .id("drawer-scrim")
-                                .absolute()
-                                .inset_0()
-                                .bg(color(ColorRole::SCRIM).opacity(0.32))
-                                .on_click(cx.listener(|this, _, _, cx| {
-                                    this.drawer_open = false;
-                                    cx.notify();
-                                })),
-                        )
-                    })
-                    .child(drawer),
-            );
-        }
 
         root = self.render_overlays(root, window, cx);
         root
     }
-}
-
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum LayoutMode {
-    Full,
-    Rail,
-    Drawer,
 }

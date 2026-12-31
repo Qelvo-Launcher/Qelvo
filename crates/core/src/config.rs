@@ -140,15 +140,16 @@ pub fn load_client_id(paths: &AppPaths) -> Result<ClientIdConfig> {
             return Ok(ClientIdConfig {
                 client_id: Some(trimmed),
                 placeholder: false,
-                source: "环境变量 QELVO_MS_CLIENT_ID".into(),
+                source: t!("core.config.environment_variable_qelvo_ms_client_id"),
             });
         }
     }
     let file = paths.client_id_file();
     if file.exists() {
-        let bytes = std::fs::read(&file).with_context(|| format!("无法读取 {}", file.display()))?;
-        let parsed: MicrosoftConfigFile =
-            serde_json::from_slice(&bytes).context("microsoft.json 格式错误")?;
+        let bytes = std::fs::read(&file)
+            .with_context(|| t!("core.accounts.could_not_read", arg0 = (file.display())))?;
+        let parsed: MicrosoftConfigFile = serde_json::from_slice(&bytes)
+            .context(t!("core.config.microsoft_json_format_error"))?;
         if let Some(id) = parsed
             .client_id
             .map(|s| s.trim().to_string())
@@ -157,14 +158,14 @@ pub fn load_client_id(paths: &AppPaths) -> Result<ClientIdConfig> {
             return Ok(ClientIdConfig {
                 client_id: Some(id),
                 placeholder: false,
-                source: format!("配置文件 {}", file.display()),
+                source: t!("core.config.configuration_file", arg0 = (file.display())),
             });
         }
     }
     Ok(ClientIdConfig {
         client_id: None,
         placeholder: true,
-        source: "未配置".into(),
+        source: t!("app.not_configured"),
     })
 }
 

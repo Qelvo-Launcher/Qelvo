@@ -3,6 +3,17 @@
 //!
 //! This crate has no UI dependency and can be tested on its own.
 
+rust_i18n::i18n!("../../locales", fallback = "en");
+
+/// Translate a catalog key into the active interface language (shared with the
+/// application through `rust-i18n`'s process-wide locale).
+#[macro_export]
+macro_rules! t {
+    ($($arg:tt)*) => {
+        ::std::borrow::Cow::into_owned(rust_i18n::t!($($arg)*))
+    };
+}
+
 pub mod accounts;
 pub mod config;
 pub mod content;

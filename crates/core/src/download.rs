@@ -163,18 +163,18 @@ impl DownloadOptions {
 /// local testing); the file hash is still checked against official metadata.
 pub fn rewrite_for_mirror(url: &str, mirror_base: &str) -> Result<String> {
     let base = mirror_base.trim().trim_end_matches('/');
-    let parsed_base = url::Url::parse(base).context("镜像地址无效")?;
+    let parsed_base = url::Url::parse(base).context(t!("core.download.invalid_mirror_url"))?;
     match parsed_base.scheme() {
         "https" => {}
         "http" => {
             let host = parsed_base.host_str().unwrap_or("");
             if !matches!(host, "localhost" | "127.0.0.1" | "::1") {
-                bail!("镜像地址必须使用 HTTPS（本机回环地址除外）");
+                bail!("{}", t!("core.download.mirror_url_must_use_https_except"));
             }
         }
-        _ => bail!("镜像地址只支持 HTTPS"),
+        _ => bail!("{}", t!("core.download.mirror_url_only_supports_https")),
     }
-    let target = url::Url::parse(url).context("下载地址无效")?;
+    let target = url::Url::parse(url).context(t!("core.download.invalid_download_url"))?;
     if target.scheme() != "https" {
         return Ok(url.to_string());
     }
@@ -249,7 +249,8 @@ impl SharedProgress {
 pub type ProgressCallback = Arc<dyn Fn(DownloadProgress) + Send + Sync>;
 
 fn validate_url(url: &str, allow_http: bool) -> Result<()> {
-    let parsed = url::Url::parse(url).with_context(|| format!("下载地址无效：{url}"))?;
+    let parsed = url::Url::parse(url)
+        .with_context(|| t!("core.download.invalid_download_url_2", url = (url)))?;
     match parsed.scheme() {
         "https" => Ok(()),
         "http" => {
@@ -260,10 +261,23 @@ fn validate_url(url: &str, allow_http: bool) -> Result<()> {
             if allow_http && (loopback || true) {
                 Ok(())
             } else {
-                bail!("安全限制：只允许 HTTPS 下载（{url}）")
+                bail!(
+                    "{}",
+                    t!(
+                        "core.download.security_restriction_only_https_downloads_are",
+                        url = (url)
+                    )
+                )
             }
         }
-        other => bail!("不支持的下载协议 `{other}`（{url}）"),
+        other => bail!(
+            "{}",
+            t!(
+                "core.download.unsupported_download_protocol",
+                other = (other),
+                url = (url)
+            )
+        ),
     }
 }
 
@@ -391,7 +405,10 @@ pub async fn download_all(
                 failed.push((dest, message));
             }
             Err(error) => {
-                failed.push((PathBuf::new(), format!("下载任务异常：{error}")));
+                failed.push((
+                    PathBuf::new(),
+                    t!("core.download.download_task_error", error = (error)),
+                ));
             }
         }
     }
@@ -442,16 +459,34 @@ async fn download_one(
 ) -> Result<SingleOutcome> {
     validate_url(&item.url, options.allow_http)?;
     if !item.sha1.is_empty() {
-        parse_sha1(&item.sha1).with_context(|| format!("下载项 {} 的 SHA-1 非法", item.url))?;
+        parse_sha1(&item.sha1).with_context(|| {
+            t!(
+                "core.download.invalid_sha_1_for_download_item",
+                arg0 = (item.url)
+            )
+        })?;
     } else if let Some(sha256) = &item.sha256 {
-        parse_sha256(sha256).with_context(|| format!("下载项 {} 的 SHA-256 非法", item.url))?;
+        parse_sha256(sha256).with_context(|| {
+            t!(
+                "core.download.invalid_sha_256_for_download_item",
+                arg0 = (item.url)
+            )
+        })?;
     } else {
-        bail!("拒绝下载未提供哈希的文件：{}", item.url);
+        bail!(
+            "{}",
+            t!(
+                "core.download.refusing_to_download_a_file_without",
+                arg0 = (item.url)
+            )
+        );
     }
-    let parent = item
-        .dest
-        .parent()
-        .with_context(|| format!("下载目标没有父目录：{}", item.dest.display()))?;
+    let parent = item.dest.parent().with_context(|| {
+        t!(
+            "core.download.download_destination_has_no_parent_directory",
+            arg0 = (item.dest.display())
+        )
+    })?;
     tokio::fs::create_dir_all(parent).await?;
     if let Some(name) = item.dest.file_name()
         && let Ok(mut current) = shared.current.lock()
@@ -463,7 +498,13 @@ async fn download_one(
     if let Ok(meta) = std::fs::symlink_metadata(&item.dest)
         && meta.file_type().is_symlink()
     {
-        bail!("拒绝写入符号链接目标 {}", item.dest.display());
+        bail!(
+            "{}",
+            t!(
+                "core.download.refusing_to_write_to_symbolic_link",
+                arg0 = (item.dest.display())
+            )
+        );
     }
 
     let effective_url = match options.mirror_base_url.as_deref() {
@@ -476,25 +517,26 @@ async fn download_one(
     let mut last_error: String;
     loop {
         if token.is_cancelled() {
-            bail!("下载已取消");
+            bail!("{}", t!("core.download.download_cancelled"));
         }
         match attempt_download(client, &effective_url, item, token, shared).await {
             Ok(bytes) => {
                 if !verify_downloaded(item)? {
                     let _ = std::fs::remove_file(part_path(&item.dest));
-                    last_error = "哈希或文件大小校验失败".into();
+                    last_error = t!("core.download.hash_or_file_size_verification_failed");
                 } else {
                     let tmp = part_path(&item.dest);
                     if let Err(error) = commit_temp_file(&tmp, &item.dest) {
                         let _ = std::fs::remove_file(&tmp);
-                        return Err(error).context("无法将下载文件移到目标位置");
+                        return Err(error)
+                            .context(t!("core.download.could_not_move_the_downloaded_file"));
                     }
                     return Ok(SingleOutcome { bytes });
                 }
             }
             Err(error) => {
                 if token.is_cancelled() {
-                    bail!("下载已取消");
+                    bail!("{}", t!("core.download.download_cancelled"));
                 }
                 last_error = error.to_string();
                 if !error.is_retryable() {
@@ -505,10 +547,13 @@ async fn download_one(
         attempt += 1;
         if attempt > options.retries {
             return Err(anyhow::anyhow!(
-                "下载失败（已重试 {} 次）：{} — {}",
-                options.retries,
-                effective_url,
-                last_error
+                "{}",
+                t!(
+                    "core.download.download_failed_after_retries",
+                    arg0 = (options.retries),
+                    arg1 = (effective_url),
+                    arg2 = (last_error)
+                )
             ));
         }
         let delay = options.retry_base_delay * 2u32.saturating_pow(attempt - 1);
@@ -516,7 +561,7 @@ async fn download_one(
         let deadline = Instant::now() + delay;
         while Instant::now() < deadline {
             if token.is_cancelled() {
-                bail!("下载已取消");
+                bail!("{}", t!("core.download.download_cancelled"));
             }
             tokio::time::sleep(Duration::from_millis(50).min(delay)).await;
         }
@@ -587,15 +632,17 @@ async fn attempt_download(
     let response = request
         .send()
         .await
-        .map_err(|e| AttemptError::Retryable(format!("网络错误：{e}")))?;
+        .map_err(|e| AttemptError::Retryable(t!("core.download.network_error", e = (e))))?;
     let status = response.status();
     if status == reqwest::StatusCode::RANGE_NOT_SATISFIABLE && existing > 0 {
         // Local partial file is larger than remote or otherwise unusable; start over.
         let _ = std::fs::remove_file(&tmp);
-        return Err(AttemptError::Retryable("续传范围无效，将从头下载".into()));
+        return Err(AttemptError::Retryable(t!(
+            "core.download.invalid_resume_range_downloading_from_the"
+        )));
     }
     if !status.is_success() {
-        let message = format!("服务器返回 HTTP {status}");
+        let message = t!("core.download.server_returned_http", status = (status));
         if status.is_server_error()
             || status == reqwest::StatusCode::TOO_MANY_REQUESTS
             || status == reqwest::StatusCode::REQUEST_TIMEOUT
@@ -610,11 +657,13 @@ async fn attempt_download(
             .append(true)
             .open(&tmp)
             .await
-            .map_err(|e| AttemptError::Fatal(format!("无法打开临时文件：{e}")))?
+            .map_err(|e| {
+                AttemptError::Fatal(t!("core.download.could_not_open_temporary_file", e = (e)))
+            })?
     } else {
-        tokio::fs::File::create(&tmp)
-            .await
-            .map_err(|e| AttemptError::Fatal(format!("无法创建临时文件：{e}")))?
+        tokio::fs::File::create(&tmp).await.map_err(|e| {
+            AttemptError::Fatal(t!("core.download.could_not_create_temporary_file", e = (e)))
+        })?
     };
     let mut downloaded = if resuming { existing } else { 0 };
     if let Ok(mut map) = shared.active_bytes.lock() {
@@ -624,12 +673,14 @@ async fn attempt_download(
     while let Some(chunk) = stream.next().await {
         if token.is_cancelled() {
             let _ = file.flush().await;
-            return Err(AttemptError::Fatal("下载已取消".into()));
+            return Err(AttemptError::Fatal(t!("core.download.download_cancelled")));
         }
-        let chunk = chunk.map_err(|e| AttemptError::Retryable(format!("读取数据失败：{e}")))?;
+        let chunk = chunk.map_err(|e| {
+            AttemptError::Retryable(t!("core.download.failed_to_read_data", e = (e)))
+        })?;
         file.write_all(&chunk)
             .await
-            .map_err(|e| AttemptError::Fatal(format!("写入文件失败：{e}")))?;
+            .map_err(|e| AttemptError::Fatal(t!("core.download.failed_to_write_file", e = (e))))?;
         downloaded += chunk.len() as u64;
         if let Ok(mut map) = shared.active_bytes.lock() {
             map.insert(item.dest.clone(), downloaded);
@@ -637,10 +688,10 @@ async fn attempt_download(
     }
     file.flush()
         .await
-        .map_err(|e| AttemptError::Fatal(format!("刷新文件失败：{e}")))?;
+        .map_err(|e| AttemptError::Fatal(t!("core.download.failed_to_flush_file", e = (e))))?;
     file.sync_data()
         .await
-        .map_err(|e| AttemptError::Fatal(format!("同步文件失败：{e}")))?;
+        .map_err(|e| AttemptError::Fatal(t!("core.download.failed_to_sync_file", e = (e))))?;
     Ok(downloaded)
 }
 
@@ -675,14 +726,14 @@ pub fn collect_version_downloads(
     asset_index: Option<&AssetIndex>,
 ) -> Result<Vec<DownloadItem>> {
     let mut items = Vec::new();
-    let mut push = |url: String, dest: PathBuf, sha1: String, size: Option<u64>, label: &str| {
+    let mut push = |url: String, dest: PathBuf, sha1: String, size: Option<u64>, label: String| {
         items.push(DownloadItem {
             url,
             dest,
             sha1,
             size,
             sha256: None,
-            label: label.to_string(),
+            label,
         });
     };
 
@@ -696,7 +747,7 @@ pub fn collect_version_downloads(
             dest,
             client.sha1.clone(),
             Some(client.size),
-            "客户端",
+            t!("core.download.client"),
         );
     }
 
@@ -721,7 +772,7 @@ pub fn collect_version_downloads(
                 } else {
                     None
                 },
-                &format!("库 {}", lib.name),
+                t!("core.download.library", arg0 = (lib.name)),
             );
         }
         if let (Some(natives), Some(downloads)) = (&lib.natives, &lib.downloads) {
@@ -745,7 +796,7 @@ pub fn collect_version_downloads(
                         } else {
                             None
                         },
-                        &format!("原生库 {}", lib.name),
+                        t!("core.download.native_library", arg0 = (lib.name)),
                     );
                 }
             }
@@ -767,7 +818,7 @@ pub fn collect_version_downloads(
             dest,
             file.sha1.clone(),
             Some(file.size),
-            "日志配置",
+            t!("core.download.logging_configuration"),
         );
     }
 
@@ -785,7 +836,7 @@ pub fn collect_version_downloads(
             dest,
             index.sha1.clone(),
             Some(index.size),
-            "资源索引",
+            t!("runtime.asset_index"),
         );
         if let Some(parsed) = asset_index {
             for (name, object) in &parsed.objects {
@@ -803,7 +854,7 @@ pub fn collect_version_downloads(
                     dest,
                     object.hash.clone(),
                     Some(object.size),
-                    &format!("资源 {name}"),
+                    t!("core.download.asset", name = (name)),
                 );
             }
         }

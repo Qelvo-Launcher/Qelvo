@@ -3,10 +3,10 @@
 //! status snackbar.
 
 use crate::app::{AccountsAddMode, AppView, ConfirmAction, Modal, OverlayPanel, PackFormatChoice};
-use crate::i18n as t;
 use crate::pages::text_field;
 use crate::runtime::Command;
 use crate::state::{DownloadJob, JobState};
+use crate::t;
 use crate::ui;
 use gpui_kit::gpui::prelude::*;
 use gpui_kit::gpui::*;
@@ -37,7 +37,7 @@ fn open_external(path: &str) -> anyhow::Result<String> {
     };
     let mut child = cmd.spawn()?;
     let _ = child.try_wait();
-    Ok(format!("已打开 {path}"))
+    Ok(t!("overlays.opened", path = (path)))
 }
 
 impl AppView {
@@ -102,9 +102,9 @@ impl AppView {
                         }
                         self.save_store(cx);
                         self.refresh_instances(cx);
-                        self.set_status("实例已删除", false, cx);
+                        self.set_status(t!("overlays.instance_deleted"), false, cx);
                     }
-                    Err(e) => self.set_status(format!("{}：{e}", t::ERROR_PREFIX), true, cx),
+                    Err(e) => self.set_status(t!("common.error_detail", error = (e)), true, cx),
                 }
             }
             ConfirmAction::DeleteFolder { id } => self.remove_folder_confirmed(&id, cx),
@@ -114,9 +114,13 @@ impl AppView {
                     match content::delete_content_recoverable(&item) {
                         Ok(_) => {
                             self.refresh_content_items();
-                            self.set_status("文件已移入回收站（目录内 .qelvo-trash）", false, cx);
+                            self.set_status(
+                                t!("overlays.file_moved_to_trash_directory_s"),
+                                false,
+                                cx,
+                            );
                         }
-                        Err(e) => self.set_status(format!("{}：{e}", t::ERROR_PREFIX), true, cx),
+                        Err(e) => self.set_status(t!("common.error_detail", error = (e)), true, cx),
                     }
                 }
             }
@@ -140,9 +144,9 @@ impl AppView {
                                 self.ui.selected_world_dir = None;
                             }
                             self.refresh_instance_data(cx);
-                            self.set_status("世界已移入回收站", false, cx);
+                            self.set_status(t!("overlays.world_moved_to_trash"), false, cx);
                         }
-                        Err(e) => self.set_status(format!("{}：{e}", t::ERROR_PREFIX), true, cx),
+                        Err(e) => self.set_status(t!("common.error_detail", error = (e)), true, cx),
                     }
                 }
             }
@@ -161,13 +165,15 @@ impl AppView {
                             trash.join(format!("{name}.{}", qelvo_core::instances::now_millis()));
                         std::fs::rename(&path, dest)
                     })
-                    .unwrap_or_else(|| Err(std::io::Error::other("没有父目录")));
+                    .unwrap_or_else(|| {
+                        Err(std::io::Error::other(t!("overlays.no_parent_directory")))
+                    });
                 match result {
                     Ok(_) => {
                         self.refresh_instance_data(cx);
-                        self.set_status("截图已移入回收站", false, cx);
+                        self.set_status(t!("overlays.screenshot_moved_to_trash"), false, cx);
                     }
-                    Err(e) => self.set_status(format!("{}：{e}", t::ERROR_PREFIX), true, cx),
+                    Err(e) => self.set_status(t!("common.error_detail", error = (e)), true, cx),
                 }
             }
             ConfirmAction::DeleteServer { index } => {
@@ -177,9 +183,9 @@ impl AppView {
                 match content::delete_server(&path, index) {
                     Ok(()) => {
                         self.servers = content::read_servers(&path).unwrap_or_default();
-                        self.set_status(t::SERVER_DELETED, false, cx);
+                        self.set_status(t!("status.server_deleted"), false, cx);
                     }
-                    Err(e) => self.set_status(format!("{}：{e}", t::ERROR_PREFIX), true, cx),
+                    Err(e) => self.set_status(t!("common.error_detail", error = (e)), true, cx),
                 }
             }
             ConfirmAction::DeleteAccount { id } => self.delete_account_confirmed(&id, cx),
@@ -200,9 +206,9 @@ impl AppView {
                         })
                         .unwrap_or_default();
                     self.refresh_world_detail();
-                    self.set_status("备份已删除", false, cx);
+                    self.set_status(t!("overlays.backup_deleted"), false, cx);
                 }
-                Err(e) => self.set_status(format!("{}：{e}", t::ERROR_PREFIX), true, cx),
+                Err(e) => self.set_status(t!("common.error_detail", error = (e)), true, cx),
             },
             ConfirmAction::RestoreWorldBackup { path } => {
                 let saves = self
@@ -224,9 +230,9 @@ impl AppView {
                     Ok(_) => {
                         self.refresh_world_detail();
                         self.refresh_instance_data(cx);
-                        self.set_status(t::WORLD_RESTORED, false, cx);
+                        self.set_status(t!("status.world_restored"), false, cx);
                     }
-                    Err(e) => self.set_status(format!("{}：{e}", t::ERROR_PREFIX), true, cx),
+                    Err(e) => self.set_status(t!("common.error_detail", error = (e)), true, cx),
                 }
             }
             ConfirmAction::DeleteDatapack { world_dir, pack_id } => {
@@ -242,9 +248,9 @@ impl AppView {
                 match result {
                     Ok(()) => {
                         self.refresh_world_detail();
-                        self.set_status("数据包已移入回收站", false, cx);
+                        self.set_status(t!("overlays.data_pack_moved_to_trash"), false, cx);
                     }
-                    Err(e) => self.set_status(format!("{}：{e}", t::ERROR_PREFIX), true, cx),
+                    Err(e) => self.set_status(t!("common.error_detail", error = (e)), true, cx),
                 }
             }
             ConfirmAction::DeleteSchematic { path } => {
@@ -268,9 +274,9 @@ impl AppView {
                 match result {
                     Ok(()) => {
                         self.refresh_instance_data(cx);
-                        self.set_status("原理图已移入回收站", false, cx);
+                        self.set_status(t!("overlays.schematic_moved_to_trash"), false, cx);
                     }
-                    Err(e) => self.set_status(format!("{}：{e}", t::ERROR_PREFIX), true, cx),
+                    Err(e) => self.set_status(t!("common.error_detail", error = (e)), true, cx),
                 }
             }
         }
@@ -285,9 +291,9 @@ impl AppView {
                 self.save_store(cx);
                 self.inputs.clear("rename_name", window, cx);
                 self.modal = None;
-                self.set_status("实例已重命名", false, cx);
+                self.set_status(t!("overlays.instance_renamed"), false, cx);
             }
-            Err(e) => self.set_status(format!("{}：{e}", t::ERROR_PREFIX), true, cx),
+            Err(e) => self.set_status(t!("common.error_detail", error = (e)), true, cx),
         }
         cx.notify();
     }
@@ -301,9 +307,9 @@ impl AppView {
                 self.inputs.clear("rename_name", window, cx);
                 self.modal = None;
                 self.refresh_instances(cx);
-                self.set_status("实例已复制", false, cx);
+                self.set_status(t!("overlays.instance_copied"), false, cx);
             }
-            Err(e) => self.set_status(format!("{}：{e}", t::ERROR_PREFIX), true, cx),
+            Err(e) => self.set_status(t!("common.error_detail", error = (e)), true, cx),
         }
         cx.notify();
     }
@@ -346,7 +352,7 @@ impl AppView {
         };
         let dest_text = self.inputs.text("export_path", cx);
         if dest_text.trim().is_empty() {
-            self.set_status("请填写导出 zip 路径", true, cx);
+            self.set_status(t!("overlays.enter_an_export_zip_path"), true, cx);
             return;
         }
         let mut dest = PathBuf::from(dest_text.trim());
@@ -372,7 +378,7 @@ impl AppView {
             0,
             DownloadJob {
                 id,
-                title: format!("导出整合包：{}", instance.name),
+                title: t!("overlays.export_modpack", arg0 = (instance.name)),
                 progress: Default::default(),
                 state: JobState::Running,
                 cancel,
@@ -400,7 +406,7 @@ impl AppView {
         cx: &mut Context<Self>,
     ) {
         let Some(path) = self.servers_dat_path() else {
-            self.set_status("请先选择实例", true, cx);
+            self.set_status(t!("manage.select_an_instance_first"), true, cx);
             return;
         };
         let name = self.inputs.text("server_name", cx);
@@ -415,9 +421,9 @@ impl AppView {
                 self.inputs.clear("server_name", window, cx);
                 self.inputs.clear("server_address", window, cx);
                 self.modal = None;
-                self.set_status(t::SERVER_SAVED, false, cx);
+                self.set_status(t!("status.server_saved"), false, cx);
             }
-            Err(e) => self.set_status(format!("{}：{e}", t::ERROR_PREFIX), true, cx),
+            Err(e) => self.set_status(t!("common.error_detail", error = (e)), true, cx),
         }
         cx.notify();
     }
@@ -460,12 +466,16 @@ impl AppView {
                 self.refresh_world_detail();
                 self.modal = None;
                 self.set_status(
-                    format!("{}：{}", t::WORLD_BACKUP_CREATED, backup.display()),
+                    t!(
+                        "common.label_value",
+                        label = (t!("status.world_backup_created")),
+                        value = (backup.display())
+                    ),
                     false,
                     cx,
                 );
             }
-            Err(e) => self.set_status(format!("{}：{e}", t::ERROR_PREFIX), true, cx),
+            Err(e) => self.set_status(t!("common.error_detail", error = (e)), true, cx),
         }
         cx.notify();
     }
@@ -477,7 +487,7 @@ impl AppView {
             .map(|i| self.instance_game_dir(i).join("schematics"))
             .unwrap_or_else(|| self.paths.default_game_dir.join("schematics"));
         let Some(entry) = self.schematics.iter().find(|s| s.path == path).cloned() else {
-            self.set_status("找不到原理图", true, cx);
+            self.set_status(t!("overlays.schematic_not_found"), true, cx);
             return;
         };
         match content::move_schematic(&entry, &root, target.trim()) {
@@ -485,9 +495,9 @@ impl AppView {
                 self.inputs.clear("schem_move_target", window, cx);
                 self.modal = None;
                 self.refresh_instance_data(cx);
-                self.set_status(format!("已移动至 {}", dest.display()), false, cx);
+                self.set_status(t!("overlays.moved_to", arg0 = (dest.display())), false, cx);
             }
-            Err(e) => self.set_status(format!("{}：{e}", t::ERROR_PREFIX), true, cx),
+            Err(e) => self.set_status(t!("common.error_detail", error = (e)), true, cx),
         }
         cx.notify();
     }
@@ -499,13 +509,13 @@ impl AppView {
 
     pub fn screenshot_background(&mut self, path: &Path, cx: &mut Context<Self>) {
         if !path.is_file() {
-            self.set_status("截图文件不存在", true, cx);
+            self.set_status(t!("overlays.screenshot_file_does_not_exist"), true, cx);
             return;
         }
         self.settings.appearance.background = BackgroundSetting::Image(path.to_path_buf());
         self.save_settings_silent(cx);
         self.applied_theme_key = None;
-        self.set_status(t::BACKGROUND_SET, false, cx);
+        self.set_status(t!("status.background_set"), false, cx);
         cx.notify();
     }
 
@@ -523,8 +533,16 @@ impl AppView {
             Ok(dest)
         })();
         match result {
-            Ok(dest) => self.set_status(format!("{}：{}", t::COPIED, dest.display()), false, cx),
-            Err(e) => self.set_status(format!("{}：{e}", t::ERROR_PREFIX), true, cx),
+            Ok(dest) => self.set_status(
+                t!(
+                    "common.label_value",
+                    label = (t!("status.copied")),
+                    value = (dest.display())
+                ),
+                false,
+                cx,
+            ),
+            Err(e) => self.set_status(t!("common.error_detail", error = (e)), true, cx),
         }
         cx.notify();
     }
@@ -569,7 +587,7 @@ impl AppView {
                         .action(
                             MaterialButton::new("confirm-dialog-cancel")
                                 .variant(ButtonVariant::Text)
-                                .child(t::CANCEL)
+                                .child(t!("common.cancel"))
                                 .on_click(cx.listener(|this, _, _, cx| {
                                     this.modal = None;
                                     cx.notify();
@@ -583,12 +601,12 @@ impl AppView {
                 }
                 Modal::DeleteInstance { id, name } => {
                     MaterialDialog::new("qelvo-delete-instance-dialog")
-                        .headline(format!("删除实例：{name}"))
-                        .supporting_text("请选择仅删除实例记录，或同时把隔离目录移入回收站。")
+                        .headline(t!("overlays.delete_instance", name = (name)))
+                        .supporting_text(t!("overlays.choose_whether_to_delete_only_the"))
                         .action(
                             MaterialButton::new("delete-inst-cancel")
                                 .variant(ButtonVariant::Text)
-                                .child(t::CANCEL)
+                                .child(t!("common.cancel"))
                                 .on_click(cx.listener(|this, _, _, cx| {
                                     this.modal = None;
                                     cx.notify();
@@ -598,7 +616,7 @@ impl AppView {
                             MaterialButton::new("delete-inst-record")
                                 .variant(ButtonVariant::Outlined)
                                 .tone(ButtonTone::Danger)
-                                .child(t::CONFIRM_DELETE_INSTANCE)
+                                .child(t!("manage.confirm_delete_instance"))
                                 .on_click(cx.listener({
                                     let id = id.clone();
                                     move |this, _, window, cx| {
@@ -610,7 +628,7 @@ impl AppView {
                             MaterialButton::new("delete-inst-files")
                                 .variant(ButtonVariant::Filled)
                                 .tone(ButtonTone::Danger)
-                                .child(t::CONFIRM_DELETE_INSTANCE_FILES)
+                                .child(t!("manage.confirm_delete_instance_files"))
                                 .on_click(cx.listener({
                                     let id = id.clone();
                                     move |this, _, window, cx| {
@@ -625,15 +643,19 @@ impl AppView {
                     let field = text_field(
                         "rename-instance-field",
                         self.inputs.entity("rename_name"),
-                        t::RENAME_NEW_NAME,
+                        t!("common.rename_new_name"),
                     );
                     MaterialDialog::new("qelvo-rename-dialog")
-                        .headline(format!("{} - {}", t::MANAGE_RENAME, t::RENAME_NEW_NAME))
+                        .headline(format!(
+                            "{} - {}",
+                            t!("manage.rename"),
+                            t!("common.rename_new_name")
+                        ))
                         .content(field)
                         .action(
                             MaterialButton::new("rename-cancel")
                                 .variant(ButtonVariant::Text)
-                                .child(t::CANCEL)
+                                .child(t!("common.cancel"))
                                 .on_click(cx.listener(|this, _, _, cx| {
                                     this.modal = None;
                                     cx.notify();
@@ -642,7 +664,7 @@ impl AppView {
                         .action(
                             MaterialButton::new("rename-ok")
                                 .variant(ButtonVariant::Filled)
-                                .child(t::RENAME_BUTTON)
+                                .child(t!("manage.rename"))
                                 .on_click(cx.listener(move |this, _, window, cx| {
                                     this.rename_instance_now(&id, window, cx);
                                 })),
@@ -654,16 +676,16 @@ impl AppView {
                     let field = text_field(
                         "copy-instance-field",
                         self.inputs.entity("rename_name"),
-                        "新实例名称",
+                        t!("instances.new_name_ph"),
                     );
                     MaterialDialog::new("qelvo-copy-dialog")
-                        .headline(t::MANAGE_COPY)
-                        .supporting_text("复制实例记录；若使用版本隔离，会同时复制隔离目录。")
+                        .headline(t!("manage.copy"))
+                        .supporting_text(t!("overlays.duplicate_the_instance_record_if_version"))
                         .content(field)
                         .action(
                             MaterialButton::new("copy-cancel")
                                 .variant(ButtonVariant::Text)
-                                .child(t::CANCEL)
+                                .child(t!("common.cancel"))
                                 .on_click(cx.listener(|this, _, _, cx| {
                                     this.modal = None;
                                     cx.notify();
@@ -672,7 +694,7 @@ impl AppView {
                         .action(
                             MaterialButton::new("copy-ok")
                                 .variant(ButtonVariant::Filled)
-                                .child(t::MANAGE_COPY)
+                                .child(t!("manage.copy"))
                                 .on_click(cx.listener(move |this, _, window, cx| {
                                     this.copy_instance_now(&id, window, cx);
                                 })),
@@ -684,15 +706,15 @@ impl AppView {
                     let name_field = text_field(
                         "add-folder-name",
                         self.inputs.entity("folder_name"),
-                        t::INSTANCES_FOLDER_NAME,
+                        t!("instances.folder_name"),
                     );
                     let path_field = text_field(
                         "add-folder-path",
                         self.inputs.entity("folder_path"),
-                        t::INSTANCES_FOLDER_PATH,
+                        t!("instances.folder_path"),
                     );
                     MaterialDialog::new("qelvo-add-folder-dialog")
-                        .headline(t::INSTANCES_ADD_FOLDER)
+                        .headline(t!("instances.add_folder"))
                         .content(
                             div()
                                 .flex()
@@ -704,7 +726,7 @@ impl AppView {
                         .action(
                             MaterialButton::new("add-folder-cancel")
                                 .variant(ButtonVariant::Text)
-                                .child(t::CANCEL)
+                                .child(t!("common.cancel"))
                                 .on_click(cx.listener(|this, _, _, cx| {
                                     this.modal = None;
                                     cx.notify();
@@ -713,7 +735,7 @@ impl AppView {
                         .action(
                             MaterialButton::new("add-folder-ok")
                                 .variant(ButtonVariant::Filled)
-                                .child(t::ADD)
+                                .child(t!("common.add"))
                                 .on_click(cx.listener(|this, _, window, cx| {
                                     this.add_folder_modal_now(window, cx);
                                 })),
@@ -741,24 +763,28 @@ impl AppView {
                     let path_field = text_field(
                         "export-modpack-path",
                         self.inputs.entity("export_path"),
-                        t::EXPORT_MODPACK_PATH_PH,
+                        t!("settings.export_theme_pack_ph"),
                     );
                     MaterialDialog::new("qelvo-export-dialog")
-                        .headline(t::MANAGE_EXPORT_MODPACK)
-                        .supporting_text("导出当前实例的 mods、config、resourcepacks、shaderpacks 与 options.txt。")
+                        .headline(t!("manage.export_modpack"))
+                        .supporting_text(t!("overlays.export_the_current_instance_s_mods"))
                         .content(
                             div()
                                 .flex()
                                 .flex_col()
                                 .gap(rem(12.))
-                                .child(div().text_size(rem(13.)).child(t::EXPORT_MODPACK_FORMAT))
+                                .child(
+                                    div()
+                                        .text_size(rem(13.))
+                                        .child(t!("manage.export_modpack_format")),
+                                )
                                 .child(chips)
                                 .child(path_field),
                         )
                         .action(
                             MaterialButton::new("export-cancel")
                                 .variant(ButtonVariant::Text)
-                                .child(t::CANCEL)
+                                .child(t!("common.cancel"))
                                 .on_click(cx.listener(|this, _, _, cx| {
                                     this.modal = None;
                                     cx.notify();
@@ -767,7 +793,7 @@ impl AppView {
                         .action(
                             MaterialButton::new("export-ok")
                                 .variant(ButtonVariant::Filled)
-                                .child(t::EXPORT_MODPACK_BUTTON)
+                                .child(t!("manage.export_modpack"))
                                 .on_click(cx.listener(move |this, _, window, cx| {
                                     this.export_modpack_now(&instance_id, window, cx);
                                 })),
@@ -782,7 +808,7 @@ impl AppView {
                     let path_field = text_field(
                         "update-modpack-field",
                         self.inputs.entity("update_path"),
-                        t::UPDATE_MODPACK_PH,
+                        t!("manage.update_modpack_path"),
                     );
                     let mut content = div().flex().flex_col().gap(rem(10.)).child(path_field);
                     if !info_line.is_empty() {
@@ -790,26 +816,26 @@ impl AppView {
                     }
                     let inspect = MaterialButton::new("update-modpack-inspect")
                         .variant(ButtonVariant::Outlined)
-                        .child("检查整合包")
+                        .child(t!("overlays.check_modpack"))
                         .on_click(cx.listener(|this, _, window, cx| {
                             this.inspect_modpack_from_input(window, cx);
                         }));
                     let apply = MaterialButton::new("update-modpack-apply")
                         .variant(ButtonVariant::Filled)
                         .disabled(!has_archive)
-                        .child(t::UPDATE_MODPACK_BUTTON)
+                        .child(t!("manage.update_modpack"))
                         .on_click(cx.listener(move |this, _, window, cx| {
                             this.apply_modpack_update(&instance_id, window, cx);
                         }));
                     content = content.child(div().flex().gap(rem(8.)).child(inspect).child(apply));
                     MaterialDialog::new("qelvo-update-modpack-dialog")
-                        .headline(t::MANAGE_UPDATE_MODPACK)
-                        .supporting_text("选择本地整合包或 https 链接；导入前会检查格式与路径安全。更新前会保留实例现有文件。")
+                        .headline(t!("manage.update_modpack"))
+                        .supporting_text(t!("overlays.select_a_local_modpack_or_https"))
                         .content(content)
                         .action(
                             MaterialButton::new("update-cancel")
                                 .variant(ButtonVariant::Text)
-                                .child(t::CANCEL)
+                                .child(t!("common.cancel"))
                                 .on_click(cx.listener(|this, _, _, cx| {
                                     this.modal = None;
                                     cx.notify();
@@ -827,18 +853,18 @@ impl AppView {
                     let name_field = text_field(
                         "server-name-field",
                         self.inputs.entity("server_name"),
-                        t::SERVER_NAME,
+                        t!("servers.name"),
                     );
                     let address_field = text_field(
                         "server-address-field",
                         self.inputs.entity("server_address"),
-                        t::SERVER_ADDRESS,
+                        t!("servers.address"),
                     );
                     MaterialDialog::new("qelvo-server-dialog")
                         .headline(if index.is_some() {
-                            "编辑服务器"
+                            t!("overlays.edit_server")
                         } else {
-                            t::SERVER_ADD_EDIT
+                            t!("servers.add_edit")
                         })
                         .content(
                             div()
@@ -851,7 +877,7 @@ impl AppView {
                         .action(
                             MaterialButton::new("server-cancel")
                                 .variant(ButtonVariant::Text)
-                                .child(t::CANCEL)
+                                .child(t!("common.cancel"))
                                 .on_click(cx.listener(|this, _, _, cx| {
                                     this.modal = None;
                                     cx.notify();
@@ -860,7 +886,7 @@ impl AppView {
                         .action(
                             MaterialButton::new("server-save")
                                 .variant(ButtonVariant::Filled)
-                                .child(t::SAVE)
+                                .child(t!("common.save"))
                                 .on_click(cx.listener(move |this, _, window, cx| {
                                     this.save_server_editor(index, window, cx);
                                 })),
@@ -872,18 +898,16 @@ impl AppView {
                     let name_field = text_field(
                         "world-backup-name-field",
                         self.inputs.entity("world_backup_name"),
-                        "备份名称（可选）",
+                        t!("overlays.backup_name_optional"),
                     );
                     MaterialDialog::new("qelvo-world-backup-dialog")
-                        .headline(t::WORLD_BACKUP_CREATE)
-                        .supporting_text(
-                            "将世界打包为 zip 保存在 backups/worlds，可随时恢复或导出。",
-                        )
+                        .headline(t!("manage.worlds_backup"))
+                        .supporting_text(t!("overlays.pack_the_world_as_a_zip"))
                         .content(name_field)
                         .action(
                             MaterialButton::new("world-backup-cancel")
                                 .variant(ButtonVariant::Text)
-                                .child(t::CANCEL)
+                                .child(t!("common.cancel"))
                                 .on_click(cx.listener(|this, _, _, cx| {
                                     this.modal = None;
                                     cx.notify();
@@ -892,7 +916,7 @@ impl AppView {
                         .action(
                             MaterialButton::new("world-backup-ok")
                                 .variant(ButtonVariant::Filled)
-                                .child(t::WORLD_BACKUP_CREATE)
+                                .child(t!("manage.worlds_backup"))
                                 .on_click(cx.listener(move |this, _, window, cx| {
                                     this.create_world_backup_from_modal(&world_dir, window, cx);
                                 })),
@@ -921,7 +945,7 @@ impl AppView {
                     for (i, folder) in folders.iter().enumerate() {
                         let value = folder.clone();
                         let label = if folder.is_empty() {
-                            "根目录".to_string()
+                            t!("manage.root_directory").to_string()
                         } else {
                             folder.clone()
                         };
@@ -944,10 +968,10 @@ impl AppView {
                     let field = text_field(
                         "schematic-move-field",
                         self.inputs.entity("schem_move_target"),
-                        "目标子文件夹（留空为根目录）",
+                        t!("overlays.target_subfolder_leave_empty_for_root"),
                     );
                     MaterialDialog::new("qelvo-schematic-move-dialog")
-                        .headline(t::MANAGE_SCHEMATICS_MOVE)
+                        .headline(t!("manage.schematics_move"))
                         .content(
                             div()
                                 .flex()
@@ -959,7 +983,7 @@ impl AppView {
                         .action(
                             MaterialButton::new("schem-move-cancel")
                                 .variant(ButtonVariant::Text)
-                                .child(t::CANCEL)
+                                .child(t!("common.cancel"))
                                 .on_click(cx.listener(|this, _, _, cx| {
                                     this.modal = None;
                                     cx.notify();
@@ -968,7 +992,7 @@ impl AppView {
                         .action(
                             MaterialButton::new("schem-move-ok")
                                 .variant(ButtonVariant::Filled)
-                                .child(t::MANAGE_SCHEMATICS_MOVE)
+                                .child(t!("manage.schematics_move"))
                                 .on_click(cx.listener(move |this, _, window, cx| {
                                     this.move_schematic_now(&path, window, cx);
                                 })),
@@ -1008,7 +1032,7 @@ impl AppView {
                             div()
                                 .text_size(rem(12.))
                                 .text_color(color(ColorRole::ON_SURFACE_VARIANT))
-                                .child(t::ACCOUNTS_DEVICE_CODE),
+                                .child(t!("accounts.device_code")),
                         )
                         .child(
                             div()
@@ -1029,19 +1053,19 @@ impl AppView {
                             MaterialButton::new("login-copy-code")
                                 .variant(ButtonVariant::Filled)
                                 .icon(crate::app::symbol("content_copy"))
-                                .child(t::ACCOUNTS_DEVICE_COPY)
+                                .child(t!("accounts.device_copy"))
                                 .on_click(cx.listener(move |this, _, _, cx| {
                                     cx.write_to_clipboard(ClipboardItem::new_string(
                                         code_copy.clone(),
                                     ));
-                                    this.set_status(t::ACCOUNTS_DEVICE_COPIED, false, cx);
+                                    this.set_status(t!("accounts.device_copied"), false, cx);
                                 })),
                         )
                         .child(
                             MaterialButton::new("login-open-browser")
                                 .variant(ButtonVariant::Tonal)
                                 .icon(crate::app::symbol("open_in_new"))
-                                .child(t::ACCOUNTS_DEVICE_OPEN)
+                                .child(t!("accounts.device_open"))
                                 .on_click(cx.listener(move |this, _, _, cx| {
                                     let url = url_open.clone();
                                     this.runtime.send(Command::RunTask {
@@ -1057,7 +1081,7 @@ impl AppView {
                 .expires_at
                 .is_some_and(|deadline| std::time::Instant::now() >= deadline)
             {
-                t::ACCOUNTS_DEVICE_EXPIRED.to_string()
+                t!("accounts.device_expired").to_string()
             } else {
                 let remaining = login
                     .expires_at
@@ -1067,7 +1091,11 @@ impl AppView {
                     })
                     .unwrap_or(0);
                 if remaining > 0 {
-                    format!("{}（剩余 {remaining} 秒）", login.status)
+                    t!(
+                        "overlays.seconds_remaining",
+                        arg0 = (login.status),
+                        remaining = (remaining)
+                    )
                 } else {
                     login.status.clone()
                 }
@@ -1112,13 +1140,13 @@ impl AppView {
                 );
             }
             let dialog = MaterialDialog::new("qelvo-login-dialog")
-                .headline(t::TITLE_LOGIN)
-                .supporting_text(t::ACCOUNTS_MS_DESC)
+                .headline(t!("titlebar.login"))
+                .supporting_text(t!("accounts.ms_desc"))
                 .content(content)
                 .action(
                     MaterialButton::new("login-cancel")
                         .variant(ButtonVariant::Text)
-                        .child(t::CANCEL)
+                        .child(t!("common.cancel"))
                         .on_click(cx.listener(|this, _, _, cx| {
                             if let Some(login) = this.login.take() {
                                 login.cancel.cancel();
@@ -1143,9 +1171,14 @@ impl AppView {
                     cx.notify();
                 });
             };
-            let mut content = div().flex().flex_col().gap(rem(8.));
+            let mut content = div()
+                .flex()
+                .flex_col()
+                .gap(rem(12.))
+                .px(rem(24.))
+                .pb(rem(24.));
             if self.jobs.is_empty() {
-                content = content.child(ui::secondary(t::JOB_NONE));
+                content = content.child(ui::secondary(t!("jobs.none")));
             }
             if !self.job_panel_collapsed {
                 let snapshots: Vec<_> = self
@@ -1168,15 +1201,23 @@ impl AppView {
                     snapshots
                 {
                     let state_label = match &state {
-                        JobState::Running => t::JOB_RUNNING.to_string(),
-                        JobState::Done(msg) => format!("{}：{msg}", t::JOB_DONE),
-                        JobState::Failed(msg) => format!("{}：{msg}", t::JOB_FAILED),
-                        JobState::Cancelled => t::JOB_CANCELLED.to_string(),
+                        JobState::Running => t!("jobs.running").to_string(),
+                        JobState::Done(msg) => t!(
+                            "common.label_value",
+                            label = (t!("jobs.done")),
+                            value = (msg)
+                        ),
+                        JobState::Failed(msg) => t!(
+                            "common.label_value",
+                            label = (t!("jobs.failed")),
+                            value = (msg)
+                        ),
+                        JobState::Cancelled => t!("jobs.cancelled").to_string(),
                     };
                     let speed = format!(
                         "{}/s · {} {}",
                         ui::format_bytes(speed_bps),
-                        t::JOB_REMAINING,
+                        t!("jobs.remaining"),
                         remaining_files
                     );
                     let mut buttons = div().flex().items_center().gap(rem(4.));
@@ -1186,10 +1227,14 @@ impl AppView {
                                 MaterialButton::new(("job-cancel", id))
                                     .variant(ButtonVariant::Text)
                                     .button_size(ButtonSize::Small)
-                                    .child(t::JOB_CANCEL)
+                                    .child(t!("common.cancel"))
                                     .on_click(cx.listener(move |this, _, _, cx| {
                                         cancel.cancel();
-                                        this.set_status("已请求取消任务", false, cx);
+                                        this.set_status(
+                                            t!("overlays.task_cancellation_requested"),
+                                            false,
+                                            cx,
+                                        );
                                     })),
                             );
                         }
@@ -1198,7 +1243,7 @@ impl AppView {
                                 MaterialButton::new(("job-retry", id))
                                     .variant(ButtonVariant::Tonal)
                                     .button_size(ButtonSize::Small)
-                                    .child(t::JOB_RETRY)
+                                    .child(t!("common.retry"))
                                     .on_click(cx.listener(move |this, _, _, cx| {
                                         this.retry_job(id, cx);
                                     })),
@@ -1247,16 +1292,17 @@ impl AppView {
             }
             let collapsed = self.job_panel_collapsed;
             let dialog = MaterialDialog::new("qelvo-jobs-dialog")
-                .headline(t::TITLE_DOWNLOADS)
-                .supporting_text(format!("{} 个任务", self.jobs.len()))
+                .size(DialogSize::Medium)
+                .headline(t!("titlebar.downloads"))
+                .supporting_text(t!("overlays.tasks", arg0 = (self.jobs.len())))
                 .content(content)
                 .action(
                     MaterialButton::new("jobs-collapse")
                         .variant(ButtonVariant::Text)
                         .child(if collapsed {
-                            t::JOB_EXPAND
+                            t!("jobs.expand")
                         } else {
-                            t::JOB_COLLAPSE
+                            t!("jobs.collapse")
                         })
                         .on_click(cx.listener(|this, _, _, cx| {
                             this.job_panel_collapsed = !this.job_panel_collapsed;
@@ -1266,7 +1312,7 @@ impl AppView {
                 .action(
                     MaterialButton::new("jobs-close")
                         .variant(ButtonVariant::Text)
-                        .child(t::JOB_CLOSE)
+                        .child(t!("jobs.close"))
                         .on_click(cx.listener(|this, _, _, cx| {
                             this.job_panel_open = false;
                             cx.notify();
@@ -1303,11 +1349,16 @@ impl AppView {
                 .clone()
                 .unwrap_or_else(|| "Noto Sans Mono CJK SC".to_string());
 
-            let mut content = div().flex().flex_col().gap(rem(10.));
+            let mut content = div()
+                .flex()
+                .flex_col()
+                .gap(rem(12.))
+                .px(rem(24.))
+                .pb(rem(24.));
             let mut tools = div().flex().items_center().gap(rem(8.)).flex_wrap();
             tools = tools
                 .child(
-                    FilterChip::new("log-lines-500", "500 行")
+                    FilterChip::new("log-lines-500", t!("overlays.500_lines"))
                         .selected(max_lines == 500)
                         .on_toggle(cx.listener(|this, _, _, cx| {
                             this.logs.max_lines = 500;
@@ -1317,7 +1368,7 @@ impl AppView {
                         })),
                 )
                 .child(
-                    FilterChip::new("log-lines-2000", "2000 行")
+                    FilterChip::new("log-lines-2000", t!("overlays.2000_lines"))
                         .selected(max_lines == 2000)
                         .on_toggle(cx.listener(|this, _, _, cx| {
                             this.logs.max_lines = 2000;
@@ -1327,7 +1378,7 @@ impl AppView {
                         })),
                 )
                 .child(
-                    FilterChip::new("log-lines-10000", "10000 行")
+                    FilterChip::new("log-lines-10000", t!("overlays.10000_lines"))
                         .selected(max_lines == 10000)
                         .on_toggle(cx.listener(|this, _, _, cx| {
                             this.logs.max_lines = 10000;
@@ -1335,38 +1386,45 @@ impl AppView {
                             this.trim_logs();
                             cx.notify();
                         })),
-                )
-                .child(
-                    MaterialSwitch::new("log-auto-scroll", t::LOG_AUTO_SCROLL)
-                        .show_label(true)
-                        .checked(auto_scroll)
-                        .on_change(cx.listener(|this, value: &bool, _, cx| {
-                            this.logs.auto_scroll = *value;
-                            this.settings.log_window.auto_scroll = *value;
-                            cx.notify();
-                        })),
-                )
-                .child(
-                    MaterialSwitch::new("log-wrap", t::LOG_WRAP)
-                        .show_label(true)
-                        .checked(wrap)
-                        .on_change(cx.listener(|this, value: &bool, _, cx| {
-                            this.logs.wrap = *value;
-                            this.settings.log_window.wrap_lines = *value;
-                            cx.notify();
-                        })),
-                )
-                .child(
-                    MaterialSwitch::new("log-on-top", t::LOG_ALWAYS_ON_TOP)
-                        .show_label(true)
-                        .checked(always_on_top)
-                        .on_change(cx.listener(|this, value: &bool, _, cx| {
-                            this.logs.always_on_top = *value;
-                            this.settings.log_window.always_on_top = *value;
-                            cx.notify();
-                        })),
                 );
             content = content.child(tools);
+            // Switch rows: label left, control right, inside the dialog
+            // padding — a single wrapping row pushed them past the edge.
+            for (id, label_text, checked, tag) in [
+                ("log-auto-scroll", t!("logs.auto_scroll"), auto_scroll, 0),
+                ("log-wrap", t!("logs.wrap"), wrap, 1),
+                ("log-on-top", t!("logs.always_on_top"), always_on_top, 2),
+            ] {
+                let switch = MaterialSwitch::new(id, label_text.clone())
+                    .show_label(false)
+                    .checked(checked)
+                    .on_change(cx.listener(move |this, value: &bool, _, cx| {
+                        match tag {
+                            0 => {
+                                this.logs.auto_scroll = *value;
+                                this.settings.log_window.auto_scroll = *value;
+                            }
+                            1 => {
+                                this.logs.wrap = *value;
+                                this.settings.log_window.wrap_lines = *value;
+                            }
+                            _ => {
+                                this.logs.always_on_top = *value;
+                                this.settings.log_window.always_on_top = *value;
+                            }
+                        }
+                        cx.notify();
+                    }));
+                content = content.child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .justify_between()
+                        .gap(rem(16.))
+                        .child(crate::ui::label(label_text))
+                        .child(switch),
+                );
+            }
 
             let joined = lines.join("\n");
             let log_handle = self.scroll_handle("log-dialog");
@@ -1384,7 +1442,7 @@ impl AppView {
                 .font_family(log_font)
                 .text_size(rem(12.));
             if lines.is_empty() {
-                log_box = log_box.child(ui::secondary(t::LOG_EMPTY));
+                log_box = log_box.child(ui::secondary(t!("logs.empty")));
             } else {
                 for (index, line) in lines.iter().enumerate() {
                     log_box = log_box.child(
@@ -1412,7 +1470,11 @@ impl AppView {
                             .text_size(rem(15.))
                             .font_weight(FontWeight::MEDIUM)
                             .text_color(color(ColorRole::ON_ERROR_CONTAINER))
-                            .child(format!("{}：{}", t::CRASH_ANALYSIS, report.cause.title())),
+                            .child(t!(
+                                "common.label_value",
+                                label = (t!("crash.analysis")),
+                                value = (report.cause.title())
+                            )),
                     )
                     .child(
                         div()
@@ -1424,7 +1486,11 @@ impl AppView {
                         div()
                             .text_size(rem(13.))
                             .text_color(color(ColorRole::ON_ERROR_CONTAINER))
-                            .child(format!("{}：{}", t::CRASH_FIX, report.cause.solution())),
+                            .child(t!(
+                                "common.label_value",
+                                label = (t!("crash.fix")),
+                                value = (report.cause.solution())
+                            )),
                     );
                 if !report.matched_line.is_empty() {
                     crash_box = crash_box.child(
@@ -1440,7 +1506,7 @@ impl AppView {
             let export_field = text_field(
                 "log-export-field",
                 self.inputs.entity("log_export_path"),
-                t::LOG_EXPORT_PH,
+                t!("logs.export_ph"),
             );
             content = content.child(export_field);
             let default_target = if export_path.trim().is_empty() {
@@ -1459,16 +1525,16 @@ impl AppView {
                     MaterialButton::new("log-copy")
                         .variant(ButtonVariant::Text)
                         .icon(crate::app::symbol("content_copy"))
-                        .child(t::LOG_COPY)
+                        .child(t!("logs.copy"))
                         .on_click(cx.listener(move |this, _, _, cx| {
                             cx.write_to_clipboard(ClipboardItem::new_string(joined_copy.clone()));
-                            this.set_status(t::COPIED, false, cx);
+                            this.set_status(t!("status.copied"), false, cx);
                         })),
                 )
                 .child(
                     MaterialButton::new("log-export")
                         .variant(ButtonVariant::Outlined)
-                        .child(t::LOG_EXPORT)
+                        .child(t!("logs.export"))
                         .on_click(cx.listener({
                             let target = default_target.clone();
                             let text = joined.clone();
@@ -1485,7 +1551,7 @@ impl AppView {
                 .child(
                     MaterialButton::new("log-export-threads")
                         .variant(ButtonVariant::Outlined)
-                        .child(t::LOG_EXPORT_THREADS)
+                        .child(t!("logs.export_threads"))
                         .on_click(cx.listener(move |this, _, _, cx| {
                             this.export_thread_stack(target_copy.clone(), cx);
                         })),
@@ -1495,7 +1561,7 @@ impl AppView {
                 action_buttons = action_buttons.child(
                     MaterialButton::new("log-export-crash")
                         .variant(ButtonVariant::Outlined)
-                        .child(t::CRASH_EXPORT)
+                        .child(t!("crash.export"))
                         .on_click(cx.listener(move |this, _, _, cx| {
                             this.export_crash_task(
                                 default_target.with_extension("crash.txt"),
@@ -1510,38 +1576,44 @@ impl AppView {
                     MaterialButton::new("log-kill")
                         .variant(ButtonVariant::Filled)
                         .tone(ButtonTone::Danger)
-                        .child(t::LOG_KILL)
+                        .child(t!("logs.kill"))
                         .on_click(cx.listener(|this, _, _, cx| {
                             this.runtime.send(Command::KillGame);
-                            this.set_status("已请求结束游戏进程", false, cx);
+                            this.set_status(
+                                t!("overlays.requested_game_process_termination"),
+                                false,
+                                cx,
+                            );
                         })),
                 );
             }
             content = content.child(action_buttons);
 
-            let dialog = MaterialDialog::new("qelvo-log-dialog")
-                .size(DialogSize::Large)
-                .headline(t::TITLE_LOG)
-                .supporting_text(if let Some(code) = self.logs.last_exit {
-                    format!(
-                        "上次退出码：{code}{}",
-                        self.logs
-                            .log_path
-                            .as_ref()
-                            .map(|p| format!(" · {p}"))
-                            .unwrap_or_default()
-                    )
-                } else {
-                    self.logs
+            let supporting = match self.logs.last_exit {
+                Some(code) => Some(t!(
+                    "overlays.last_exit_code",
+                    code = (code),
+                    arg0 = (self
+                        .logs
                         .log_path
-                        .clone()
-                        .unwrap_or_else(|| t::TITLE_LOG.to_string())
-                })
-                .content(content)
+                        .as_ref()
+                        .map(|p| format!(" · {p}"))
+                        .unwrap_or_default())
+                )),
+                None => self.logs.log_path.clone(),
+            };
+            let mut dialog = MaterialDialog::new("qelvo-log-dialog")
+                .size(DialogSize::Medium)
+                .headline(t!("titlebar.log"))
+                .content(content);
+            if let Some(text) = supporting {
+                dialog = dialog.supporting_text(text);
+            }
+            let dialog = dialog
                 .action(
                     MaterialButton::new("log-close")
                         .variant(ButtonVariant::Text)
-                        .child(t::CLOSE)
+                        .child(t!("common.close"))
                         .on_click(cx.listener(|this, _, _, cx| {
                             this.show_log_dialog = false;
                             cx.notify();
@@ -1589,7 +1661,7 @@ impl AppView {
             let mut snack = Snackbar::new(
                 "qelvo-status",
                 if is_error {
-                    format!("{}：{message}", t::ERROR_PREFIX)
+                    t!("common.error_detail", error = (message))
                 } else {
                     message
                 },
@@ -1597,7 +1669,7 @@ impl AppView {
             .open(true)
             .duration(SnackbarDuration::Short)
             .position(SnackbarPosition::Center)
-            .close(t::CLOSE, {
+            .close(t!("common.close"), {
                 let weak = cx.weak_entity();
                 move |_, window, cx| {
                     let _ = weak.update(cx, |this, cx| {
@@ -1623,16 +1695,16 @@ impl AppView {
             .selected_instance()
             .map(|i| self.instance_game_dir(i))
             .unwrap_or_else(|| self.paths.default_game_dir.clone());
-        let entries: Vec<(&'static str, PathBuf)> = vec![
-            (t::FOLDER_GAME, game_dir.clone()),
-            (t::FOLDER_MODS, game_dir.join("mods")),
-            (t::FOLDER_RESOURCEPACKS, game_dir.join("resourcepacks")),
-            (t::FOLDER_SAVES, game_dir.join("saves")),
-            (t::FOLDER_SCREENSHOTS, game_dir.join("screenshots")),
-            (t::FOLDER_LOGS, game_dir.join("logs")),
-            (t::FOLDER_VERSIONS, game_dir.join("versions")),
-            (t::FOLDER_SHADERS, game_dir.join("shaderpacks")),
-            (t::FOLDER_SCHEMATICS, game_dir.join("schematics")),
+        let entries: Vec<(String, PathBuf)> = vec![
+            (t!("folders.game"), game_dir.clone()),
+            (t!("folders.mods"), game_dir.join("mods")),
+            (t!("folders.resourcepacks"), game_dir.join("resourcepacks")),
+            (t!("folders.saves"), game_dir.join("saves")),
+            (t!("folders.screenshots"), game_dir.join("screenshots")),
+            (t!("folders.logs"), game_dir.join("logs")),
+            (t!("folders.versions"), game_dir.join("versions")),
+            (t!("folders.shaders"), game_dir.join("shaderpacks")),
+            (t!("folders.schematics"), game_dir.join("schematics")),
         ];
         let mut list = div().flex().flex_col().gap(rem(4.));
         for (label, path) in entries {
@@ -1644,7 +1716,7 @@ impl AppView {
                     .child(format!("{label} · {}", path.display()))
                     .on_click(cx.listener(move |this, _, _, cx| {
                         if let Err(e) = std::fs::create_dir_all(&target) {
-                            this.set_status(format!("{}：{e}", t::ERROR_PREFIX), true, cx);
+                            this.set_status(t!("common.error_detail", error = (e)), true, cx);
                         } else {
                             this.open_path_task(target.clone(), cx);
                         }
@@ -1654,12 +1726,12 @@ impl AppView {
             );
         }
         MaterialDialog::new("qelvo-browse-panel")
-            .headline(t::BROWSE_TITLE)
+            .headline(t!("folders.browse_title"))
             .content(div().flex().flex_col().gap(rem(8.)).child(list))
             .action(
                 MaterialButton::new("browse-close")
                     .variant(ButtonVariant::Text)
-                    .child(t::CLOSE)
+                    .child(t!("common.close"))
                     .on_click(cx.listener(|this, _, _, cx| {
                         this.ui.panel = None;
                         cx.notify();
@@ -1684,20 +1756,20 @@ impl AppView {
         let icon_field = text_field(
             "manage-icon-field",
             self.inputs.entity("inst_icon_path"),
-            "实例图标图片路径（PNG/JPG）",
+            t!("overlays.instance_icon_image_path_png_jpg"),
         );
         let mut button_grid = div().flex().flex_wrap().gap(rem(8.));
-        let actions: Vec<(&'static str, &'static str)> = vec![
-            ("gen_script", t::MANAGE_GEN_SCRIPT),
-            ("rename", t::MANAGE_RENAME),
-            ("copy", t::MANAGE_COPY),
-            ("delete", t::MANAGE_DELETE),
-            ("export", t::MANAGE_EXPORT_MODPACK),
-            ("screenshots", t::MANAGE_SCREENSHOTS),
-            ("servers", t::MANAGE_SERVERS),
-            ("update_assets", t::MANAGE_UPDATE_ASSETS),
-            ("clean_logs", t::MANAGE_CLEAN),
-            ("nbt", t::NBT_TITLE),
+        let actions: Vec<(&'static str, String)> = vec![
+            ("gen_script", t!("manage.gen_script")),
+            ("rename", t!("manage.rename")),
+            ("copy", t!("manage.copy")),
+            ("delete", t!("manage.delete")),
+            ("export", t!("manage.export_modpack")),
+            ("screenshots", t!("manage.screenshots")),
+            ("servers", t!("manage.servers")),
+            ("update_assets", t!("manage.update_assets")),
+            ("clean_logs", t!("manage.clean")),
+            ("nbt", t!("nbt.title")),
         ];
         for (key, label) in actions {
             let action_instance_id = instance_id.clone();
@@ -1729,7 +1801,7 @@ impl AppView {
                             "copy" => {
                                 this.inputs.set(
                                     "rename_name",
-                                    format!("{} 副本", action_name),
+                                    t!("overlays.copies", arg0 = (action_name)),
                                     window,
                                     cx,
                                 );
@@ -1771,7 +1843,7 @@ impl AppView {
         let set_icon = MaterialButton::new("manage-set-icon")
             .variant(ButtonVariant::Outlined)
             .disabled(!has_instance)
-            .child(t::MANAGE_SET_ICON)
+            .child(t!("manage.set_icon"))
             .on_click(cx.listener({
                 let instance_id = instance_id.clone();
                 move |this, _, window, cx| {
@@ -1779,7 +1851,7 @@ impl AppView {
                 }
             }));
         MaterialDialog::new("qelvo-manage-panel")
-            .headline(format!("{} - {name}", t::MANAGE_MANAGE))
+            .headline(format!("{} - {name}", t!("manage.manage")))
             .content(
                 div()
                     .flex()
@@ -1789,12 +1861,14 @@ impl AppView {
                     .child(ui::divider())
                     .child(set_icon)
                     .child(icon_field)
-                    .child(ui::secondary("自定义启动命令只会执行你在此处明确填写的内容；整合包与主题包不会写入命令。")),
+                    .child(ui::secondary(t!(
+                        "overlays.custom_launch_commands_only_run_what"
+                    ))),
             )
             .action(
                 MaterialButton::new("manage-panel-close")
                     .variant(ButtonVariant::Text)
-                    .child(t::CLOSE)
+                    .child(t!("common.close"))
                     .on_click(cx.listener(|this, _, _, cx| {
                         this.ui.panel = None;
                         cx.notify();
@@ -1808,7 +1882,7 @@ impl AppView {
         if shots.is_empty() {
             body = body.child(ui::empty_state(
                 "screenshots-empty-panel",
-                t::SCREENSHOT_EMPTY,
+                t!("screenshots.empty"),
             ));
         }
         for (index, shot) in shots.iter().enumerate() {
@@ -1831,7 +1905,11 @@ impl AppView {
                             .flex()
                             .flex_col()
                             .child(div().text_size(rem(14.)).child(shot.name.clone()))
-                            .child(ui::secondary(format!("{} · {}", shot.date, ui::format_bytes(shot.size)))),
+                            .child(ui::secondary(format!(
+                                "{} · {}",
+                                shot.date,
+                                ui::format_bytes(shot.size)
+                            ))),
                     )
                     .child(
                         div()
@@ -1842,7 +1920,7 @@ impl AppView {
                                 MaterialButton::new(("shot-bg", index))
                                     .variant(ButtonVariant::Text)
                                     .button_size(ButtonSize::Small)
-                                    .child(t::SCREENSHOT_SET_AS_BG)
+                                    .child(t!("screenshots.set_as_bg"))
                                     .on_click(cx.listener(move |this, _, _, cx| {
                                         this.screenshot_background(&path_bg, cx);
                                     })),
@@ -1851,7 +1929,7 @@ impl AppView {
                                 MaterialButton::new(("shot-copy", index))
                                     .variant(ButtonVariant::Text)
                                     .button_size(ButtonSize::Small)
-                                    .child(t::SCREENSHOT_COPY)
+                                    .child(t!("screenshots.copy"))
                                     .on_click(cx.listener(move |this, _, _, cx| {
                                         this.copy_screenshot_file(&path_copy, cx);
                                     })),
@@ -1860,7 +1938,7 @@ impl AppView {
                                 MaterialButton::new(("shot-open", index))
                                     .variant(ButtonVariant::Text)
                                     .button_size(ButtonSize::Small)
-                                    .child(t::OPEN)
+                                    .child(t!("common.open"))
                                     .on_click(cx.listener(move |this, _, _, cx| {
                                         this.open_path_task(path.clone(), cx);
                                     })),
@@ -1870,14 +1948,19 @@ impl AppView {
                                     .variant(ButtonVariant::Text)
                                     .tone(ButtonTone::Danger)
                                     .button_size(ButtonSize::Small)
-                                    .child(t::DELETE)
+                                    .child(t!("common.delete"))
                                     .on_click(cx.listener(move |this, _, _, cx| {
                                         this.modal = Some(Modal::Confirm {
-                                            title: t::SCREENSHOT_DELETE.to_string(),
-                                            body: format!("确定删除截图 {}？文件会移入截图目录的 .qelvo-trash。", path_del.display()),
-                                            confirm_label: t::DELETE.to_string(),
+                                            title: t!("screenshots.delete").to_string(),
+                                            body: t!(
+                                                "overlays.delete_screenshot_the_file_will_be",
+                                                arg0 = (path_del.display())
+                                            ),
+                                            confirm_label: t!("common.delete").to_string(),
                                             danger: true,
-                                            action: ConfirmAction::DeleteScreenshot { path: path_del.clone() },
+                                            action: ConfirmAction::DeleteScreenshot {
+                                                path: path_del.clone(),
+                                            },
                                         });
                                         this.ui.panel = None;
                                         cx.notify();
@@ -1887,12 +1970,12 @@ impl AppView {
             );
         }
         MaterialDialog::new("qelvo-screenshots-panel")
-            .headline(t::SCREENSHOT_TITLE)
+            .headline(t!("manage.screenshots"))
             .content(body)
             .action(
                 MaterialButton::new("screenshots-close")
                     .variant(ButtonVariant::Text)
-                    .child(t::CLOSE)
+                    .child(t!("common.close"))
                     .on_click(cx.listener(|this, _, _, cx| {
                         this.ui.panel = None;
                         cx.notify();
@@ -1904,7 +1987,7 @@ impl AppView {
         let servers = self.servers.clone();
         let mut body = div().flex().flex_col().gap(rem(8.));
         if servers.is_empty() {
-            body = body.child(ui::empty_state("servers-empty-panel", t::SERVER_EMPTY));
+            body = body.child(ui::empty_state("servers-empty-panel", t!("servers.empty")));
         }
         for (index, server) in servers.iter().enumerate() {
             let ip = server.ip.clone();
@@ -1942,19 +2025,19 @@ impl AppView {
                                 MaterialButton::new(("server-copy-addr", index))
                                     .variant(ButtonVariant::Text)
                                     .button_size(ButtonSize::Small)
-                                    .child(t::SERVER_COPY_ADDRESS)
+                                    .child(t!("servers.copy_address"))
                                     .on_click(cx.listener(move |this, _, _, cx| {
                                         cx.write_to_clipboard(ClipboardItem::new_string(
                                             ip_copy.clone(),
                                         ));
-                                        this.set_status(t::COPIED, false, cx);
+                                        this.set_status(t!("status.copied"), false, cx);
                                     })),
                             )
                             .child(
                                 MaterialButton::new(("server-join", index))
                                     .variant(ButtonVariant::Text)
                                     .button_size(ButtonSize::Small)
-                                    .child(t::SERVER_DIRECT_JOIN)
+                                    .child(t!("servers.direct_join"))
                                     .on_click(cx.listener(move |this, _, _, cx| {
                                         let address = ip_join.clone();
                                         this.launch_with_server(address, cx);
@@ -1964,7 +2047,7 @@ impl AppView {
                                 MaterialButton::new(("server-edit", index))
                                     .variant(ButtonVariant::Text)
                                     .button_size(ButtonSize::Small)
-                                    .child(t::SERVER_EDIT)
+                                    .child(t!("servers.edit"))
                                     .on_click(cx.listener(move |this, _, window, cx| {
                                         let name = this
                                             .servers
@@ -1992,14 +2075,15 @@ impl AppView {
                                     .variant(ButtonVariant::Text)
                                     .tone(ButtonTone::Danger)
                                     .button_size(ButtonSize::Small)
-                                    .child(t::DELETE)
+                                    .child(t!("common.delete"))
                                     .on_click(cx.listener(move |this, _, _, cx| {
                                         this.modal = Some(Modal::Confirm {
-                                            title: t::SERVER_DELETED.to_string(),
-                                            body: format!(
-                                                "确定删除服务器 {ip}？servers.dat 会先备份。"
+                                            title: t!("status.server_deleted").to_string(),
+                                            body: t!(
+                                                "overlays.delete_server_servers_dat_will_be",
+                                                ip = (ip)
                                             ),
-                                            confirm_label: t::DELETE.to_string(),
+                                            confirm_label: t!("common.delete").to_string(),
                                             danger: true,
                                             action: ConfirmAction::DeleteServer { index },
                                         });
@@ -2013,7 +2097,7 @@ impl AppView {
         let add = MaterialButton::new("server-add")
             .variant(ButtonVariant::Filled)
             .icon(crate::app::symbol("add"))
-            .child(t::SERVER_ADD_EDIT)
+            .child(t!("servers.add_edit"))
             .on_click(cx.listener(|this, _, window, cx| {
                 this.inputs.clear("server_name", window, cx);
                 this.inputs.clear("server_address", window, cx);
@@ -2026,12 +2110,12 @@ impl AppView {
                 cx.notify();
             }));
         MaterialDialog::new("qelvo-servers-panel")
-            .headline(t::SERVER_TITLE)
+            .headline(t!("servers.title"))
             .content(div().flex().flex_col().gap(rem(10.)).child(body).child(add))
             .action(
                 MaterialButton::new("servers-close")
                     .variant(ButtonVariant::Text)
-                    .child(t::CLOSE)
+                    .child(t!("common.close"))
                     .on_click(cx.listener(|this, _, _, cx| {
                         this.ui.panel = None;
                         cx.notify();
@@ -2043,45 +2127,45 @@ impl AppView {
         let path_field = text_field(
             "nbt-path-field",
             self.inputs.entity("nbt_path"),
-            t::NBT_FILE_PH,
+            t!("nbt.file_ph"),
         );
         let tag_path_field = text_field(
             "nbt-tag-path-field",
             self.inputs.entity("nbt_tag_path"),
-            t::NBT_PATH,
+            t!("nbt.path"),
         );
         let tag_value_field = text_field(
             "nbt-tag-value-field",
             self.inputs.entity("nbt_tag_value"),
-            t::NBT_VALUE,
+            t!("nbt.value"),
         );
         let load = MaterialButton::new("nbt-load")
             .variant(ButtonVariant::Tonal)
-            .child(t::NBT_LOAD)
+            .child(t!("nbt.load"))
             .on_click(cx.listener(|this, _, _, cx| {
                 let path = this.inputs.text("nbt_path", cx);
                 if path.trim().is_empty() {
-                    this.ui.nbt_status = Some("请输入 NBT 文件路径".into());
-                    this.set_status("请输入 NBT 文件路径", true, cx);
+                    this.ui.nbt_status = Some(t!("overlays.enter_an_nbt_file_path"));
+                    this.set_status(t!("overlays.enter_an_nbt_file_path"), true, cx);
                     return;
                 }
                 let path = PathBuf::from(path.trim());
                 this.pending_refreshes += 1;
                 this.runtime.send(Command::LoadNbt { path });
                 this.kick_poll(cx);
-                this.set_status("正在读取 NBT 文件…", false, cx);
+                this.set_status(t!("overlays.reading_nbt_file"), false, cx);
             }));
         let save = MaterialButton::new("nbt-save")
             .variant(ButtonVariant::Filled)
             .disabled(self.ui.nbt_loaded.is_none())
-            .child(t::NBT_SAVE)
+            .child(t!("nbt.save"))
             .on_click(cx.listener(|this, _, _, cx| {
                 this.save_nbt_loaded(cx);
             }));
         let set_tag = MaterialButton::new("nbt-set-tag")
             .variant(ButtonVariant::Outlined)
             .disabled(self.ui.nbt_loaded.is_none())
-            .child(t::NBT_SET)
+            .child(t!("nbt.set"))
             .on_click(cx.listener(|this, _, _, cx| {
                 this.edit_nbt_tag(false, cx);
             }));
@@ -2089,7 +2173,7 @@ impl AppView {
             .variant(ButtonVariant::Outlined)
             .tone(ButtonTone::Danger)
             .disabled(self.ui.nbt_loaded.is_none())
-            .child(t::NBT_REMOVE)
+            .child(t!("nbt.remove"))
             .on_click(cx.listener(|this, _, _, cx| {
                 this.edit_nbt_tag(true, cx);
             }));
@@ -2119,16 +2203,16 @@ impl AppView {
                     .child(tree),
             );
         } else {
-            content = content.child(ui::empty_state("nbt-empty", t::NBT_EMPTY));
+            content = content.child(ui::empty_state("nbt-empty", t!("nbt.empty")));
         }
         MaterialDialog::new("qelvo-nbt-panel")
             .size(DialogSize::Large)
-            .headline(t::NBT_TITLE)
+            .headline(t!("nbt.title"))
             .content(content)
             .action(
                 MaterialButton::new("nbt-close")
                     .variant(ButtonVariant::Text)
-                    .child(t::CLOSE)
+                    .child(t!("common.close"))
                     .on_click(cx.listener(|this, _, _, cx| {
                         this.ui.panel = None;
                         cx.notify();
@@ -2180,16 +2264,19 @@ impl AppView {
                 }
                 let mut out = String::new();
                 if let Some(report) = crash {
-                    out.push_str(&format!("原因：{}\n", report.cause.title()));
-                    out.push_str(&format!("说明：{}\n", report.cause.explanation()));
-                    out.push_str(&format!("解决办法：{}\n", report.cause.solution()));
+                    out.push_str(&t!("overlays.cause", arg0 = (report.cause.title())));
+                    out.push_str(&t!(
+                        "overlays.explanation",
+                        arg0 = (report.cause.explanation())
+                    ));
+                    out.push_str(&t!("overlays.solution", arg0 = (report.cause.solution())));
                     if !report.matched_line.is_empty() {
-                        out.push_str(&format!("匹配行：{}\n", report.matched_line));
+                        out.push_str(&t!("overlays.matched_line", arg0 = (report.matched_line)));
                     }
-                    out.push_str("\n摘录：\n");
+                    out.push_str(&t!("overlays.excerpt"));
                     out.push_str(&report.excerpt.join("\n"));
                 }
-                out.push_str("\n\n完整日志（已打码）：\n");
+                out.push_str(&t!("overlays.full_log_redacted"));
                 out.push_str(&text);
                 let safe = qelvo_core::logs::redact_patterns(&out);
                 qelvo_core::hash::atomic_write(&target, safe.as_bytes())?;
@@ -2208,7 +2295,7 @@ impl AppView {
             tag: "export_logs".into(),
             task: Box::new(move || {
                 let Some(pid) = pid else {
-                    anyhow::bail!("游戏未在运行，无法导出线程栈");
+                    anyhow::bail!("{}", t!("overlays.the_game_is_not_running_cannot"));
                 };
                 if let Some(parent) = target.parent() {
                     std::fs::create_dir_all(parent)?;
@@ -2224,16 +2311,8 @@ impl AppView {
                     Ok(out) if out.status.success() => {
                         String::from_utf8_lossy(&out.stdout).into_owned()
                     }
-                    Ok(out) => format!(
-                        "无法获取线程栈（退出码 {:?}）：{}\n请确认 JDK 的 jstack/jcmd 在 PATH 中。\n\n{}",
-                        out.status.code(),
-                        String::from_utf8_lossy(&out.stderr),
-                        qelvo_core::logs::redact_patterns(&lines)
-                    ),
-                    Err(e) => format!(
-                        "无法运行 jstack/jcmd：{e}\n请安装 JDK 或将其加入 PATH。\n\n{}",
-                        qelvo_core::logs::redact_patterns(&lines)
-                    ),
+                    Ok(out) => t!("overlays.failed_to_get_thread_stack_exit", arg0 = (out.status.code()) : {:?}, arg1 = (String::from_utf8_lossy(&out.stderr)), arg2 = (qelvo_core::logs::redact_patterns(&lines))),
+                    Err(e) => t!("overlays.failed_to_run_jstack_jcmd_install", e = (e), arg0 = (qelvo_core::logs::redact_patterns(&lines))),
                 };
                 let safe = qelvo_core::logs::redact_patterns(&dump);
                 qelvo_core::hash::atomic_write(&target, safe.as_bytes())?;
@@ -2266,7 +2345,10 @@ impl AppView {
                     std::fs::copy(&path, &backup)?;
                 }
                 qelvo_core::nbt::write_nbt_file(&path, &tag, compression)?;
-                Ok(format!("NBT 已保存（已先备份）：{}", path.display()))
+                Ok(t!(
+                    "overlays.nbt_saved_backed_up_first",
+                    arg0 = (path.display())
+                ))
             }),
         });
         self.kick_poll(cx);
@@ -2284,7 +2366,10 @@ impl AppView {
             if qelvo_core::nbt::remove_path(&mut updated, &tag_path) {
                 Ok(())
             } else {
-                Err(anyhow::anyhow!("找不到标签路径 {tag_path}"))
+                Err(anyhow::anyhow!(
+                    "{}",
+                    t!("overlays.tag_path_not_found", tag_path = (tag_path))
+                ))
             }
         } else {
             let value = parse_tag_value(&value_text);
@@ -2293,13 +2378,15 @@ impl AppView {
         match result {
             Ok(()) => {
                 self.ui.nbt_loaded = Some((path.clone(), updated.clone()));
-                self.ui.nbt_status =
-                    Some(format!("标签已更新：{tag_path}（点击“保存修改”写入文件）"));
+                self.ui.nbt_status = Some(t!(
+                    "overlays.tag_updated_click_save_changes_to",
+                    tag_path = (tag_path)
+                ));
                 self.save_nbt_loaded(cx);
             }
             Err(e) => {
-                self.ui.nbt_status = Some(format!("{}：{e}", t::ERROR_PREFIX));
-                self.set_status(format!("{}：{e}", t::ERROR_PREFIX), true, cx);
+                self.ui.nbt_status = Some(t!("common.error_detail", error = (e)));
+                self.set_status(t!("common.error_detail", error = (e)), true, cx);
             }
         }
         cx.notify();
@@ -2352,7 +2439,11 @@ fn format_nbt_tree(tag: &qelvo_core::nbt::Tag, depth: usize) -> String {
                 out.push_str(&format!("{indent}  {}\n", format_nbt_tree(item, depth + 1)));
             }
             if items.len() > 100 {
-                out.push_str(&format!("{indent}  …（共 {} 项）\n", items.len()));
+                out.push_str(&t!(
+                    "overlays.items",
+                    indent = (indent),
+                    arg0 = (items.len())
+                ));
             }
             out.push_str(&format!("{indent}]"));
             out

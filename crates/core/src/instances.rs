@@ -19,11 +19,11 @@ pub enum IsolationMode {
 }
 
 impl IsolationMode {
-    pub fn label(self) -> &'static str {
+    pub fn label(self) -> String {
         match self {
-            Self::None => "不隔离",
-            Self::All => "全部隔离",
-            Self::ModdedOnly => "仅模组实例隔离",
+            Self::None => crate::t!("instances.isolation_none"),
+            Self::All => crate::t!("instances.isolation_all"),
+            Self::ModdedOnly => crate::t!("instances.isolation_modded_only"),
         }
     }
 }
@@ -68,17 +68,33 @@ pub enum LoaderKind {
 }
 
 impl LoaderKind {
-    pub fn label(self) -> &'static str {
+    pub fn label(self) -> String {
         match self {
-            Self::Vanilla => "原版",
-            Self::Forge => "Forge",
-            Self::NeoForge => "NeoForge",
-            Self::Fabric => "Fabric",
-            Self::Quilt => "Quilt",
-            Self::OptiFine => "OptiFine",
-            Self::LiteLoader => "LiteLoader",
-            Self::Cleanroom => "Cleanroom",
-            Self::LegacyFabric => "Legacy Fabric",
+            Self::Vanilla => crate::t!("core.vanilla"),
+            Self::Forge => "Forge".into(),
+            Self::NeoForge => "NeoForge".into(),
+            Self::Fabric => "Fabric".into(),
+            Self::Quilt => "Quilt".into(),
+            Self::OptiFine => "OptiFine".into(),
+            Self::LiteLoader => "LiteLoader".into(),
+            Self::Cleanroom => "Cleanroom".into(),
+            Self::LegacyFabric => "Legacy Fabric".into(),
+        }
+    }
+
+    /// Stable machine identifier used for profile ids and file formats. Never
+    /// localized; use [`Self::label`] for display.
+    pub fn id(self) -> &'static str {
+        match self {
+            Self::Vanilla => "vanilla",
+            Self::Forge => "forge",
+            Self::NeoForge => "neoforge",
+            Self::Fabric => "fabric",
+            Self::Quilt => "quilt",
+            Self::OptiFine => "optifine",
+            Self::LiteLoader => "liteloader",
+            Self::Cleanroom => "cleanroom",
+            Self::LegacyFabric => "legacyfabric",
         }
     }
 
@@ -115,13 +131,13 @@ pub enum PackFormat {
 }
 
 impl PackFormat {
-    pub fn label(self) -> &'static str {
+    pub fn label(self) -> String {
         match self {
-            Self::CurseForge => "CurseForge 整合包",
-            Self::Modrinth => "Modrinth 整合包",
-            Self::Mcbbs => "MCBBS 整合包",
-            Self::MultiMc => "MultiMC 实例",
-            Self::ServerAutoUpdate => "服务器自动更新",
+            Self::CurseForge => t!("core.instances.curseforge_modpack"),
+            Self::Modrinth => t!("core.instances.modrinth_modpack"),
+            Self::Mcbbs => t!("core.instances.mcbbs_modpack"),
+            Self::MultiMc => t!("core.instances.multimc_instance"),
+            Self::ServerAutoUpdate => t!("core.instances.server_auto_update"),
         }
     }
 }
@@ -251,7 +267,7 @@ impl InstanceStore {
         self.instances
             .iter_mut()
             .find(|i| i.id == id)
-            .context("找不到实例")
+            .context(t!("tasks.instance_not_found"))
     }
 
     pub fn add_folder(
@@ -261,7 +277,7 @@ impl InstanceStore {
         isolation: IsolationMode,
     ) -> Result<&GameFolder> {
         if name.trim().is_empty() {
-            bail!("游戏文件夹名称不能为空");
+            bail!("{}", t!("core.instances.game_folder_name_cannot_be_empty"));
         }
         let root = if root.is_absolute() {
             root
@@ -269,7 +285,7 @@ impl InstanceStore {
             std::env::current_dir()?.join(root)
         };
         if self.folders.iter().any(|f| f.root == root) {
-            bail!("该游戏文件夹已经添加");
+            bail!("{}", t!("core.instances.this_game_folder_has_already_been"));
         }
         std::fs::create_dir_all(root.join("versions"))?;
         let mut folder = GameFolder::new(name.trim(), root);
@@ -291,17 +307,20 @@ impl InstanceStore {
 
     pub fn add_instance(&mut self, instance: Instance) -> Result<String> {
         if instance.name.trim().is_empty() {
-            bail!("实例名称不能为空");
+            bail!("{}", t!("core.instances.instance_name_cannot_be_empty"));
         }
         if self.folder(&instance.folder_id).is_none() {
-            bail!("实例所属的游戏文件夹不存在");
+            bail!("{}", t!("core.instances.the_instance_s_game_folder_does"));
         }
         if self
             .instances
             .iter()
             .any(|i| i.folder_id == instance.folder_id && i.name == instance.name)
         {
-            bail!("同一游戏文件夹中已存在同名实例");
+            bail!(
+                "{}",
+                t!("core.instances.an_instance_with_that_name_already")
+            );
         }
         let id = instance.id.clone();
         self.instances.push(instance);
@@ -311,15 +330,22 @@ impl InstanceStore {
     pub fn rename_instance(&mut self, id: &str, new_name: &str) -> Result<()> {
         let new_name = new_name.trim();
         if new_name.is_empty() {
-            bail!("实例名称不能为空");
+            bail!("{}", t!("core.instances.instance_name_cannot_be_empty"));
         }
-        let folder_id = self.instance(id).context("找不到实例")?.folder_id.clone();
+        let folder_id = self
+            .instance(id)
+            .context(t!("tasks.instance_not_found"))?
+            .folder_id
+            .clone();
         if self
             .instances
             .iter()
             .any(|i| i.id != id && i.folder_id == folder_id && i.name == new_name)
         {
-            bail!("同一游戏文件夹中已存在同名实例");
+            bail!(
+                "{}",
+                t!("core.instances.an_instance_with_that_name_already")
+            );
         }
         self.instance_mut(id)?.name = new_name.to_string();
         Ok(())
@@ -327,21 +353,27 @@ impl InstanceStore {
 
     /// Duplicate an instance record and its isolated game directory if any.
     pub fn copy_instance(&mut self, id: &str, new_name: &str) -> Result<String> {
-        let source = self.instance(id).context("找不到实例")?.clone();
+        let source = self
+            .instance(id)
+            .context(t!("tasks.instance_not_found"))?
+            .clone();
         let folder = self
             .folder(&source.folder_id)
-            .context("找不到游戏文件夹")?
+            .context(t!("tasks.game_folder_not_found"))?
             .clone();
         let trimmed = new_name.trim();
         if trimmed.is_empty() {
-            bail!("新实例名称不能为空");
+            bail!("{}", t!("core.instances.new_instance_name_cannot_be_empty"));
         }
         if self
             .instances
             .iter()
             .any(|i| i.folder_id == source.folder_id && i.name == trimmed)
         {
-            bail!("同一游戏文件夹中已存在同名实例");
+            bail!(
+                "{}",
+                t!("core.instances.an_instance_with_that_name_already")
+            );
         }
         let mut copy = source.clone();
         let mut next_id = format!("instance-{}", now_millis());
@@ -384,10 +416,13 @@ impl InstanceStore {
     /// Delete an instance record. Returns the list of paths that were moved to
     /// the trash folder inside the game folder (`<root>/.qelvo-trash`).
     pub fn delete_instance(&mut self, id: &str, remove_files: bool) -> Result<Vec<PathBuf>> {
-        let instance = self.instance(id).context("找不到实例")?.clone();
+        let instance = self
+            .instance(id)
+            .context(t!("tasks.instance_not_found"))?
+            .clone();
         let folder = self
             .folder(&instance.folder_id)
-            .context("找不到游戏文件夹")?
+            .context(t!("tasks.game_folder_not_found"))?
             .clone();
         self.instances.retain(|i| i.id != id);
         let mut moved = Vec::new();
@@ -421,19 +456,24 @@ impl InstanceStore {
         script: &str,
         windows: bool,
     ) -> Result<PathBuf> {
-        let instance = self.instance(instance_id).context("找不到实例")?;
+        let instance = self
+            .instance(instance_id)
+            .context(t!("tasks.instance_not_found"))?;
         let folder = self
             .folder(&instance.folder_id)
-            .context("找不到游戏文件夹")?;
+            .context(t!("tasks.game_folder_not_found"))?;
         let dir = instance.game_dir(folder);
         std::fs::create_dir_all(&dir)?;
         let path = dir.join(if windows {
-            "启动游戏.bat"
+            t!("core.instances.launch_game_bat")
         } else {
-            "启动游戏.sh"
+            t!("core.instances.launch_game_sh")
         });
         if !path.starts_with(&folder.root) {
-            bail!("启动脚本路径越出了游戏文件夹");
+            bail!(
+                "{}",
+                t!("core.instances.launch_script_path_escapes_the_game")
+            );
         }
         atomic_write(&path, script.as_bytes())?;
         #[cfg(unix)]
@@ -448,10 +488,12 @@ impl InstanceStore {
 
     /// Clean log files (`logs/` and crash reports) for an instance.
     pub fn clean_logs(&self, instance_id: &str) -> Result<usize> {
-        let instance = self.instance(instance_id).context("找不到实例")?;
+        let instance = self
+            .instance(instance_id)
+            .context(t!("tasks.instance_not_found"))?;
         let folder = self
             .folder(&instance.folder_id)
-            .context("找不到游戏文件夹")?;
+            .context(t!("tasks.game_folder_not_found"))?;
         let game_dir = instance.game_dir(folder);
         let mut removed = 0usize;
         let logs = game_dir.join("logs");
@@ -483,14 +525,21 @@ impl InstanceStore {
 
     /// Import an existing version folder from disk as an instance.
     pub fn import_version_dir(&mut self, folder_id: &str, version_id: &str) -> Result<String> {
-        let folder = self.folder(folder_id).context("找不到游戏文件夹")?.clone();
+        let folder = self
+            .folder(folder_id)
+            .context(t!("tasks.game_folder_not_found"))?
+            .clone();
         let rel = safe_relative_path(version_id)?;
         let json_path = safe_join(
             &folder.versions_dir(),
             &format!("{}/{version_id}.json", rel.to_string_lossy()),
         )?;
-        let bytes = std::fs::read(&json_path)
-            .with_context(|| format!("找不到版本 JSON：{}", json_path.display()))?;
+        let bytes = std::fs::read(&json_path).with_context(|| {
+            t!(
+                "core.instances.version_json_not_found",
+                arg0 = (json_path.display())
+            )
+        })?;
         let value: serde_json::Value = serde_json::from_slice(&bytes)?;
         let base = value
             .get("inheritsFrom")
@@ -583,7 +632,13 @@ fn move_to_trash(source: &Path, root: &Path, label: &str) -> Result<PathBuf> {
 /// Recursively copy a directory while refusing symlinks and unsafe entries.
 pub fn copy_dir_safe(source: &Path, dest: &Path) -> Result<()> {
     if !source.is_dir() {
-        bail!("源目录不存在：{}", source.display());
+        bail!(
+            "{}",
+            t!(
+                "core.instances.source_directory_does_not_exist",
+                arg0 = (source.display())
+            )
+        );
     }
     std::fs::create_dir_all(dest)?;
     for entry in std::fs::read_dir(source)? {

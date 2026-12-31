@@ -2,10 +2,16 @@
 //! loader installation, schematic organisation and shared content management.
 
 use crate::app::{AppView, ConfirmAction, Modal, OverlayPanel};
-use crate::i18n as t;
+use crate::components::{
+    ItemRow, SettingOption, dropdown_row, dropdown_row_with_extra, expandable_row,
+    expandable_row_with_extra, leading_icon, raw_tile, section_group, section_rows,
+    toggle_settings_open,
+};
 use crate::nav::*;
 use crate::pages::{scroll_page, text_field};
 use crate::runtime::Command;
+use crate::t;
+use crate::theme::{self, *};
 use crate::ui;
 use gpui_kit::gpui::prelude::*;
 use gpui_kit::gpui::*;
@@ -60,57 +66,39 @@ pub fn parse_env(text: &str) -> BTreeMap<String, String> {
     map
 }
 
-pub fn visibility_label(v: LauncherVisibility) -> &'static str {
+pub fn visibility_label(v: LauncherVisibility) -> String {
     match v {
-        LauncherVisibility::KeepOpen => "保持打开",
-        LauncherVisibility::Minimize => "最小化",
-        LauncherVisibility::Hide => "隐藏",
-        LauncherVisibility::Close => "关闭启动器",
+        LauncherVisibility::KeepOpen => t!("manage.keep_open"),
+        LauncherVisibility::Minimize => t!("common.minimize"),
+        LauncherVisibility::Hide => t!("manage.hide"),
+        LauncherVisibility::Close => t!("manage.close_launcher"),
     }
 }
 
-pub fn window_mode_label(m: WindowMode) -> &'static str {
+pub fn window_mode_label(m: WindowMode) -> String {
     match m {
-        WindowMode::Windowed => "窗口",
-        WindowMode::Borderless => "无边框",
-        WindowMode::Fullscreen => "全屏",
+        WindowMode::Windowed => t!("manage.window"),
+        WindowMode::Borderless => t!("manage.borderless"),
+        WindowMode::Fullscreen => t!("manage.fullscreen"),
     }
 }
 
-pub fn priority_label(p: ProcessPriority) -> &'static str {
+pub fn priority_label(p: ProcessPriority) -> String {
     match p {
-        ProcessPriority::Low => "低",
-        ProcessPriority::BelowNormal => "低于正常",
-        ProcessPriority::Normal => "正常",
-        ProcessPriority::AboveNormal => "高于正常",
-        ProcessPriority::High => "高",
+        ProcessPriority::Low => t!("manage.low"),
+        ProcessPriority::BelowNormal => t!("manage.below_normal"),
+        ProcessPriority::Normal => t!("manage.normal"),
+        ProcessPriority::AboveNormal => t!("manage.above_normal"),
+        ProcessPriority::High => t!("manage.high"),
     }
 }
 
-pub fn graphics_label(g: GraphicsApi) -> &'static str {
+pub fn graphics_label(g: GraphicsApi) -> String {
     match g {
-        GraphicsApi::Auto => "自动",
-        GraphicsApi::OpenGl => "OpenGL",
-        GraphicsApi::Vulkan => "Vulkan",
+        GraphicsApi::Auto => t!("manage.memory_auto"),
+        GraphicsApi::OpenGl => "OpenGL".to_string(),
+        GraphicsApi::Vulkan => "Vulkan".to_string(),
     }
-}
-
-pub fn choice_chip(
-    id: impl Into<ElementId>,
-    label: impl Into<SharedString>,
-    selected: bool,
-) -> FilterChip {
-    FilterChip::new(id, label).selected(selected)
-}
-
-/// Shared chip row helper used by both instance overrides and global presets.
-pub fn chip_row(children: Vec<AnyElement>) -> Div {
-    div()
-        .flex()
-        .items_center()
-        .gap(rem(6.))
-        .flex_wrap()
-        .children(children)
 }
 
 impl AppView {
@@ -368,6 +356,77 @@ impl AppView {
                         prefill.push(("game_renderer", resolved.graphics.renderer.clone()));
                     }
                 }
+                "allow_auto_agent" => {
+                    o.allow_auto_agent = enable.then_some(resolved.allow_auto_agent);
+                }
+                "disable_auto_game_options" => {
+                    o.disable_auto_game_options =
+                        enable.then_some(resolved.disable_auto_game_options);
+                }
+                "not_use_javaw" => {
+                    o.not_use_javaw = enable.then_some(resolved.not_use_javaw);
+                }
+                "no_jvm_args" => {
+                    o.no_jvm_args = enable.then_some(resolved.no_jvm_args);
+                }
+                "no_optimizing_jvm_args" => {
+                    o.no_optimizing_jvm_args = enable.then_some(resolved.no_optimizing_jvm_args);
+                }
+                "not_check_jvm" => {
+                    o.not_check_jvm = enable.then_some(resolved.not_check_jvm);
+                }
+                "memory_limits" => {
+                    if enable {
+                        o.min_memory_mb = Some(resolved.min_memory_mb);
+                        o.metaspace_mb = Some(resolved.metaspace_mb);
+                        prefill.push((
+                            "game_min_memory",
+                            resolved
+                                .min_memory_mb
+                                .map(|v| v.to_string())
+                                .unwrap_or_default(),
+                        ));
+                        prefill.push((
+                            "game_metaspace",
+                            resolved
+                                .metaspace_mb
+                                .map(|v| v.to_string())
+                                .unwrap_or_default(),
+                        ));
+                    } else {
+                        o.min_memory_mb = None;
+                        o.metaspace_mb = None;
+                    }
+                }
+                "use_custom_natives_dir" => {
+                    o.use_custom_natives_dir = enable.then_some(resolved.use_custom_natives_dir);
+                }
+                "natives_directory" => {
+                    o.natives_directory = if enable {
+                        Some(resolved.natives_directory.clone())
+                    } else {
+                        None
+                    };
+                    if enable {
+                        prefill.push((
+                            "game_natives_dir",
+                            resolved
+                                .natives_directory
+                                .as_ref()
+                                .map(|p| p.to_string_lossy().into_owned())
+                                .unwrap_or_default(),
+                        ));
+                    }
+                }
+                "not_patch_natives" => {
+                    o.not_patch_natives = enable.then_some(resolved.not_patch_natives);
+                }
+                "use_native_glfw" => {
+                    o.use_native_glfw = enable.then_some(resolved.use_native_glfw);
+                }
+                "use_native_openal" => {
+                    o.use_native_openal = enable.then_some(resolved.use_native_openal);
+                }
                 _ => {}
             }
         }
@@ -395,6 +454,9 @@ impl AppView {
         let run_path = self.inputs.text("game_run_path", cx);
         let renderer = self.inputs.text("game_renderer", cx);
         let quick = self.inputs.text("game_quick_play", cx);
+        let min_memory = self.inputs.text("game_min_memory", cx);
+        let metaspace = self.inputs.text("game_metaspace", cx);
+        let natives = self.inputs.text("game_natives_dir", cx);
         let mut error: Option<String> = None;
         let mut updated: Option<GameSettingsPartial> = None;
         if let Ok(target) = self.store.instance_mut(&instance.id) {
@@ -402,19 +464,19 @@ impl AppView {
             if let Some(MemorySetting::Manual(_mb)) = o.memory {
                 match memory_text.trim().parse::<u32>() {
                     Ok(v) if v >= 256 => o.memory = Some(MemorySetting::Manual(v)),
-                    _ => error = Some("内存必须是 ≥256 的整数（MiB）".into()),
+                    _ => error = Some(t!("manage.memory_must_be_an_integer_256")),
                 }
             }
             if let Some(w) = o.window.as_mut() {
                 if let Ok(v) = width_text.trim().parse::<u32>() {
                     w.width = v.max(320);
                 } else {
-                    error = Some("窗口宽度必须是整数".into());
+                    error = Some(t!("manage.window_width_must_be_an_integer"));
                 }
                 if let Ok(v) = height_text.trim().parse::<u32>() {
                     w.height = v.max(240);
                 } else {
-                    error = Some("窗口高度必须是整数".into());
+                    error = Some(t!("manage.window_height_must_be_an_integer"));
                 }
             }
             if o.language.is_some() {
@@ -474,8 +536,39 @@ impl AppView {
                 } else if let Some(value) = text.strip_prefix("r:") {
                     o.quick_play = Some(Some(QuickPlayConfig::Realms(value.trim().to_string())));
                 } else {
-                    error = Some("快速游玩格式：s:世界名 / m:服务器地址 / r:RealmID".into());
+                    error = Some(t!("manage.quick_play_format_s_world_name"));
                 }
+            }
+            let parse_optional_mb = |text: &str, out: &mut Option<String>| -> Option<Option<u32>> {
+                let trimmed = text.trim();
+                if trimmed.is_empty() {
+                    return Some(None);
+                }
+                match trimmed.parse::<u32>() {
+                    Ok(v) if v <= 1_048_576 => Some(Some(v)),
+                    _ => {
+                        *out = Some(t!("game_settings.optional_memory_invalid").to_string());
+                        None
+                    }
+                }
+            };
+            if o.min_memory_mb.is_some()
+                && let Some(v) = parse_optional_mb(&min_memory, &mut error)
+            {
+                o.min_memory_mb = Some(v);
+            }
+            if o.metaspace_mb.is_some()
+                && let Some(v) = parse_optional_mb(&metaspace, &mut error)
+            {
+                o.metaspace_mb = Some(v);
+            }
+            if o.natives_directory.is_some() {
+                let trimmed = natives.trim();
+                o.natives_directory = Some(if trimmed.is_empty() {
+                    None
+                } else {
+                    Some(PathBuf::from(trimmed))
+                });
             }
             updated = Some(o.clone());
         }
@@ -485,7 +578,7 @@ impl AppView {
         }
         let _ = updated;
         self.save_store(cx);
-        self.set_status("实例设置已保存", false, cx);
+        self.set_status(t!("manage.instance_settings_saved"), false, cx);
         cx.notify();
     }
 
@@ -500,9 +593,9 @@ impl AppView {
             .variant(ButtonVariant::Text)
             .button_size(ButtonSize::Small)
             .child(if enabled {
-                t::MANAGE_OVERRIDDEN
+                t!("manage.overridden")
             } else {
-                t::MANAGE_INHERIT_PRESET
+                t!("manage.inherit_preset")
             })
             .on_click(cx.listener(move |this, _, window, cx| {
                 this.toggle_instance_override(field, !enabled, window, cx);
@@ -516,7 +609,7 @@ impl AppView {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let Some(instance) = self.selected_instance().cloned() else {
-            return self.manage_empty(cx, "还没有选择实例。请先在“实例列表”中创建或选择一个实例。");
+            return self.manage_empty(cx, &t!("manage.no_instance_selected_create_or_select"));
         };
         let o = instance.overrides.clone();
         let resolved = self
@@ -527,660 +620,829 @@ impl AppView {
             .active_preset()
             .map(|p| p.name.clone())
             .unwrap_or_default();
+        let java_installations = self.settings.java_installations.clone();
         let overridden_labels = o.overridden_fields();
-
-        let mut column = div().flex().flex_col().gap(rem(16.)).w_full();
-        column = column.child(ui::page_header(
-            format!("{} - {}", t::MANAGE_GAME_SETTINGS, instance.name),
-            Some(
-                "每个字段可以继承全局预设，也可以为当前实例单独覆盖。未覆盖字段实时跟随当前预设。",
-            ),
-        ));
-        let mut head = ui::card("manage-gs-head")
-            .p(rem(16.))
-            .flex()
-            .flex_col()
-            .gap(rem(8.));
-        head = head
-            .child(ui::stat_row("当前继承的全局预设", preset_name))
-            .child(ui::stat_row(
-                "实例覆盖项",
-                if overridden_labels.is_empty() {
-                    "无".to_string()
-                } else {
-                    overridden_labels.join("、")
-                },
-            ))
-            .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap(rem(8.))
-                    .flex_wrap()
-                    .child(
-                        MaterialButton::new("manage-gs-save")
-                            .variant(ButtonVariant::Filled)
-                            .icon(crate::app::symbol("save"))
-                            .child(t::SAVE)
-                            .on_click(
-                                cx.listener(|this, _, _, cx| this.save_instance_overrides(cx)),
-                            ),
-                    )
-                    .child(
-                        MaterialButton::new("manage-gs-global")
-                            .variant(ButtonVariant::Tonal)
-                            .child(t::SETTINGS_GLOBAL_GAME)
-                            .on_click(cx.listener(|this, _, _, cx| {
-                                this.navigate(Page::Settings(SettingsTab::GlobalGame), cx);
-                            })),
-                    )
-                    .child(ui::secondary(t::MANAGE_OVERRIDE_HINT)),
-            );
-        column = column.child(head);
-
-        // ---- Java & memory ----
-        let mut basic = ui::card("manage-gs-basic")
-            .p(rem(16.))
-            .flex()
-            .flex_col()
-            .gap(rem(8.));
-        basic = basic.child(ui::section_title(t::MANAGE_JAVA));
-        let mut java_chips: Vec<AnyElement> = Vec::new();
-        let auto_selected =
-            matches!(resolved.java_selection, JavaSelection::Auto) && !o.java_selection.is_some();
-        let java_auto_sel = matches!(resolved.java_selection, JavaSelection::Auto);
-        java_chips.push(
-            choice_chip("manage-gs-java-auto", t::MANAGE_JAVA_AUTO, java_auto_sel)
-                .on_toggle(cx.listener(|this, _, _, cx| {
-                    if let Some(inst) = this.selected_instance().cloned() {
-                        if let Ok(target) = this.store.instance_mut(&inst.id) {
-                            target.overrides.java_selection = Some(JavaSelection::Auto);
-                        }
-                        this.save_store(cx);
-                        cx.notify();
-                    }
-                }))
-                .into_any_element(),
+        let auto_mb = qelvo_core::settings::default_auto_memory_mb(
+            qelvo_core::settings::total_system_memory_mb(),
         );
-        for (index, java) in self.settings.java_installations.iter().enumerate() {
-            let path = java.path.clone();
-            let selected =
-                matches!(&resolved.java_selection, JavaSelection::Manual(p) if p == &java.path);
-            let label = format!("Java {} · {}", java.major_version, java.vendor);
-            java_chips.push(
-                choice_chip(("manage-gs-java", index), label, selected)
-                    .on_toggle(cx.listener(move |this, _, _, cx| {
-                        if let Some(inst) = this.selected_instance().cloned() {
-                            if let Ok(target) = this.store.instance_mut(&inst.id) {
-                                target.overrides.java_selection =
-                                    Some(JavaSelection::Manual(path.clone()));
-                            }
-                            this.save_store(cx);
-                            cx.notify();
-                        }
-                    }))
-                    .into_any_element(),
-            );
-        }
-        let _ = auto_selected;
-        basic = basic.child(
+        let total_mb = qelvo_core::settings::total_system_memory_mb();
+
+        let mut column = div().flex().flex_col().gap(rem(theme::GROUP_GAP)).w_full();
+
+        // ---- Header ----
+        let head = raw_tile(
+            "manage-gs-head",
             div()
                 .flex()
-                .items_center()
-                .justify_between()
-                .gap(rem(8.))
-                .flex_wrap()
-                .child(chip_row(java_chips))
-                .child(self.override_toggle_button(
-                    "manage-gs-java-override",
-                    o.java_selection.is_some(),
-                    "java_selection",
-                    cx,
-                )),
-        );
-
-        // Memory
-        let memory_manual = matches!(o.memory, Some(MemorySetting::Manual(_)));
-        let effective_manual = matches!(resolved.memory, MemorySetting::Manual(_));
-        let mut memory_chips: Vec<AnyElement> = Vec::new();
-        memory_chips.push(
-            choice_chip(
-                "manage-gs-mem-auto",
-                t::MANAGE_MEMORY_AUTO,
-                !effective_manual,
-            )
-            .on_toggle(cx.listener(|this, _, _, cx| {
-                if let Some(inst) = this.selected_instance().cloned() {
-                    if let Ok(target) = this.store.instance_mut(&inst.id) {
-                        target.overrides.memory = Some(MemorySetting::Auto);
-                    }
-                    this.save_store(cx);
-                    cx.notify();
-                }
-            }))
-            .into_any_element(),
-        );
-        memory_chips.push(
-            choice_chip(
-                "manage-gs-mem-manual",
-                t::MANAGE_MEMORY_MANUAL,
-                effective_manual,
-            )
-            .on_toggle(cx.listener(|this, _, window, cx| {
-                let mb = this.inputs.text("game_memory_mb", cx);
-                let value = mb.trim().parse::<u32>().unwrap_or_else(|_| {
-                    qelvo_core::settings::default_auto_memory_mb(
-                        qelvo_core::settings::total_system_memory_mb(),
-                    )
-                });
-                if let Some(inst) = this.selected_instance().cloned() {
-                    if let Ok(target) = this.store.instance_mut(&inst.id) {
-                        target.overrides.memory = Some(MemorySetting::Manual(value));
-                    }
-                    this.inputs
-                        .set("game_memory_mb", value.to_string(), window, cx);
-                    this.save_store(cx);
-                    cx.notify();
-                }
-            }))
-            .into_any_element(),
-        );
-        let manual_value = match resolved.memory {
-            MemorySetting::Manual(mb) => mb.to_string(),
-            MemorySetting::Auto => String::new(),
-        };
-        let _ = memory_manual;
-        basic = basic
-            .child(
-                div()
-                    .flex()
-                    .items_end()
-                    .gap(rem(8.))
-                    .flex_wrap()
-                    .child(chip_row(memory_chips))
-                    .child(div().w(px(160.)).child(text_field(
-                        "manage-gs-mem-field",
-                        self.inputs.entity("game_memory_mb"),
-                        t::MANAGE_MEMORY_MB,
-                    )))
-                    .child(ui::secondary(format!(
-                        "自动内存约为 {} MiB（本机共 {} MiB）",
-                        qelvo_core::settings::default_auto_memory_mb(
-                            qelvo_core::settings::total_system_memory_mb()
-                        ),
-                        qelvo_core::settings::total_system_memory_mb()
-                    )))
-                    .when(!manual_value.is_empty(), |d| {
-                        d.child(ui::secondary(format!("当前：{manual_value} MiB")))
-                    }),
-            )
-            .child(
-                div()
-                    .flex()
-                    .justify_end()
-                    .child(self.override_toggle_button(
-                        "manage-gs-memory-override",
-                        o.memory.is_some(),
-                        "memory",
-                        cx,
-                    )),
-            );
-        column = column.child(basic);
-
-        // ---- Window / visibility / language ----
-        let mut window_card = ui::card("manage-gs-window")
-            .p(rem(16.))
-            .flex()
-            .flex_col()
-            .gap(rem(8.));
-        window_card = window_card.child(ui::section_title(t::MANAGE_WINDOW));
-        let mut mode_chips: Vec<AnyElement> = Vec::new();
-        for (i, mode) in [
-            WindowMode::Windowed,
-            WindowMode::Borderless,
-            WindowMode::Fullscreen,
-        ]
-        .into_iter()
-        .enumerate()
-        {
-            mode_chips.push(
-                choice_chip(
-                    ("manage-gs-wmode", i),
-                    window_mode_label(mode),
-                    resolved.window.mode == mode,
+                .flex_col()
+                .gap(rem(theme::SP8))
+                .w_full()
+                .child(
+                    div()
+                        .flex()
+                        .flex_col()
+                        .gap(rem(2.))
+                        .child(ui::styled(
+                            LABEL_MEDIUM,
+                            ColorRole::ON_SURFACE_VARIANT,
+                            t!("manage.currently_inherited_global_preset"),
+                        ))
+                        .child(ui::styled(BODY_LARGE, ColorRole::ON_SURFACE, preset_name)),
                 )
-                .on_toggle(cx.listener(move |this, _, _, cx| {
-                    if let Some(inst) = this.selected_instance().cloned() {
-                        if let Ok(target) = this.store.instance_mut(&inst.id) {
-                            let mut w = target.overrides.window.clone().unwrap_or_else(|| {
-                                this.settings
-                                    .resolve_game_settings(
-                                        &this.settings.active_preset_id,
-                                        &target.overrides,
-                                    )
-                                    .window
-                            });
-                            w.mode = mode;
-                            target.overrides.window = Some(w);
-                        }
-                        this.save_store(cx);
-                        cx.notify();
-                    }
-                }))
-                .into_any_element(),
-            );
-        }
-        window_card = window_card
-            .child(
-                div()
-                    .flex()
-                    .items_end()
-                    .gap(rem(8.))
-                    .flex_wrap()
-                    .child(chip_row(mode_chips))
-                    .child(div().w(px(120.)).child(text_field(
-                        "manage-gs-w",
-                        self.inputs.entity("game_window_w"),
-                        "宽",
-                    )))
-                    .child(div().w(px(120.)).child(text_field(
-                        "manage-gs-h",
-                        self.inputs.entity("game_window_h"),
-                        "高",
-                    )))
-                    .when(o.window.is_none(), |d| {
-                        d.child(ui::secondary(format!(
-                            "继承：{}×{}",
-                            resolved.window.width, resolved.window.height
-                        )))
-                    }),
-            )
-            .child(
-                div()
-                    .flex()
-                    .justify_end()
-                    .child(self.override_toggle_button(
-                        "manage-gs-window-override",
-                        o.window.is_some(),
-                        "window",
-                        cx,
-                    )),
-            );
-
-        // visibility chips
-        let mut vis_chips: Vec<AnyElement> = Vec::new();
-        for (i, vis) in [
-            LauncherVisibility::KeepOpen,
-            LauncherVisibility::Minimize,
-            LauncherVisibility::Hide,
-            LauncherVisibility::Close,
-        ]
-        .into_iter()
-        .enumerate()
-        {
-            vis_chips.push(
-                choice_chip(
-                    ("manage-gs-vis", i),
-                    visibility_label(vis),
-                    resolved.launcher_visibility == vis,
+                .child(
+                    div()
+                        .flex()
+                        .flex_col()
+                        .gap(rem(2.))
+                        .child(ui::styled(
+                            LABEL_MEDIUM,
+                            ColorRole::ON_SURFACE_VARIANT,
+                            t!("manage.instance_overrides"),
+                        ))
+                        .child(ui::styled(
+                            BODY_MEDIUM,
+                            ColorRole::ON_SURFACE_VARIANT,
+                            if overridden_labels.is_empty() {
+                                t!("common.none")
+                            } else {
+                                overridden_labels.join(&t!("common.list_separator"))
+                            },
+                        )),
                 )
-                .on_toggle(cx.listener(move |this, _, _, cx| {
-                    if let Some(inst) = this.selected_instance().cloned() {
-                        if let Ok(target) = this.store.instance_mut(&inst.id) {
-                            target.overrides.launcher_visibility = Some(vis);
-                        }
-                        this.save_store(cx);
-                        cx.notify();
-                    }
-                }))
-                .into_any_element(),
-            );
-        }
-        window_card = window_card.child(
-            div()
-                .flex()
-                .items_center()
-                .justify_between()
-                .gap(rem(8.))
-                .flex_wrap()
                 .child(
                     div()
                         .flex()
                         .items_center()
                         .gap(rem(8.))
                         .flex_wrap()
-                        .child(ui::label(t::MANAGE_VISIBILITY))
-                        .child(chip_row(vis_chips)),
-                )
-                .child(self.override_toggle_button(
-                    "manage-gs-vis-override",
-                    o.launcher_visibility.is_some(),
-                    "launcher_visibility",
-                    cx,
-                )),
+                        .child(
+                            MaterialButton::new("manage-gs-save")
+                                .variant(ButtonVariant::Filled)
+                                .button_size(ButtonSize::Small)
+                                .icon(crate::app::symbol("save"))
+                                .child(t!("common.save"))
+                                .on_click(
+                                    cx.listener(|this, _, _, cx| this.save_instance_overrides(cx)),
+                                ),
+                        )
+                        .child(
+                            MaterialButton::new("manage-gs-global")
+                                .variant(ButtonVariant::Tonal)
+                                .button_size(ButtonSize::Small)
+                                .child(t!("instances.global_settings"))
+                                .on_click(cx.listener(|this, _, _, cx| {
+                                    this.navigate(Page::Settings(SettingsTab::GlobalGame), cx);
+                                })),
+                        )
+                        .child(ui::secondary(t!("manage.override_hint"))),
+                ),
         );
+        column = column.child(section_group(t!("manage.instance_overrides"), vec![head]));
 
-        // language
-        window_card = window_card.child(
-            div()
-                .flex()
-                .items_end()
-                .gap(rem(8.))
-                .flex_wrap()
-                .child(div().w(px(220.)).child(text_field(
+        // ---- Java ----
+        let java_open = self.ui.settings_open.as_deref() == Some("manage-gs-java");
+        let java_value = match &resolved.java_selection {
+            JavaSelection::Auto => t!("manage.java_auto"),
+            JavaSelection::Manual(path) => java_installations
+                .iter()
+                .find(|java| &java.path == path)
+                .map(|java| {
+                    t!(
+                        "settings.java_chip",
+                        major = (java.major_version),
+                        vendor = (java.vendor)
+                    )
+                })
+                .unwrap_or_else(|| t!("manage.java_auto")),
+        };
+        let mut java_options = vec![SettingOption::new(
+            t!("manage.java_auto"),
+            matches!(resolved.java_selection, JavaSelection::Auto),
+            cx.listener(|this, _, _, cx| {
+                if let Some(inst) = this.selected_instance().cloned() {
+                    if let Ok(target) = this.store.instance_mut(&inst.id) {
+                        target.overrides.java_selection = Some(JavaSelection::Auto);
+                    }
+                    this.ui.settings_open = None;
+                    this.save_store(cx);
+                    cx.notify();
+                }
+            }),
+        )];
+        for java in &java_installations {
+            let path = java.path.clone();
+            let selected =
+                matches!(&resolved.java_selection, JavaSelection::Manual(p) if p == &java.path);
+            let label = t!(
+                "settings.java_chip",
+                major = (java.major_version),
+                vendor = (java.vendor)
+            );
+            java_options.push(SettingOption::new(
+                label,
+                selected,
+                cx.listener(move |this, _, _, cx| {
+                    if let Some(inst) = this.selected_instance().cloned() {
+                        if let Ok(target) = this.store.instance_mut(&inst.id) {
+                            target.overrides.java_selection =
+                                Some(JavaSelection::Manual(path.clone()));
+                        }
+                        this.ui.settings_open = None;
+                        this.save_store(cx);
+                        cx.notify();
+                    }
+                }),
+            ));
+        }
+        let java_extra = self.override_toggle_button(
+            "manage-gs-java-override",
+            o.java_selection.is_some(),
+            "java_selection",
+            cx,
+        );
+        column = column.child(section_group(
+            t!("manage.java"),
+            vec![dropdown_row_with_extra(
+                "manage-gs-java",
+                Some("coffee"),
+                t!("manage.java"),
+                None,
+                java_value,
+                java_open,
+                cx.listener(|this, _, _, cx| {
+                    toggle_settings_open(&mut this.ui.settings_open, "manage-gs-java");
+                    cx.notify();
+                }),
+                java_options,
+                Some(java_extra),
+            )],
+        ));
+
+        // ---- Memory ----
+        let memory_manual = matches!(resolved.memory, MemorySetting::Manual(_));
+        let manual_mb = match resolved.memory {
+            MemorySetting::Manual(mb) => mb,
+            MemorySetting::Auto => 0,
+        };
+        let mem_open = self.ui.settings_open.as_deref() == Some("manage-gs-mem-mode");
+        let mem_options = vec![
+            SettingOption::new(
+                t!("manage.memory_auto"),
+                !memory_manual,
+                cx.listener(|this, _, _, cx| {
+                    if let Some(inst) = this.selected_instance().cloned() {
+                        if let Ok(target) = this.store.instance_mut(&inst.id) {
+                            target.overrides.memory = Some(MemorySetting::Auto);
+                        }
+                        this.ui.settings_open = None;
+                        this.save_store(cx);
+                        cx.notify();
+                    }
+                }),
+            ),
+            SettingOption::new(
+                t!("manage.memory_manual"),
+                memory_manual,
+                cx.listener(move |this, _, window, cx| {
+                    let text = this.inputs.text("game_memory_mb", cx);
+                    let value = text.trim().parse::<u32>().unwrap_or_else(|_| {
+                        qelvo_core::settings::default_auto_memory_mb(
+                            qelvo_core::settings::total_system_memory_mb(),
+                        )
+                    });
+                    if let Some(inst) = this.selected_instance().cloned() {
+                        if let Ok(target) = this.store.instance_mut(&inst.id) {
+                            target.overrides.memory = Some(MemorySetting::Manual(value));
+                        }
+                        this.inputs
+                            .set("game_memory_mb", value.to_string(), window, cx);
+                        this.ui.settings_open = None;
+                        this.save_store(cx);
+                        cx.notify();
+                    }
+                }),
+            ),
+        ];
+        let mem_extra = self.override_toggle_button(
+            "manage-gs-memory-override",
+            o.memory.is_some(),
+            "memory",
+            cx,
+        );
+        let mut mem_tiles = vec![dropdown_row_with_extra(
+            "manage-gs-mem-mode",
+            Some("memory"),
+            t!("manage.memory"),
+            Some(t!(
+                "manage.automatic_memory_is_about_mib_mib",
+                arg0 = (auto_mb),
+                arg1 = (total_mb)
+            )),
+            if memory_manual {
+                t!("manage.memory_manual")
+            } else {
+                t!("manage.memory_auto")
+            },
+            mem_open,
+            cx.listener(|this, _, _, cx| {
+                toggle_settings_open(&mut this.ui.settings_open, "manage-gs-mem-mode");
+                cx.notify();
+            }),
+            mem_options,
+            Some(mem_extra),
+        )];
+        if memory_manual {
+            let size_open = self.ui.settings_open.as_deref() == Some("manage-gs-mem-size");
+            mem_tiles.push(expandable_row(
+                "manage-gs-mem-size",
+                None,
+                t!("manage.memory_mb"),
+                None,
+                Some(format!("{manual_mb} MiB")),
+                size_open,
+                cx.listener(|this, _, _, cx| {
+                    toggle_settings_open(&mut this.ui.settings_open, "manage-gs-mem-size");
+                    cx.notify();
+                }),
+                div().w(px(160.)).max_w_full().child(text_field(
+                    "manage-gs-mem-field",
+                    self.inputs.entity("game_memory_mb"),
+                    t!("manage.memory_mb"),
+                )),
+            ));
+        }
+        column = column.child(section_group(t!("manage.memory"), mem_tiles));
+
+        // ---- Window, visibility & language ----
+        let mode_open = self.ui.settings_open.as_deref() == Some("manage-gs-wmode");
+        let base_window = resolved.window.clone();
+        let mut mode_options = Vec::new();
+        for mode in [
+            WindowMode::Windowed,
+            WindowMode::Borderless,
+            WindowMode::Fullscreen,
+        ] {
+            let base = base_window.clone();
+            mode_options.push(SettingOption::new(
+                window_mode_label(mode),
+                resolved.window.mode == mode,
+                cx.listener(move |this, _, window, cx| {
+                    let mut width = base.width;
+                    let mut height = base.height;
+                    if let Some(inst) = this.selected_instance().cloned() {
+                        if let Ok(target) = this.store.instance_mut(&inst.id) {
+                            let mut w = target
+                                .overrides
+                                .window
+                                .clone()
+                                .unwrap_or_else(|| base.clone());
+                            w.mode = mode;
+                            width = w.width;
+                            height = w.height;
+                            target.overrides.window = Some(w);
+                        }
+                        this.inputs
+                            .set("game_window_w", width.to_string(), window, cx);
+                        this.inputs
+                            .set("game_window_h", height.to_string(), window, cx);
+                        this.ui.settings_open = None;
+                        this.save_store(cx);
+                        cx.notify();
+                    }
+                }),
+            ));
+        }
+        let window_extra = self.override_toggle_button(
+            "manage-gs-window-override",
+            o.window.is_some(),
+            "window",
+            cx,
+        );
+        let size_open = self.ui.settings_open.as_deref() == Some("manage-gs-wsize");
+        let vis_open = self.ui.settings_open.as_deref() == Some("manage-gs-vis");
+        let mut vis_options = Vec::new();
+        for vis in [
+            LauncherVisibility::KeepOpen,
+            LauncherVisibility::Minimize,
+            LauncherVisibility::Hide,
+            LauncherVisibility::Close,
+        ] {
+            vis_options.push(SettingOption::new(
+                visibility_label(vis),
+                resolved.launcher_visibility == vis,
+                cx.listener(move |this, _, _, cx| {
+                    if let Some(inst) = this.selected_instance().cloned() {
+                        if let Ok(target) = this.store.instance_mut(&inst.id) {
+                            target.overrides.launcher_visibility = Some(vis);
+                        }
+                        this.ui.settings_open = None;
+                        this.save_store(cx);
+                        cx.notify();
+                    }
+                }),
+            ));
+        }
+        let vis_extra = self.override_toggle_button(
+            "manage-gs-vis-override",
+            o.launcher_visibility.is_some(),
+            "launcher_visibility",
+            cx,
+        );
+        let lang_open = self.ui.settings_open.as_deref() == Some("manage-gs-lang");
+        let lang_extra = self.override_toggle_button(
+            "manage-gs-lang-override",
+            o.language.is_some(),
+            "language",
+            cx,
+        );
+        column = column.child(section_group(
+            t!("manage.window"),
+            vec![
+                dropdown_row_with_extra(
+                    "manage-gs-wmode",
+                    Some("aspect_ratio"),
+                    t!("game_settings.window_type"),
+                    None,
+                    window_mode_label(resolved.window.mode),
+                    mode_open,
+                    cx.listener(|this, _, _, cx| {
+                        toggle_settings_open(&mut this.ui.settings_open, "manage-gs-wmode");
+                        cx.notify();
+                    }),
+                    mode_options,
+                    Some(window_extra),
+                ),
+                expandable_row(
+                    "manage-gs-wsize",
+                    None,
+                    t!("manage.window_size"),
+                    None,
+                    Some(format!(
+                        "{}×{}",
+                        resolved.window.width, resolved.window.height
+                    )),
+                    size_open,
+                    cx.listener(|this, _, _, cx| {
+                        toggle_settings_open(&mut this.ui.settings_open, "manage-gs-wsize");
+                        cx.notify();
+                    }),
+                    div()
+                        .flex()
+                        .items_end()
+                        .gap(rem(theme::SP8))
+                        .flex_wrap()
+                        .child(div().w(px(120.)).child(text_field(
+                            "manage-gs-w",
+                            self.inputs.entity("game_window_w"),
+                            t!("manage.width"),
+                        )))
+                        .child(div().w(px(120.)).child(text_field(
+                            "manage-gs-h",
+                            self.inputs.entity("game_window_h"),
+                            t!("manage.high"),
+                        ))),
+                ),
+                dropdown_row_with_extra(
+                    "manage-gs-vis",
+                    Some("visibility"),
+                    t!("manage.visibility"),
+                    None,
+                    visibility_label(resolved.launcher_visibility),
+                    vis_open,
+                    cx.listener(|this, _, _, cx| {
+                        toggle_settings_open(&mut this.ui.settings_open, "manage-gs-vis");
+                        cx.notify();
+                    }),
+                    vis_options,
+                    Some(vis_extra),
+                ),
+                expandable_row_with_extra(
                     "manage-gs-lang",
-                    self.inputs.entity("game_language"),
-                    t::MANAGE_LANGUAGE,
-                )))
-                .child(ui::secondary(format!("当前：{}", resolved.language)))
-                .child(self.override_toggle_button(
-                    "manage-gs-lang-override",
-                    o.language.is_some(),
-                    "language",
-                    cx,
-                )),
-        );
-        column = column.child(window_card);
+                    Some("language"),
+                    t!("manage.language"),
+                    None,
+                    Some(resolved.language.clone()),
+                    lang_open,
+                    cx.listener(|this, _, _, cx| {
+                        toggle_settings_open(&mut this.ui.settings_open, "manage-gs-lang");
+                        cx.notify();
+                    }),
+                    div().w(px(220.)).max_w_full().child(text_field(
+                        "manage-gs-lang-field",
+                        self.inputs.entity("game_language"),
+                        t!("manage.language"),
+                    )),
+                    Some(lang_extra),
+                ),
+            ],
+        ));
 
-        // ---- Toggles ----
-        let mut toggles = ui::card("manage-gs-toggles")
-            .p(rem(16.))
-            .flex()
-            .flex_col()
-            .gap(rem(6.));
-        toggles = toggles.child(ui::section_title("启动行为"));
+        // ---- Launch behavior ----
         macro_rules! bool_row {
-            ($field:ident, $label:expr, $desc:expr, $id:expr) => {{
+            ($field:ident, $label:expr, $id:expr) => {{
                 let checked = resolved.$field;
                 let overridden = o.$field.is_some();
-                let field_name = stringify!($field);
-                let row = div()
-                    .flex()
-                    .items_center()
-                    .justify_between()
-                    .gap(rem(8.))
-                    .flex_wrap()
-                    .child(
+                let toggle = self.override_toggle_button(
+                    concat!($id, "-override"),
+                    overridden,
+                    stringify!($field),
+                    cx,
+                );
+                let label = $label;
+                ItemRow::new($id, label.clone())
+                    .trailing(
                         div()
                             .flex()
                             .items_center()
-                            .gap(rem(12.))
-                            .flex_wrap()
+                            .gap(rem(6.))
+                            .child(toggle)
                             .child(
-                                MaterialSwitch::new(ElementId::Name($id.into()), $label)
-                                    .checked(checked)
-                                    .on_change(cx.listener(move |this, value: &bool, _, cx| {
+                                MaterialSwitch::new(
+                                    ElementId::Name(concat!($id, "-switch").into()),
+                                    label,
+                                )
+                                .show_label(false)
+                                .checked(checked)
+                                .on_change(cx.listener(
+                                    move |this, value: &bool, _, cx| {
                                         if let Some(inst) = this.selected_instance().cloned() {
                                             if let Ok(target) = this.store.instance_mut(&inst.id) {
-                                                let o = &mut target.overrides;
-                                                match field_name {
-                                                    "show_game_log" => {
-                                                        o.show_game_log = Some(*value)
-                                                    }
-                                                    "debug_log" => o.debug_log = Some(*value),
-                                                    "integrity_check" => {
-                                                        o.integrity_check = Some(*value)
-                                                    }
-                                                    _ => {}
-                                                }
+                                                target.overrides.$field = Some(*value);
                                             }
                                             this.save_store(cx);
                                             cx.notify();
                                         }
-                                    })),
-                            )
-                            .child(ui::secondary($desc)),
+                                    },
+                                )),
+                            ),
                     )
-                    .child(self.override_toggle_button($id, overridden, field_name, cx));
-                toggles = toggles.child(row);
+                    .into_tile()
             }};
         }
-        bool_row!(
-            show_game_log,
-            t::MANAGE_SHOW_LOG,
-            "在启动器中显示游戏输出窗口",
-            "manage-gs-show-log"
-        );
-        bool_row!(
-            debug_log,
-            t::MANAGE_DEBUG_LOG,
-            "保留更详细的调试信息",
-            "manage-gs-debug-log"
-        );
-        bool_row!(
-            integrity_check,
-            t::MANAGE_INTEGRITY,
-            "启动前校验游戏文件完整性",
-            "manage-gs-integrity"
-        );
-        column = column.child(toggles);
+        let behavior_rows = vec![
+            bool_row!(show_game_log, t!("manage.show_log"), "manage-gs-show-log"),
+            bool_row!(debug_log, t!("manage.debug_log"), "manage-gs-debug-log"),
+            bool_row!(
+                integrity_check,
+                t!("manage.integrity"),
+                "manage-gs-integrity"
+            ),
+            bool_row!(
+                allow_auto_agent,
+                t!("settings.game.allow_auto_agent"),
+                "manage-gs-auto-agent"
+            ),
+            bool_row!(
+                disable_auto_game_options,
+                t!("settings.game.disable_auto_game_options"),
+                "manage-gs-auto-options"
+            ),
+            bool_row!(
+                not_use_javaw,
+                t!("settings.game.not_use_javaw"),
+                "manage-gs-no-javaw"
+            ),
+            bool_row!(
+                no_jvm_args,
+                t!("settings.game.no_jvm_args"),
+                "manage-gs-no-jvm-args"
+            ),
+            bool_row!(
+                no_optimizing_jvm_args,
+                t!("settings.game.no_optimizing_jvm_args"),
+                "manage-gs-no-opt-jvm-args"
+            ),
+            bool_row!(
+                not_check_jvm,
+                t!("settings.game.not_check_jvm"),
+                "manage-gs-no-check-jvm"
+            ),
+        ];
+        column = column.child(section_group(t!("manage.startup_behavior"), behavior_rows));
 
         // ---- Advanced ----
-        let mut adv = ui::card("manage-gs-advanced")
-            .p(rem(16.))
-            .flex()
-            .flex_col()
-            .gap(rem(8.));
-        adv = adv.child(ui::section_title(t::MANAGE_ADVANCED));
         macro_rules! text_override_row {
-            ($field:ident, $input:expr, $label:expr, $id:expr) => {{
-                adv = adv.child(
+            ($key:expr, $id:expr, $input:expr, $label:expr, $field:expr, $flag:expr, $icon:expr, $summary:expr, $support:expr) => {{
+                let open = self.ui.settings_open.as_deref() == Some($key);
+                let extra =
+                    self.override_toggle_button(concat!($id, "-override"), $flag, $field, cx);
+                let label_value = $label;
+                let field_label = label_value.clone();
+                expandable_row_with_extra(
+                    $id,
+                    $icon,
+                    label_value,
+                    $support,
+                    $summary,
+                    open,
+                    cx.listener(move |this, _, _, cx| {
+                        toggle_settings_open(&mut this.ui.settings_open, $key);
+                        cx.notify();
+                    }),
                     div()
-                        .flex()
-                        .items_end()
-                        .gap(rem(8.))
-                        .flex_wrap()
-                        .child(div().flex_1().min_w(px(220.)).child(text_field(
-                            $id,
-                            self.inputs.entity($input),
-                            $label,
-                        )))
-                        .child(self.override_toggle_button(
-                            $id,
-                            o.$field.is_some(),
-                            stringify!($field),
-                            cx,
-                        )),
-                );
+                        .w_full()
+                        .child(text_field($id, self.inputs.entity($input), field_label)),
+                    Some(extra),
+                )
             }};
         }
-        text_override_row!(
-            run_path,
+        let mut advanced_tiles = Vec::new();
+        advanced_tiles.push(text_override_row!(
+            "manage-gs-runpath",
+            "manage-gs-runpath-field",
             "game_run_path",
-            t::MANAGE_RUN_PATH,
-            "manage-gs-runpath"
-        );
-        text_override_row!(
-            game_args,
+            t!("manage.run_path"),
+            "run_path",
+            o.run_path.is_some(),
+            Some("folder"),
+            resolved.run_path.as_ref().map(|p| p.display().to_string()),
+            None
+        ));
+        advanced_tiles.push(text_override_row!(
+            "manage-gs-gameargs",
+            "manage-gs-gameargs-field",
             "game_args",
-            t::MANAGE_GAME_ARGS,
-            "manage-gs-gameargs"
-        );
-        text_override_row!(
-            jvm_args,
+            t!("manage.game_args"),
+            "game_args",
+            o.game_args.is_some(),
+            Some("terminal"),
+            None::<String>,
+            None
+        ));
+        advanced_tiles.push(text_override_row!(
+            "manage-gs-jvmargs",
+            "manage-gs-jvmargs-field",
             "game_jvm_args",
-            t::MANAGE_JVM_ARGS,
-            "manage-gs-jvmargs"
-        );
-        text_override_row!(
-            env,
+            t!("manage.jvm_args"),
+            "jvm_args",
+            o.jvm_args.is_some(),
+            None,
+            None::<String>,
+            None
+        ));
+        advanced_tiles.push(text_override_row!(
+            "manage-gs-env",
+            "manage-gs-env-field",
             "game_env",
-            "环境变量（KEY=VALUE，用 ; 分隔）",
-            "manage-gs-env"
-        );
-        text_override_row!(
-            pre_launch_command,
+            t!("manage.env"),
+            "env",
+            o.env.is_some(),
+            None,
+            None::<String>,
+            None
+        ));
+        advanced_tiles.push(text_override_row!(
+            "manage-gs-pre",
+            "manage-gs-pre-field",
             "game_pre_cmd",
-            t::MANAGE_PRE_CMD,
-            "manage-gs-pre"
-        );
-        text_override_row!(
-            post_exit_command,
+            t!("manage.pre_cmd"),
+            "pre_launch_command",
+            o.pre_launch_command.is_some(),
+            None,
+            None::<String>,
+            None
+        ));
+        advanced_tiles.push(text_override_row!(
+            "manage-gs-post",
+            "manage-gs-post-field",
             "game_post_cmd",
-            t::MANAGE_POST_CMD,
-            "manage-gs-post"
-        );
-        text_override_row!(
-            wrapper_command,
+            t!("manage.post_cmd"),
+            "post_exit_command",
+            o.post_exit_command.is_some(),
+            None,
+            None::<String>,
+            None
+        ));
+        advanced_tiles.push(text_override_row!(
+            "manage-gs-wrapper",
+            "manage-gs-wrapper-field",
             "game_wrapper",
-            t::MANAGE_WRAPPER_CMD,
-            "manage-gs-wrapper"
-        );
-        text_override_row!(
-            quick_play,
+            t!("manage.wrapper_cmd"),
+            "wrapper_command",
+            o.wrapper_command.is_some(),
+            None,
+            None::<String>,
+            None
+        ));
+        advanced_tiles.push(text_override_row!(
+            "manage-gs-quick",
+            "manage-gs-quick-field",
             "game_quick_play",
-            "快速游玩（s:世界名 / m:服务器 / r:Realm）",
-            "manage-gs-quick"
-        );
+            t!("manage.quick_play"),
+            "quick_play",
+            o.quick_play.is_some(),
+            Some("play_arrow"),
+            Some(t!("game_settings.quick_play_hint").to_string()),
+            None
+        ));
 
-        // Priority chips
-        let mut pri_chips: Vec<AnyElement> = Vec::new();
-        for (i, p) in [
+        let pri_open = self.ui.settings_open.as_deref() == Some("manage-gs-priority");
+        let mut pri_options = Vec::new();
+        for p in [
             ProcessPriority::Low,
             ProcessPriority::BelowNormal,
             ProcessPriority::Normal,
             ProcessPriority::AboveNormal,
             ProcessPriority::High,
-        ]
-        .into_iter()
-        .enumerate()
-        {
-            pri_chips.push(
-                choice_chip(
-                    ("manage-gs-prio", i),
-                    priority_label(p),
-                    resolved.process_priority == p,
-                )
-                .on_toggle(cx.listener(move |this, _, _, cx| {
+        ] {
+            pri_options.push(SettingOption::new(
+                priority_label(p),
+                resolved.process_priority == p,
+                cx.listener(move |this, _, _, cx| {
                     if let Some(inst) = this.selected_instance().cloned() {
                         if let Ok(target) = this.store.instance_mut(&inst.id) {
                             target.overrides.process_priority = Some(p);
                         }
+                        this.ui.settings_open = None;
                         this.save_store(cx);
                         cx.notify();
                     }
-                }))
-                .into_any_element(),
-            );
+                }),
+            ));
         }
-        adv = adv.child(
+        let pri_extra = self.override_toggle_button(
+            "manage-gs-prio-override",
+            o.process_priority.is_some(),
+            "process_priority",
+            cx,
+        );
+        advanced_tiles.push(dropdown_row_with_extra(
+            "manage-gs-priority",
+            Some("speed"),
+            t!("manage.priority"),
+            None,
+            priority_label(resolved.process_priority),
+            pri_open,
+            cx.listener(|this, _, _, cx| {
+                toggle_settings_open(&mut this.ui.settings_open, "manage-gs-priority");
+                cx.notify();
+            }),
+            pri_options,
+            Some(pri_extra),
+        ));
+
+        let limits_overridden = o.min_memory_mb.is_some() || o.metaspace_mb.is_some();
+        let limits_open = self.ui.settings_open.as_deref() == Some("manage-gs-extra-memory");
+        let limits_extra = self.override_toggle_button(
+            "manage-gs-limits-override",
+            limits_overridden,
+            "memory_limits",
+            cx,
+        );
+        advanced_tiles.push(expandable_row_with_extra(
+            "manage-gs-extra-memory",
+            None,
+            t!("settings.game.memory_limits"),
+            None,
+            None,
+            limits_open,
+            cx.listener(|this, _, _, cx| {
+                toggle_settings_open(&mut this.ui.settings_open, "manage-gs-extra-memory");
+                cx.notify();
+            }),
             div()
                 .flex()
-                .items_center()
-                .justify_between()
-                .gap(rem(8.))
+                .items_end()
+                .gap(rem(theme::SP8))
                 .flex_wrap()
-                .child(
-                    div()
-                        .flex()
-                        .items_center()
-                        .gap(rem(8.))
-                        .flex_wrap()
-                        .child(ui::label(t::MANAGE_PRIORITY))
-                        .child(chip_row(pri_chips)),
-                )
-                .child(self.override_toggle_button(
-                    "manage-gs-prio-override",
-                    o.process_priority.is_some(),
-                    "process_priority",
-                    cx,
-                )),
-        );
-        adv = adv.child(ui::secondary("自定义命令会按 shell 语义执行（Windows 为 cmd /C，其他系统为 sh -c）；整合包和主题包不会自动写入命令。"));
-        column = column.child(adv);
+                .child(div().w(px(190.)).child(text_field(
+                    "manage-gs-min-memory",
+                    self.inputs.entity("game_min_memory"),
+                    t!("settings.game.min_memory"),
+                )))
+                .child(div().w(px(190.)).child(text_field(
+                    "manage-gs-metaspace",
+                    self.inputs.entity("game_metaspace"),
+                    t!("settings.game.metaspace"),
+                ))),
+            Some(limits_extra),
+        ));
+
+        advanced_tiles.push(bool_row!(
+            use_custom_natives_dir,
+            t!("settings.game.use_custom_natives_dir"),
+            "manage-gs-custom-natives"
+        ));
+        if resolved.use_custom_natives_dir {
+            advanced_tiles.push(text_override_row!(
+                "manage-gs-natives-dir",
+                "manage-gs-natives-dir-field",
+                "game_natives_dir",
+                t!("settings.game.natives_directory"),
+                "natives_directory",
+                o.natives_directory.is_some(),
+                None,
+                resolved
+                    .natives_directory
+                    .as_ref()
+                    .map(|p| p.display().to_string()),
+                None
+            ));
+        }
+        advanced_tiles.push(bool_row!(
+            not_patch_natives,
+            t!("settings.game.not_patch_natives"),
+            "manage-gs-not-patch-natives"
+        ));
+        advanced_tiles.push(bool_row!(
+            use_native_glfw,
+            t!("settings.game.use_native_glfw"),
+            "manage-gs-native-glfw"
+        ));
+        advanced_tiles.push(bool_row!(
+            use_native_openal,
+            t!("settings.game.use_native_openal"),
+            "manage-gs-native-openal"
+        ));
+        column = column.child(section_group(t!("manage.advanced"), advanced_tiles));
 
         // ---- Graphics ----
-        let mut graphics = ui::card("manage-gs-graphics")
-            .p(rem(16.))
-            .flex()
-            .flex_col()
-            .gap(rem(8.));
-        graphics = graphics.child(ui::section_title(t::MANAGE_GRAPHICS));
-        let mut api_chips: Vec<AnyElement> = Vec::new();
-        for (i, api) in [GraphicsApi::Auto, GraphicsApi::OpenGl, GraphicsApi::Vulkan]
-            .into_iter()
-            .enumerate()
-        {
-            api_chips.push(
-                choice_chip(
-                    ("manage-gs-api", i),
-                    graphics_label(api),
-                    resolved.graphics.api == api,
-                )
-                .on_toggle(cx.listener(move |this, _, _, cx| {
+        let api_open = self.ui.settings_open.as_deref() == Some("manage-gs-api");
+        let base_graphics = resolved.graphics.clone();
+        let mut api_options = Vec::new();
+        for api in [GraphicsApi::Auto, GraphicsApi::OpenGl, GraphicsApi::Vulkan] {
+            let base = base_graphics.clone();
+            api_options.push(SettingOption::new(
+                graphics_label(api),
+                resolved.graphics.api == api,
+                cx.listener(move |this, _, window, cx| {
+                    let mut renderer = base.renderer.clone();
                     if let Some(inst) = this.selected_instance().cloned() {
                         if let Ok(target) = this.store.instance_mut(&inst.id) {
-                            let mut g = target.overrides.graphics.clone().unwrap_or_else(|| {
-                                this.settings
-                                    .resolve_game_settings(
-                                        &this.settings.active_preset_id,
-                                        &target.overrides,
-                                    )
-                                    .graphics
-                            });
+                            let mut g = target
+                                .overrides
+                                .graphics
+                                .clone()
+                                .unwrap_or_else(|| base.clone());
                             g.api = api;
+                            renderer = g.renderer.clone();
                             target.overrides.graphics = Some(g);
                         }
+                        this.inputs.set("game_renderer", renderer, window, cx);
+                        this.ui.settings_open = None;
                         this.save_store(cx);
                         cx.notify();
                     }
-                }))
-                .into_any_element(),
-            );
+                }),
+            ));
         }
+        let gfx_extra = self.override_toggle_button(
+            "manage-gs-graphics-override",
+            o.graphics.is_some(),
+            "graphics",
+            cx,
+        );
+        let renderer_open = self.ui.settings_open.as_deref() == Some("manage-gs-renderer");
         let prefer_gpu = resolved.graphics.prefer_high_performance_gpu;
-        graphics = graphics
-            .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .justify_between()
-                    .gap(rem(8.))
-                    .flex_wrap()
-                    .child(
-                        div()
-                            .flex()
-                            .items_center()
-                            .gap(rem(8.))
-                            .flex_wrap()
-                            .child(ui::label(t::MANAGE_GRAPHICS_API))
-                            .child(chip_row(api_chips)),
-                    )
-                    .child(self.override_toggle_button(
-                        "manage-gs-graphics-override",
-                        o.graphics.is_some(),
-                        "graphics",
-                        cx,
-                    )),
-            )
-            .child(
-                div()
-                    .flex()
-                    .items_end()
-                    .gap(rem(8.))
-                    .flex_wrap()
-                    .child(div().w(px(260.)).child(text_field(
-                        "manage-gs-renderer",
+        let gfx_base_for_gpu = resolved.graphics.clone();
+        column = column.child(section_group(
+            t!("manage.graphics"),
+            vec![
+                dropdown_row_with_extra(
+                    "manage-gs-api",
+                    Some("sports_esports"),
+                    t!("manage.graphics_api"),
+                    None,
+                    graphics_label(resolved.graphics.api),
+                    api_open,
+                    cx.listener(|this, _, _, cx| {
+                        toggle_settings_open(&mut this.ui.settings_open, "manage-gs-api");
+                        cx.notify();
+                    }),
+                    api_options,
+                    Some(gfx_extra),
+                ),
+                expandable_row(
+                    "manage-gs-renderer",
+                    None,
+                    t!("manage.renderer"),
+                    None,
+                    (!resolved.graphics.renderer.is_empty())
+                        .then(|| resolved.graphics.renderer.clone()),
+                    renderer_open,
+                    cx.listener(|this, _, _, cx| {
+                        toggle_settings_open(&mut this.ui.settings_open, "manage-gs-renderer");
+                        cx.notify();
+                    }),
+                    div().w(px(260.)).max_w_full().child(text_field(
+                        "manage-gs-renderer-field",
                         self.inputs.entity("game_renderer"),
-                        t::MANAGE_RENDERER,
-                    )))
-                    .child(
-                        MaterialSwitch::new("manage-gs-gpu", t::MANAGE_HIGH_PERF_GPU)
+                        t!("manage.renderer"),
+                    )),
+                ),
+                ItemRow::new("manage-gs-gpu", t!("manage.high_perf_gpu"))
+                    .trailing(
+                        MaterialSwitch::new("manage-gs-gpu-switch", t!("manage.high_perf_gpu"))
+                            .show_label(false)
                             .checked(prefer_gpu)
-                            .on_change(cx.listener(|this, value: &bool, _, cx| {
+                            .on_change(cx.listener(move |this, value: &bool, _, cx| {
                                 if let Some(inst) = this.selected_instance().cloned() {
                                     if let Ok(target) = this.store.instance_mut(&inst.id) {
-                                        let mut g =
-                                            target.overrides.graphics.clone().unwrap_or_else(
-                                                || {
-                                                    this.settings
-                                                        .resolve_game_settings(
-                                                            &this.settings.active_preset_id,
-                                                            &target.overrides,
-                                                        )
-                                                        .graphics
-                                                },
-                                            );
+                                        let mut g = target
+                                            .overrides
+                                            .graphics
+                                            .clone()
+                                            .unwrap_or_else(|| gfx_base_for_gpu.clone());
                                         g.prefer_high_performance_gpu = *value;
                                         target.overrides.graphics = Some(g);
                                     }
@@ -1188,10 +1450,11 @@ impl AppView {
                                     cx.notify();
                                 }
                             })),
-                    ),
-            )
-            .child(ui::secondary(t::MANAGE_GRAPHICS_UNSUPPORTED));
-        column = column.child(graphics);
+                    )
+                    .into_tile(),
+            ],
+        ));
+        column = column.child(ui::secondary(t!("manage.graphics_unsupported")));
 
         let handle = self.scroll_handle("manage");
         let content = crate::pages::page_column(cx, false, column);
@@ -1199,7 +1462,6 @@ impl AppView {
             .size_full()
             .flex()
             .flex_col()
-            .bg(color(ColorRole::SURFACE))
             .child(scroll_page("manage", handle, content))
             .into_any_element()
     }
@@ -1211,7 +1473,6 @@ impl AppView {
             .flex_col()
             .p(rem(24.))
             .gap(rem(16.))
-            .child(ui::page_header(t::MANAGE_TITLE, Some(text)))
             .child(ui::empty_state("manage-empty", text))
             .into_any_element()
     }
@@ -1232,12 +1493,12 @@ impl AppView {
 
     fn fetch_loader_versions(&mut self, cx: &mut Context<Self>) {
         let Some(instance) = self.selected_instance().cloned() else {
-            self.set_status("请先选择实例", true, cx);
+            self.set_status(t!("manage.select_an_instance_first"), true, cx);
             return;
         };
         let kind = self.ui.loader_kind;
         if kind == LoaderKind::Vanilla {
-            self.set_status("请选择要安装的加载器", true, cx);
+            self.set_status(t!("manage.select_a_loader_to_install"), true, cx);
             return;
         }
         self.ui.loader_loading = true;
@@ -1254,12 +1515,12 @@ impl AppView {
 
     fn install_selected_loader(&mut self, cx: &mut Context<Self>) {
         let Some(instance) = self.selected_instance().cloned() else {
-            self.set_status("请先选择实例", true, cx);
+            self.set_status(t!("manage.select_an_instance_first"), true, cx);
             return;
         };
         let kind = self.ui.loader_kind;
         let Some(version) = self.ui.selected_loader_version.clone() else {
-            self.set_status("请先获取并选择一个加载器版本", true, cx);
+            self.set_status(t!("manage.fetch_and_select_a_loader_version"), true, cx);
             return;
         };
         let existing: Vec<LoaderKind> = instance
@@ -1270,7 +1531,7 @@ impl AppView {
             .collect();
         if let Err(e) = loaders::check_loader_compatibility(kind, &instance.base_version, &existing)
         {
-            self.set_status(format!("{}：{e}", t::ERROR_PREFIX), true, cx);
+            self.set_status(t!("common.error_detail", error = (e)), true, cx);
             return;
         }
         let resolved = self
@@ -1288,7 +1549,7 @@ impl AppView {
         };
         let run_installer = matches!(kind, LoaderKind::Forge | LoaderKind::NeoForge);
         let cancel = CancellationToken::new();
-        let title = format!("安装 {} {}", kind.label(), version);
+        let title = t!("manage.install", arg0 = (kind.label()), arg1 = (version));
         let id = self.start_job(title, cancel.clone(), None, Some(instance.id.clone()), cx);
         self.ui.loader_loading = true;
         self.pending_refreshes += 1;
@@ -1314,7 +1575,7 @@ impl AppView {
         cx: &mut Context<Self>,
     ) {
         let Some(instance) = self.selected_instance().cloned() else {
-            self.set_status("请先选择实例", true, cx);
+            self.set_status(t!("manage.select_an_instance_first"), true, cx);
             return;
         };
         let project_id = match component.id.as_str() {
@@ -1326,9 +1587,9 @@ impl AppView {
         let target_dir = self.instance_game_dir(&instance).join(component.target_dir);
         let loader = Some(instance.base_version.clone());
         let _ = loader;
-        let loader_arg = Some(component.loader.label().to_ascii_lowercase());
+        let loader_arg = Some(component.loader.id().to_string());
         let cancel = CancellationToken::new();
-        let title = format!("安装配套项 {}", component.name);
+        let title = t!("manage.install_companion_2", arg0 = (component.name));
         let id = self.start_job(title, cancel.clone(), None, Some(instance.id.clone()), cx);
         self.pending_refreshes += 1;
         self.runtime.send(Command::InstallCompanion {
@@ -1349,11 +1610,15 @@ impl AppView {
         let raw = self.inputs.text("local_installer_path", cx);
         let path = PathBuf::from(raw.trim());
         if raw.trim().is_empty() || !path.is_file() {
-            self.set_status("请填写存在的本地安装包路径（.jar/.zip）", true, cx);
+            self.set_status(
+                t!("manage.enter_an_existing_local_installer_path"),
+                true,
+                cx,
+            );
             return;
         }
         let Some(instance) = self.selected_instance().cloned() else {
-            self.set_status("请先选择实例", true, cx);
+            self.set_status(t!("manage.select_an_instance_first"), true, cx);
             return;
         };
         let resolved = self
@@ -1377,7 +1642,7 @@ impl AppView {
                 }) {
                     Some(j) => j.path.clone(),
                     None => {
-                        self.set_status("没有可用的 Java 来运行本地安装器", true, cx);
+                        self.set_status(t!("manage.no_available_java_to_run_the"), true, cx);
                         return;
                     }
                 }
@@ -1389,14 +1654,19 @@ impl AppView {
             tag: "local_installer".into(),
             task: Box::new(move || {
                 let mut command = loaders::accept_local_installer(&path, &java)?;
-                let output = command
-                    .current_dir(&game_dir)
-                    .output()
-                    .map_err(|e| anyhow::anyhow!("启动本地安装器失败：{e}"))?;
+                let output = command.current_dir(&game_dir).output().map_err(|e| {
+                    anyhow::anyhow!("{}", t!("manage.failed_to_start_local_installer", e = (e)))
+                })?;
                 if !output.status.success() {
-                    anyhow::bail!("本地安装器返回失败状态：{}", output.status);
+                    anyhow::bail!(
+                        "{}",
+                        t!(
+                            "manage.local_installer_returned_failure_status",
+                            arg0 = (output.status)
+                        )
+                    );
                 }
-                Ok("本地安装器已运行完成，请刷新实例列表查看结果。".to_string())
+                Ok(t!("manage.local_installer_finished_refresh_the_instance").to_string())
             }),
         });
         self.kick_poll(cx);
@@ -1405,7 +1675,7 @@ impl AppView {
 
     fn render_auto_install(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let Some(instance) = self.selected_instance().cloned() else {
-            return self.manage_empty(cx, "还没有选择实例。请先在“实例列表”中创建或选择一个实例。");
+            return self.manage_empty(cx, &t!("manage.no_instance_selected_create_or_select"));
         };
         if self.ui.companions.is_empty() && self.ui.loader_kind != LoaderKind::Vanilla {
             self.ui.companions = companion_components(self.ui.loader_kind, &instance.base_version);
@@ -1416,48 +1686,55 @@ impl AppView {
             .as_ref()
             .map(|l| format!("{} {}", l.kind.label(), l.version));
         let kind = self.ui.loader_kind;
-        let mut column = div().flex().flex_col().gap(rem(16.)).w_full();
-        column = column.child(ui::page_header(
-            t::MANAGE_AUTO_INSTALL_TITLE,
-            Some("支持 Fabric、Quilt、Forge、NeoForge、OptiFine、LiteLoader、Cleanroom、Legacy Fabric 及配套项。"),
-        ));
+        let mut column = div().flex().flex_col().gap(rem(theme::GROUP_GAP)).w_full();
         column = column.child(ui::warning_box(
             "manage-ai-warning",
-            t::MANAGE_INSTALL_WARNING,
+            t!("manage.install_warning"),
         ));
 
-        let mut overview = ui::card("manage-ai-overview")
-            .p(rem(16.))
-            .flex()
-            .flex_col()
-            .gap(rem(4.));
-        overview = overview
-            .child(ui::stat_row("实例", instance.name.clone()))
-            .child(ui::stat_row("Minecraft 版本", mc_version.clone()))
-            .child(ui::stat_row(
-                "当前已安装加载器",
-                current_loader.unwrap_or_else(|| "无（原版）".into()),
-            ));
-        column = column.child(overview);
+        let overview_rows = vec![
+            ItemRow::new("manage-ai-overview-instance", t!("home.instance"))
+                .supporting(instance.name.clone()),
+            ItemRow::new("manage-ai-overview-version", t!("manage.minecraft_version"))
+                .supporting(mc_version.clone()),
+            ItemRow::new(
+                "manage-ai-overview-loader",
+                t!("manage.currently_installed_loader"),
+            )
+            .supporting(current_loader.unwrap_or_else(|| t!("manage.none_vanilla"))),
+        ];
+        column = column.child(section_rows(t!("manage.instance_overview"), overview_rows));
 
         // Loader kind selection.
-        let mut kind_card = ui::card("manage-ai-kinds")
-            .p(rem(16.))
-            .flex()
-            .flex_col()
-            .gap(rem(8.));
-        kind_card = kind_card.child(ui::section_title(t::MANAGE_LOADER_KIND));
-        let mut chips: Vec<AnyElement> = Vec::new();
-        for (i, k) in LOADER_KINDS.iter().copied().enumerate() {
-            let kind_label = k.label().to_string();
-            chips.push(
-                choice_chip(("manage-ai-kind", i), kind_label, kind == k)
-                    .on_toggle(cx.listener(move |this, _, _, cx| this.set_loader_kind(k, cx)))
-                    .into_any_element(),
-            );
+        let kind_open = self.ui.settings_open.as_deref() == Some("manage-ai-kind");
+        let kind_value = kind.label();
+        let mut kind_options = Vec::new();
+        for k in LOADER_KINDS {
+            kind_options.push(SettingOption::new(
+                k.label(),
+                kind == k,
+                cx.listener(move |this, _, _, cx| {
+                    this.ui.settings_open = None;
+                    this.set_loader_kind(k, cx);
+                    cx.notify();
+                }),
+            ));
         }
-        kind_card = kind_card.child(chip_row(chips));
-        kind_card = kind_card.child(
+        let mut kind_tiles = vec![dropdown_row(
+            "manage-ai-kind",
+            Some("extension"),
+            t!("manage.loader_kind"),
+            None,
+            kind_value,
+            kind_open,
+            cx.listener(|this, _, _, cx| {
+                toggle_settings_open(&mut this.ui.settings_open, "manage-ai-kind");
+                cx.notify();
+            }),
+            kind_options,
+        )];
+        kind_tiles.push(raw_tile(
+            "manage-ai-fetch-tile",
             div()
                 .flex()
                 .items_center()
@@ -1466,153 +1743,143 @@ impl AppView {
                 .child(
                     MaterialButton::new("manage-ai-fetch")
                         .variant(ButtonVariant::Filled)
+                        .button_size(ButtonSize::Small)
                         .icon(crate::app::symbol("refresh"))
                         .disabled(self.ui.loader_loading)
-                        .child(t::MANAGE_FETCH_VERSIONS)
+                        .child(t!("manage.fetch_versions"))
                         .on_click(cx.listener(|this, _, _, cx| this.fetch_loader_versions(cx))),
                 )
                 .when(self.ui.loader_loading, |d| {
-                    d.child(ui::secondary(t::LOADING))
+                    d.child(ui::secondary(t!("common.loading")))
                 }),
-        );
-        column = column.child(kind_card);
+        ));
+        column = column.child(section_group(t!("manage.loader_kind"), kind_tiles));
 
         // Version list.
-        let mut versions_card = ui::card("manage-ai-versions")
-            .p(rem(16.))
-            .flex()
-            .flex_col()
-            .gap(rem(8.));
-        versions_card = versions_card.child(ui::section_title(t::MANAGE_LOADER_VERSION));
-        if let Some(status) = &self.ui.loader_status {
-            versions_card = versions_card.child(ui::error_box("manage-ai-status", status.clone()));
-        }
-        if self.ui.loader_versions.is_empty() {
-            versions_card = versions_card.child(ui::secondary(if self.ui.loader_loading {
-                t::LOADING
+        let versions_open = self.ui.settings_open.as_deref() == Some("manage-ai-version");
+        let selected_version = self.ui.selected_loader_version.clone();
+        let version_value = selected_version.clone().unwrap_or_else(|| {
+            if self.ui.loader_loading {
+                t!("common.loading")
             } else {
-                t::MANAGE_INSTALL_STATE_EMPTY
-            }));
-        }
-        let mut version_chips: Vec<AnyElement> = Vec::new();
-        for (i, available) in self.ui.loader_versions.iter().take(30).enumerate() {
+                t!("manage.install_state_empty")
+            }
+        });
+        let mut version_options = Vec::new();
+        for available in self.ui.loader_versions.iter().take(30) {
             let version = available.version.clone();
-            let selected = self.ui.selected_loader_version.as_deref() == Some(version.as_str());
+            let selected = selected_version.as_deref() == Some(version.as_str());
             let label = if available.stable {
                 version.clone()
             } else {
-                format!("{version}（测试版）")
+                t!("manage.beta", version = (version))
             };
-            version_chips.push(
-                choice_chip(("manage-ai-version", i), label, selected)
-                    .on_toggle(cx.listener(move |this, _, _, cx| {
-                        this.ui.selected_loader_version = Some(version.clone());
-                        cx.notify();
-                    }))
-                    .into_any_element(),
-            );
+            version_options.push(SettingOption::new(
+                label,
+                selected,
+                cx.listener(move |this, _, _, cx| {
+                    this.ui.selected_loader_version = Some(version.clone());
+                    this.ui.settings_open = None;
+                    cx.notify();
+                }),
+            ));
         }
-        if !version_chips.is_empty() {
-            versions_card = versions_card.child(
-                div()
-                    .id("manage-ai-version-scroll")
-                    .max_h(px(200.))
-                    .overflow_y_scroll()
-                    .child(
-                        div()
-                            .flex()
-                            .flex_wrap()
-                            .gap(rem(6.))
-                            .children(version_chips),
-                    ),
-            );
+        let mut version_tiles = Vec::new();
+        if let Some(status) = &self.ui.loader_status {
+            version_tiles.push(raw_tile(
+                "manage-ai-status-tile",
+                ui::error_box("manage-ai-status", status.clone()),
+            ));
         }
-        versions_card = versions_card.child(
+        version_tiles.push(dropdown_row(
+            "manage-ai-version",
+            Some("download"),
+            t!("manage.loader_version"),
+            None,
+            version_value,
+            versions_open,
+            cx.listener(|this, _, _, cx| {
+                toggle_settings_open(&mut this.ui.settings_open, "manage-ai-version");
+                cx.notify();
+            }),
+            version_options,
+        ));
+        version_tiles.push(raw_tile(
+            "manage-ai-install-tile",
             MaterialButton::new("manage-ai-install")
                 .variant(ButtonVariant::Filled)
+                .button_size(ButtonSize::Small)
                 .icon(crate::app::symbol("download"))
                 .disabled(self.ui.loader_loading || self.ui.selected_loader_version.is_none())
-                .child(t::MANAGE_INSTALL_LOADER)
+                .child(t!("manage.install_loader"))
                 .on_click(cx.listener(|this, _, _, cx| this.install_selected_loader(cx))),
-        );
-        column = column.child(versions_card);
+        ));
+        column = column.child(section_group(t!("manage.loader_version"), version_tiles));
 
         // Companion components.
         let companions = companion_components(kind, &mc_version);
-        let mut comp_card = ui::card("manage-ai-companions")
-            .p(rem(16.))
-            .flex()
-            .flex_col()
-            .gap(rem(8.));
-        comp_card = comp_card.child(ui::section_title(t::MANAGE_COMPANIONS));
+        let mut comp_tiles = Vec::new();
         if companions.is_empty() {
-            comp_card = comp_card.child(ui::secondary("当前加载器没有需要自动安装的配套项。"));
+            comp_tiles.push(raw_tile(
+                "manage-ai-companions-empty",
+                ui::secondary(t!("manage.the_current_loader_has_no_companions")),
+            ));
         }
         for (i, component) in companions.into_iter().enumerate() {
             let clone = component.clone();
-            comp_card = comp_card.child(
-                div()
-                    .flex()
-                    .items_center()
-                    .justify_between()
-                    .gap(rem(8.))
-                    .flex_wrap()
-                    .p(rem(8.))
-                    .rounded(RADIUS_CARD)
-                    .bg(color(ColorRole::SURFACE_CONTAINER))
-                    .child(
-                        div()
-                            .flex()
-                            .flex_col()
-                            .min_w_0()
-                            .child(ui::label(component.name.clone()))
-                            .child(ui::secondary(component.description.clone())),
-                    )
-                    .child(
-                        MaterialButton::new(("manage-ai-companion", i))
+            comp_tiles.push(
+                ItemRow::new(("manage-ai-companion", i), component.name.clone())
+                    .supporting(component.description.clone())
+                    .trailing(
+                        MaterialButton::new(("manage-ai-companion-install", i))
                             .variant(ButtonVariant::Tonal)
                             .button_size(ButtonSize::Small)
-                            .child(t::MANAGE_INSTALL_COMPANION)
+                            .child(t!("manage.install_companion"))
                             .on_click(cx.listener(move |this, _, _, cx| {
                                 this.install_companion(clone.clone(), cx);
                             })),
-                    ),
+                    )
+                    .into_tile(),
             );
         }
-        column = column.child(comp_card);
+        column = column.child(section_group(t!("manage.companions"), comp_tiles));
 
         // Local installer.
-        let mut local = ui::card("manage-ai-local")
-            .p(rem(16.))
-            .flex()
-            .flex_col()
-            .gap(rem(8.));
-        local = local
-            .child(ui::section_title(t::MANAGE_LOCAL_INSTALLER))
-            .child(
+        column = column.child(section_group(
+            t!("manage.local_installer"),
+            vec![raw_tile(
+                "manage-ai-local",
                 div()
                     .flex()
-                    .items_end()
-                    .gap(rem(8.))
-                    .flex_wrap()
-                    .child(div().flex_1().min_w(px(240.)).child(text_field(
-                        "manage-ai-local-field",
-                        self.inputs.entity("local_installer_path"),
-                        t::MANAGE_LOCAL_INSTALLER_PH,
-                    )))
+                    .flex_col()
+                    .gap(rem(theme::SP8))
+                    .w_full()
                     .child(
-                        MaterialButton::new("manage-ai-local-install")
-                            .variant(ButtonVariant::Tonal)
-                            .child(t::MANAGE_INSTALL_LOCAL)
-                            .on_click(
-                                cx.listener(|this, _, _, cx| this.install_local_installer(cx)),
+                        div()
+                            .flex()
+                            .items_end()
+                            .gap(rem(8.))
+                            .flex_wrap()
+                            .child(div().flex_1().min_w(px(240.)).child(text_field(
+                                "manage-ai-local-field",
+                                self.inputs.entity("local_installer_path"),
+                                t!("manage.local_installer_ph"),
+                            )))
+                            .child(
+                                MaterialButton::new("manage-ai-local-install")
+                                    .variant(ButtonVariant::Tonal)
+                                    .button_size(ButtonSize::Small)
+                                    .child(t!("manage.install_local"))
+                                    .on_click(cx.listener(|this, _, _, cx| {
+                                        this.install_local_installer(cx)
+                                    })),
                             ),
-                    ),
-            )
-            .child(ui::secondary(
-                "本地安装包不可信：仅校验文件头并在独立目录中通过 Java 运行，不会通过 shell 执行。",
-            ));
-        column = column.child(local);
+                    )
+                    .child(ui::secondary(t!(
+                        "manage.local_installers_are_untrusted_only_the"
+                    ))),
+            )],
+        ));
 
         let handle = self.scroll_handle("manage");
         let content = crate::pages::page_column(cx, false, column);
@@ -1620,7 +1887,6 @@ impl AppView {
             .size_full()
             .flex()
             .flex_col()
-            .bg(color(ColorRole::SURFACE))
             .child(scroll_page("manage", handle, content))
             .into_any_element()
     }
@@ -1631,23 +1897,29 @@ impl AppView {
 
     fn render_manage_worlds(&mut self, cx: &mut Context<Self>) -> AnyElement {
         let Some(instance) = self.selected_instance().cloned() else {
-            return self.manage_empty(cx, "还没有选择实例。请先在“实例列表”中创建或选择一个实例。");
+            return self.manage_empty(cx, &t!("manage.no_instance_selected_create_or_select"));
         };
         let saves = self.instance_game_dir(&instance).join("saves");
         let worlds = self.worlds.len();
-        let mut column = div().flex().flex_col().gap(rem(16.)).w_full();
-        column = column.child(ui::page_header(
-            format!("{} - {}", t::MANAGE_WORLDS_TITLE, instance.name),
-            Some("世界信息、备份恢复、数据包管理和直接进入世界在专属世界页完成。"),
-        ));
-        column = column.child(
-            ui::card("manage-worlds-card")
-                .p(rem(16.))
+        let saves_display = saves.display().to_string();
+        let saves_for_click = saves.clone();
+        let mut world_tiles = vec![
+            ItemRow::new("manage-worlds-saves", t!("folders.saves"))
+                .supporting(saves_display)
+                .leading(leading_icon("folder", false))
+                .into_tile(),
+            ItemRow::new("manage-worlds-count", t!("manage.worlds_found"))
+                .supporting(t!("manage.worlds_2", worlds = (worlds)))
+                .leading(leading_icon("public", false))
+                .into_tile(),
+        ];
+        let actions = raw_tile(
+            "manage-worlds-card",
+            div()
                 .flex()
                 .flex_col()
-                .gap(rem(8.))
-                .child(ui::stat_row("世界目录", saves.display().to_string()))
-                .child(ui::stat_row("已发现世界", format!("{worlds} 个")))
+                .gap(rem(theme::SP8))
+                .w_full()
                 .child(
                     div()
                         .flex()
@@ -1656,8 +1928,9 @@ impl AppView {
                         .child(
                             MaterialButton::new("manage-worlds-open")
                                 .variant(ButtonVariant::Filled)
+                                .button_size(ButtonSize::Small)
                                 .icon(crate::app::symbol("public"))
-                                .child(t::MANAGE_WORLDS_OPEN_MANAGE)
+                                .child(t!("manage.worlds_open_manage"))
                                 .on_click(cx.listener(|this, _, _, cx| {
                                     this.refresh_world_detail();
                                     this.navigate(Page::Worlds(WorldTab::Info), cx);
@@ -1666,27 +1939,34 @@ impl AppView {
                         .child(
                             MaterialButton::new("manage-worlds-folder")
                                 .variant(ButtonVariant::Tonal)
+                                .button_size(ButtonSize::Small)
                                 .icon(crate::app::symbol("folder_open"))
-                                .child(t::MANAGE_OPEN_FOLDER)
+                                .child(t!("manage.open_folder"))
                                 .on_click(cx.listener(move |this, _, _, cx| {
-                                    let _ = std::fs::create_dir_all(&saves);
-                                    this.open_path_task(saves.clone(), cx);
+                                    let _ = std::fs::create_dir_all(&saves_for_click);
+                                    this.open_path_task(saves_for_click.clone(), cx);
                                 })),
                         ),
                 )
                 .child(ui::secondary(if worlds == 0 {
-                    t::MANAGE_WORLDS_EMPTY
+                    t!("manage.worlds_empty")
                 } else {
-                    "点击“世界管理”进入世界页。"
+                    t!("manage.click_world_management_to_open_the")
                 })),
         );
+        world_tiles.push(actions);
+        let column = div()
+            .flex()
+            .flex_col()
+            .gap(rem(theme::GROUP_GAP))
+            .w_full()
+            .child(section_group(t!("manage.worlds"), world_tiles));
         let handle = self.scroll_handle("manage");
         let content = crate::pages::page_column(cx, false, column);
         div()
             .size_full()
             .flex()
             .flex_col()
-            .bg(color(ColorRole::SURFACE))
             .child(scroll_page("manage", handle, content))
             .into_any_element()
     }
@@ -1698,11 +1978,11 @@ impl AppView {
     fn create_schematic_folder(&mut self, cx: &mut Context<Self>) {
         let name = self.inputs.text("schem_folder", cx).trim().to_string();
         if name.is_empty() {
-            self.set_status("请填写文件夹名称", true, cx);
+            self.set_status(t!("manage.enter_a_folder_name"), true, cx);
             return;
         }
         let Some(instance) = self.selected_instance().cloned() else {
-            self.set_status("请先选择实例", true, cx);
+            self.set_status(t!("manage.select_an_instance_first"), true, cx);
             return;
         };
         let root = self.instance_game_dir(&instance).join("schematics");
@@ -1711,7 +1991,10 @@ impl AppView {
             tag: "schem_folder".into(),
             task: Box::new(move || {
                 let path = qelvo_core::content::create_schematic_folder(&root, &name)?;
-                Ok(format!("已创建原理图文件夹 {}", path.display()))
+                Ok(t!(
+                    "manage.created_schematic_folder",
+                    arg0 = (path.display())
+                ))
             }),
         });
         self.kick_poll(cx);
@@ -1724,80 +2007,79 @@ impl AppView {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let Some(instance) = self.selected_instance().cloned() else {
-            return self.manage_empty(cx, "还没有选择实例。请先在“实例列表”中创建或选择一个实例。");
+            return self.manage_empty(cx, &t!("manage.no_instance_selected_create_or_select"));
         };
         let game_dir = self.instance_game_dir(&instance);
         let root = game_dir.join("schematics");
         let schematics: Vec<SchematicEntry> = self.schematics.clone();
         let selected = self.ui.selected_schematic.clone();
-        let mut column = div().flex().flex_col().gap(rem(16.)).w_full();
-        column = column.child(ui::page_header(
-            t::MANAGE_SCHEMATICS_TITLE,
-            Some("读取 .schem、.nbt、.litematic 结构信息，并可按文件夹整理；也可将本地原理图拖入窗口导入。"),
+        let mut column = div().flex().flex_col().gap(rem(theme::GROUP_GAP)).w_full();
+
+        let root_for_open = root.clone();
+        column = column.child(section_group(
+            t!("manage.schematics"),
+            vec![raw_tile(
+                "manage-schem-tools",
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap(rem(theme::SP8))
+                    .w_full()
+                    .child(
+                        div()
+                            .flex()
+                            .items_end()
+                            .gap(rem(8.))
+                            .flex_wrap()
+                            .child(div().w(px(240.)).child(text_field(
+                                "manage-schem-folder",
+                                self.inputs.entity("schem_folder"),
+                                t!("instances.folder_name"),
+                            )))
+                            .child(
+                                MaterialButton::new("manage-schem-create-folder")
+                                    .variant(ButtonVariant::Tonal)
+                                    .button_size(ButtonSize::Small)
+                                    .icon(crate::app::symbol("create_new_folder"))
+                                    .child(t!("manage.schematics_new_folder"))
+                                    .on_click(cx.listener(|this, _, _, cx| {
+                                        this.create_schematic_folder(cx)
+                                    })),
+                            )
+                            .child(
+                                MaterialButton::new("manage-schem-open")
+                                    .variant(ButtonVariant::Text)
+                                    .button_size(ButtonSize::Small)
+                                    .icon(crate::app::symbol("folder_open"))
+                                    .child(t!("manage.open_folder"))
+                                    .on_click(cx.listener(move |this, _, _, cx| {
+                                        let _ = std::fs::create_dir_all(&root_for_open);
+                                        this.open_path_task(root_for_open.clone(), cx);
+                                    })),
+                            )
+                            .child(
+                                MaterialButton::new("manage-schem-refresh")
+                                    .variant(ButtonVariant::Text)
+                                    .button_size(ButtonSize::Small)
+                                    .icon(crate::app::symbol("refresh"))
+                                    .child(t!("common.refresh"))
+                                    .on_click(cx.listener(|this, _, _, cx| {
+                                        this.refresh_instance_data(cx);
+                                        cx.notify();
+                                    })),
+                            ),
+                    )
+                    .child(ui::secondary(t!(
+                        "manage.drag_schem_nbt_litematic_files_onto"
+                    ))),
+            )],
         ));
 
-        let mut tools = ui::card("manage-schem-tools")
-            .p(rem(16.))
-            .flex()
-            .flex_col()
-            .gap(rem(8.));
-        tools = tools.child(
-            div()
-                .flex()
-                .items_end()
-                .gap(rem(8.))
-                .flex_wrap()
-                .child(div().w(px(240.)).child(text_field(
-                    "manage-schem-folder",
-                    self.inputs.entity("schem_folder"),
-                    t::MANAGE_SCHEMATICS_FOLDER_NAME_PH,
-                )))
-                .child(
-                    MaterialButton::new("manage-schem-create-folder")
-                        .variant(ButtonVariant::Tonal)
-                        .icon(crate::app::symbol("create_new_folder"))
-                        .child(t::MANAGE_SCHEMATICS_NEW_FOLDER)
-                        .on_click(cx.listener(|this, _, _, cx| this.create_schematic_folder(cx))),
-                )
-                .child(
-                    MaterialButton::new("manage-schem-open")
-                        .variant(ButtonVariant::Text)
-                        .icon(crate::app::symbol("folder_open"))
-                        .child(t::MANAGE_OPEN_FOLDER)
-                        .on_click(cx.listener(move |this, _, _, cx| {
-                            let _ = std::fs::create_dir_all(&root);
-                            this.open_path_task(root.clone(), cx);
-                        })),
-                )
-                .child(
-                    MaterialButton::new("manage-schem-refresh")
-                        .variant(ButtonVariant::Text)
-                        .icon(crate::app::symbol("refresh"))
-                        .child(t::REFRESH)
-                        .on_click(cx.listener(|this, _, _, cx| {
-                            this.refresh_instance_data(cx);
-                            cx.notify();
-                        })),
-                ),
-        );
-        tools = tools.child(ui::secondary(
-            "将 .schem / .nbt / .litematic 文件拖到窗口即可添加到 schematics 目录。",
-        ));
-        column = column.child(tools);
-
-        let mut list = ui::card("manage-schem-list")
-            .p(rem(16.))
-            .flex()
-            .flex_col()
-            .gap(rem(8.));
-        list = list.child(ui::section_title(format!(
-            "原理图列表（{}）",
-            schematics.len()
-        )));
+        let mut schem_tiles = Vec::new();
         if schematics.is_empty() {
-            list = list.child(ui::empty_state(
+            schem_tiles.push(raw_tile(
                 "manage-schem-empty",
-                t::MANAGE_SCHEMATICS_EMPTY,
+                ui::empty_state("manage-schem-empty", t!("manage.schematics_empty")),
             ));
         }
         for (index, entry) in schematics.iter().enumerate() {
@@ -1810,179 +2092,140 @@ impl AppView {
                     parts.push(format!("{x}×{y}×{z}"));
                 }
                 if let Some(palette) = info.palette_size {
-                    parts.push(format!("{palette} 种方块"));
+                    parts.push(t!("manage.block_types", palette = (palette)));
                 }
                 parts.join(" · ")
             } else {
-                "无法解析结构信息".to_string()
+                t!("manage.unable_to_parse_structure_info").to_string()
             };
+            let supporting = format!(
+                "{}{} · {} · {}",
+                if entry.relative_dir.is_empty() {
+                    t!("manage.root_directory").to_string()
+                } else {
+                    entry.relative_dir.clone()
+                },
+                "",
+                ui::format_bytes(entry.size),
+                info_text
+            );
             let path_sel = path.clone();
             let path_move = path.clone();
             let path_del = path.clone();
             let path_nbt = path.clone();
-            list = list.child(
-                div()
-                    .flex()
-                    .flex_col()
-                    .gap(rem(4.))
-                    .p(rem(8.))
-                    .rounded(RADIUS_CARD)
-                    .bg(color(ColorRole::SURFACE_CONTAINER))
-                    .when(is_selected, |d| {
-                        d.border_1().border_color(color(ColorRole::PRIMARY))
-                    })
-                    .child(
+            let name_for_select = entry.name.clone();
+            schem_tiles.push(
+                ItemRow::new(("manage-schem-row", index), entry.name.clone())
+                    .supporting(supporting)
+                    .leading(leading_icon("folder", is_selected))
+                    .selected(is_selected)
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        this.ui.selected_schematic = Some(name_for_select.clone());
+                        cx.notify();
+                    }))
+                    .trailing(
                         div()
                             .flex()
                             .items_center()
-                            .justify_between()
-                            .gap(rem(8.))
-                            .flex_wrap()
+                            .gap(rem(4.))
                             .child(
-                                div()
-                                    .flex()
-                                    .flex_col()
-                                    .min_w_0()
-                                    .child(ui::label(entry.name.clone()))
-                                    .child(ui::secondary(format!(
-                                        "{}{} · {} · {}",
-                                        if entry.relative_dir.is_empty() {
-                                            "根目录".to_string()
-                                        } else {
-                                            entry.relative_dir.clone()
-                                        },
-                                        "",
-                                        ui::format_bytes(entry.size),
-                                        info_text
-                                    ))),
+                                MaterialButton::new(("manage-schem-move", index))
+                                    .variant(ButtonVariant::Text)
+                                    .button_size(ButtonSize::Small)
+                                    .child(t!("manage.schematics_move"))
+                                    .on_click(cx.listener(move |this, _, window, cx| {
+                                        if let Some(entry) = this
+                                            .schematics
+                                            .iter()
+                                            .find(|s| s.path == path_move)
+                                            .cloned()
+                                        {
+                                            this.ui.selected_schematic = Some(entry.name.clone());
+                                            this.inputs.set(
+                                                "schem_move_target",
+                                                entry.relative_dir.clone(),
+                                                window,
+                                                cx,
+                                            );
+                                            this.ui.schematic_move_target =
+                                                entry.relative_dir.clone();
+                                            this.modal = Some(Modal::SchematicMove {
+                                                path: entry.path.clone(),
+                                            });
+                                        }
+                                        cx.notify();
+                                    })),
                             )
                             .child(
-                                div()
-                                    .flex()
-                                    .items_center()
-                                    .gap(rem(4.))
-                                    .flex_wrap()
-                                    .child(
-                                        choice_chip(
-                                            ("manage-schem-select", index),
-                                            if is_selected { "已选" } else { t::SELECT },
-                                            is_selected,
-                                        )
-                                        .on_toggle(
-                                            cx.listener(move |this, _, _, cx| {
-                                                this.ui.selected_schematic = Some(
-                                                    path_sel
-                                                        .file_name()
-                                                        .map(|n| n.to_string_lossy().into_owned())
-                                                        .unwrap_or_default(),
-                                                );
-                                                cx.notify();
-                                            }),
-                                        ),
-                                    )
-                                    .child(
-                                        MaterialButton::new(("manage-schem-move", index))
-                                            .variant(ButtonVariant::Text)
-                                            .button_size(ButtonSize::Small)
-                                            .child(t::MANAGE_SCHEMATICS_MOVE)
-                                            .on_click(cx.listener(move |this, _, window, cx| {
-                                                if let Some(entry) = this
-                                                    .schematics
-                                                    .iter()
-                                                    .find(|s| s.path == path_move)
-                                                    .cloned()
-                                                {
-                                                    this.ui.selected_schematic =
-                                                        Some(entry.name.clone());
-                                                    this.inputs.set(
-                                                        "schem_move_target",
-                                                        entry.relative_dir.clone(),
-                                                        window,
-                                                        cx,
-                                                    );
-                                                    this.ui.schematic_move_target =
-                                                        entry.relative_dir.clone();
-                                                    this.modal = Some(Modal::SchematicMove {
-                                                        path: entry.path.clone(),
-                                                    });
-                                                } else {
-                                                    let _ = window;
-                                                }
-                                                cx.notify();
-                                            })),
-                                    )
-                                    .child(
-                                        MaterialButton::new(("manage-schem-nbt", index))
-                                            .variant(ButtonVariant::Text)
-                                            .button_size(ButtonSize::Small)
-                                            .child("NBT 信息")
-                                            .on_click(cx.listener(move |this, _, _, cx| {
-                                                this.open_path_task(path_nbt.clone(), cx);
-                                            })),
-                                    )
-                                    .child(
-                                        MaterialButton::new(("manage-schem-delete", index))
-                                            .variant(ButtonVariant::Text)
-                                            .tone(ButtonTone::Danger)
-                                            .button_size(ButtonSize::Small)
-                                            .child(t::DELETE)
-                                            .on_click(cx.listener(move |this, _, _, cx| {
-                                                this.modal = Some(Modal::Confirm {
-                                                    title: "删除原理图".into(),
-                                                    body: format!(
-                                                        "确定删除原理图 {}？",
-                                                        path_del
-                                                            .file_name()
-                                                            .map(|n| n
-                                                                .to_string_lossy()
-                                                                .into_owned())
-                                                            .unwrap_or_default()
-                                                    ),
-                                                    confirm_label: t::DELETE.to_string(),
-                                                    danger: true,
-                                                    action: ConfirmAction::DeleteSchematic {
-                                                        path: path_del.clone(),
-                                                    },
-                                                });
-                                                cx.notify();
-                                            })),
-                                    ),
+                                MaterialButton::new(("manage-schem-nbt", index))
+                                    .variant(ButtonVariant::Text)
+                                    .button_size(ButtonSize::Small)
+                                    .child(t!("manage.nbt_info"))
+                                    .on_click(cx.listener(move |this, _, _, cx| {
+                                        this.open_path_task(path_nbt.clone(), cx);
+                                    })),
+                            )
+                            .child(
+                                MaterialButton::new(("manage-schem-delete", index))
+                                    .variant(ButtonVariant::Text)
+                                    .tone(ButtonTone::Danger)
+                                    .button_size(ButtonSize::Small)
+                                    .child(t!("common.delete"))
+                                    .on_click(cx.listener(move |this, _, _, cx| {
+                                        this.modal = Some(Modal::Confirm {
+                                            title: t!("manage.delete_schematic_2"),
+                                            body: t!(
+                                                "manage.delete_schematic",
+                                                arg0 = (path_del
+                                                    .file_name()
+                                                    .map(|n| n.to_string_lossy().into_owned())
+                                                    .unwrap_or_default())
+                                            ),
+                                            confirm_label: t!("common.delete").to_string(),
+                                            danger: true,
+                                            action: ConfirmAction::DeleteSchematic {
+                                                path: path_del.clone(),
+                                            },
+                                        });
+                                        cx.notify();
+                                    })),
                             ),
-                    ),
+                    )
+                    .into_tile(),
             );
+            let _ = path_sel;
         }
-        column = column.child(list);
+        column = column.child(section_group(
+            t!("manage.schematic_list", arg0 = (schematics.len())),
+            schem_tiles,
+        ));
 
         if let Some(name) = &selected
             && let Some(entry) = schematics.iter().find(|s| &s.name == name)
         {
-            let mut detail = ui::card("manage-schem-detail")
-                .p(rem(16.))
-                .flex()
-                .flex_col()
-                .gap(rem(4.));
-            detail = detail
-                .child(ui::section_title(t::SCHEMATIC_INFO))
-                .child(ui::stat_row("名称", entry.name.clone()))
-                .child(ui::stat_row("路径", entry.path.display().to_string()))
-                .child(ui::stat_row("格式", entry.info.format.clone()))
-                .child(ui::stat_row(
-                    "尺寸",
+            let detail_rows = vec![
+                ItemRow::new("manage-schem-detail-name", t!("worlds.name"))
+                    .supporting(entry.name.clone()),
+                ItemRow::new("manage-schem-detail-path", t!("manage.path"))
+                    .supporting(entry.path.display().to_string()),
+                ItemRow::new("manage-schem-detail-format", t!("download.format"))
+                    .supporting(entry.info.format.clone()),
+                ItemRow::new("manage-schem-detail-size", t!("manage.size")).supporting(
                     entry
                         .info
                         .dimensions
                         .map(|(x, y, z)| format!("{x} × {y} × {z}"))
-                        .unwrap_or_else(|| "未知".into()),
-                ))
-                .child(ui::stat_row(
-                    "调色板",
+                        .unwrap_or_else(|| t!("manage.unknown")),
+                ),
+                ItemRow::new("manage-schem-detail-palette", t!("manage.palette")).supporting(
                     entry
                         .info
                         .palette_size
-                        .map(|n| format!("{n} 种"))
-                        .unwrap_or_else(|| "未知".into()),
-                ));
-            column = column.child(detail);
+                        .map(|n| t!("manage.types", n = (n)))
+                        .unwrap_or_else(|| t!("manage.unknown")),
+                ),
+            ];
+            column = column.child(section_rows(t!("schematics.info"), detail_rows));
         }
 
         let handle = self.scroll_handle("manage");
@@ -1992,7 +2235,6 @@ impl AppView {
             .size_full()
             .flex()
             .flex_col()
-            .bg(color(ColorRole::SURFACE))
             .on_drop::<ExternalPaths>(cx.listener(move |this, paths: &ExternalPaths, _, cx| {
                 let mut ok = 0usize;
                 let mut last_err = None;
@@ -2013,12 +2255,16 @@ impl AppView {
                 this.refresh_instance_data(cx);
                 if let Some(err) = last_err {
                     this.set_status(
-                        format!("已导入 {ok} 个原理图；部分失败：{err}"),
+                        t!(
+                            "manage.imported_schematics_some_failed",
+                            ok = (ok),
+                            err = (err)
+                        ),
                         ok == 0,
                         cx,
                     );
                 } else {
-                    this.set_status(format!("已导入 {ok} 个原理图"), false, cx);
+                    this.set_status(t!("manage.imported_schematics", ok = (ok)), false, cx);
                 }
                 cx.notify();
             }))

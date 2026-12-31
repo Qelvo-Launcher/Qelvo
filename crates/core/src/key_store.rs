@@ -45,24 +45,31 @@ impl Default for SystemKeyring {
 
 impl SecretStore for SystemKeyring {
     fn save(&self, key: &str, secret: &str) -> Result<()> {
-        let entry = keyring::Entry::new(&self.service, key).context("无法访问系统密钥环")?;
-        entry.set_password(secret).context("写入系统密钥环失败")
+        let entry = keyring::Entry::new(&self.service, key)
+            .context(t!("core.keystore.could_not_access_the_system_keyring"))?;
+        entry
+            .set_password(secret)
+            .context(t!("core.keystore.failed_to_write_to_the_system"))
     }
 
     fn load(&self, key: &str) -> Result<Option<String>> {
-        let entry = keyring::Entry::new(&self.service, key).context("无法访问系统密钥环")?;
+        let entry = keyring::Entry::new(&self.service, key)
+            .context(t!("core.keystore.could_not_access_the_system_keyring"))?;
         match entry.get_password() {
             Ok(secret) => Ok(Some(secret)),
             Err(keyring::Error::NoEntry) => Ok(None),
-            Err(error) => Err(error).context("读取系统密钥环失败"),
+            Err(error) => Err(error).context(t!("core.keystore.failed_to_read_from_the_system")),
         }
     }
 
     fn delete(&self, key: &str) -> Result<()> {
-        let entry = keyring::Entry::new(&self.service, key).context("无法访问系统密钥环")?;
+        let entry = keyring::Entry::new(&self.service, key)
+            .context(t!("core.keystore.could_not_access_the_system_keyring"))?;
         match entry.delete_credential() {
             Ok(()) | Err(keyring::Error::NoEntry) => Ok(()),
-            Err(error) => Err(error).context("删除系统密钥环条目失败"),
+            Err(error) => {
+                Err(error).context(t!("core.keystore.failed_to_delete_the_system_keyring"))
+            }
         }
     }
 
@@ -139,13 +146,11 @@ impl SecretStorage {
         self.system_available
     }
 
-    pub fn warning_message(&self) -> Option<&'static str> {
+    pub fn warning_message(&self) -> Option<String> {
         if self.system_available {
             None
         } else {
-            Some(
-                "未检测到系统密钥环服务：登录状态只保存在本次运行的内存中，关闭启动器后需要重新登录。不会退回明文保存。",
-            )
+            Some(t!("diagnostics.no_keyring_body"))
         }
     }
 

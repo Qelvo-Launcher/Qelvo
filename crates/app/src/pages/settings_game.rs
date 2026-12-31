@@ -3,12 +3,16 @@
 //! focused and reviewable.
 
 use crate::app::{AppView, symbol};
-use crate::i18n as t;
+use crate::components::{
+    SettingOption, dropdown_row, expandable_row, section_group, switch_row, toggle_settings_open,
+};
 use crate::pages::manage::{
-    chip_row, choice_chip, format_env, graphics_label, parse_env, parse_list, priority_label,
-    visibility_label, window_mode_label,
+    format_env, graphics_label, parse_env, parse_list, priority_label, visibility_label,
+    window_mode_label,
 };
 use crate::pages::text_field;
+use crate::t;
+use crate::theme;
 use crate::ui;
 use gpui_kit::gpui::prelude::*;
 use gpui_kit::gpui::*;
@@ -31,6 +35,27 @@ impl AppView {
             MemorySetting::Auto => String::new(),
         };
         self.inputs.set("game_memory_mb", memory, window, cx);
+        self.inputs.set(
+            "game_min_memory",
+            gs.min_memory_mb.map(|v| v.to_string()).unwrap_or_default(),
+            window,
+            cx,
+        );
+        self.inputs.set(
+            "game_metaspace",
+            gs.metaspace_mb.map(|v| v.to_string()).unwrap_or_default(),
+            window,
+            cx,
+        );
+        self.inputs.set(
+            "game_natives_dir",
+            gs.natives_directory
+                .as_ref()
+                .map(|p| p.to_string_lossy().into_owned())
+                .unwrap_or_default(),
+            window,
+            cx,
+        );
         self.inputs
             .set("game_window_w", gs.window.width.to_string(), window, cx);
         self.inputs
@@ -89,7 +114,7 @@ impl AppView {
             .find(|p| p.id == active_id)
             .map(|p| p.settings.clone())
         else {
-            self.set_status("找不到当前预设", true, cx);
+            self.set_status(t!("game_settings.active_preset_not_found"), true, cx);
             return;
         };
         let mut error: Option<String> = None;
@@ -97,18 +122,33 @@ impl AppView {
         if matches!(draft.memory, MemorySetting::Manual(_)) {
             match memory_text.trim().parse::<u32>() {
                 Ok(v) if (256..=131_072).contains(&v) => draft.memory = MemorySetting::Manual(v),
-                _ => error = Some("内存必须是 256–131072 的整数（MiB）".into()),
+                _ => error = Some(t!("game_settings.memory_must_be_an_integer_between")),
             }
         }
+        let parse_optional = |text: String, error: &mut Option<String>| -> Option<u32> {
+            let trimmed = text.trim();
+            if trimmed.is_empty() {
+                return None;
+            }
+            match trimmed.parse::<u32>() {
+                Ok(v) if v <= 1_048_576 => Some(v),
+                _ => {
+                    *error = Some(t!("game_settings.optional_memory_invalid"));
+                    None
+                }
+            }
+        };
+        let min_memory = parse_optional(self.inputs.text("game_min_memory", cx), &mut error);
+        let metaspace = parse_optional(self.inputs.text("game_metaspace", cx), &mut error);
         let width_text = self.inputs.text("game_window_w", cx);
         let height_text = self.inputs.text("game_window_h", cx);
         match width_text.trim().parse::<u32>() {
             Ok(v) if v >= 320 => draft.window.width = v,
-            _ => error = Some("窗口宽度必须是 ≥320 的整数".into()),
+            _ => error = Some(t!("game_settings.window_width_must_be_an_integer")),
         }
         match height_text.trim().parse::<u32>() {
             Ok(v) if v >= 240 => draft.window.height = v,
-            _ => error = Some("窗口高度必须是 ≥240 的整数".into()),
+            _ => error = Some(t!("game_settings.window_height_must_be_an_integer")),
         }
         let language = self.inputs.text("game_language", cx).trim().to_string();
         if !language.is_empty() {
@@ -125,6 +165,9 @@ impl AppView {
         draft.wrapper_command = (!wrapper.trim().is_empty()).then(|| wrapper.trim().to_string());
         let run_path = self.inputs.text("game_run_path", cx);
         draft.run_path = (!run_path.trim().is_empty()).then(|| PathBuf::from(run_path.trim()));
+        let natives = self.inputs.text("game_natives_dir", cx);
+        draft.natives_directory =
+            (!natives.trim().is_empty()).then(|| PathBuf::from(natives.trim()));
         draft.graphics.renderer = self.inputs.text("game_renderer", cx).trim().to_string();
         let quick = self.inputs.text("game_quick_play", cx).trim().to_string();
         if quick.is_empty() {
@@ -136,12 +179,14 @@ impl AppView {
         } else if let Some(value) = quick.strip_prefix("r:") {
             draft.quick_play = Some(QuickPlayConfig::Realms(value.trim().to_string()));
         } else {
-            error = Some("快速游玩格式：s:世界名 / m:服务器地址 / r:RealmID".into());
+            error = Some(t!("manage.quick_play_format_s_world_name"));
         }
         if let Some(message) = error {
             self.set_status(message, true, cx);
             return;
         }
+        draft.min_memory_mb = min_memory;
+        draft.metaspace_mb = metaspace;
         if let Some(preset) = self
             .settings
             .presets
@@ -151,7 +196,7 @@ impl AppView {
             preset.settings = draft;
         }
         self.save_settings_silent(cx);
-        self.set_status("全局预设已保存", false, cx);
+        self.set_status(t!("game_settings.global_preset_saved"), false, cx);
         cx.notify();
     }
 
@@ -163,9 +208,9 @@ impl AppView {
                 self.ui.settings_preset_loaded = None;
                 self.inputs.clear("preset_name", window, cx);
                 self.save_settings_silent(cx);
-                self.set_status(format!("已添加预设：{name}"), false, cx);
+                self.set_status(t!("game_settings.preset_added", name = (name)), false, cx);
             }
-            Err(e) => self.set_status(format!("{}{e}", t::ERROR_PREFIX), true, cx),
+            Err(e) => self.set_status(t!("common.error_detail", error = (e)), true, cx),
         }
         cx.notify();
     }
@@ -177,9 +222,13 @@ impl AppView {
             Ok(()) => {
                 self.inputs.clear("preset_name", window, cx);
                 self.save_settings_silent(cx);
-                self.set_status(format!("预设已重命名为：{name}"), false, cx);
+                self.set_status(
+                    t!("game_settings.preset_renamed_to", name = (name)),
+                    false,
+                    cx,
+                );
             }
-            Err(e) => self.set_status(format!("{}{e}", t::ERROR_PREFIX), true, cx),
+            Err(e) => self.set_status(t!("common.error_detail", error = (e)), true, cx),
         }
         cx.notify();
     }
@@ -195,9 +244,9 @@ impl AppView {
             Ok(()) => {
                 self.ui.settings_preset_loaded = None;
                 self.save_settings_silent(cx);
-                self.set_status(format!("已删除预设：{name}"), false, cx);
+                self.set_status(t!("game_settings.preset_deleted", name = (name)), false, cx);
             }
-            Err(e) => self.set_status(format!("{}{e}", t::ERROR_PREFIX), true, cx),
+            Err(e) => self.set_status(t!("common.error_detail", error = (e)), true, cx),
         }
         cx.notify();
     }
@@ -232,176 +281,212 @@ impl AppView {
             .map(|p| p.settings.clone())
             .unwrap_or_default();
         let preset_count = self.settings.presets.len();
+        let active_name = self
+            .settings
+            .active_preset()
+            .map(|p| p.name.clone())
+            .unwrap_or_default();
 
-        let mut column = div().flex().flex_col().gap(rem(16.)).w_full();
-        column = column.child(ui::page_header(
-            t::SETTINGS_GLOBAL_GAME,
-            Some("按预设管理全局游戏设置；实例在“实例管理 → 游戏设置”中继承或覆盖这些字段。"),
-        ));
+        let mut column = div().flex().flex_col().gap(rem(theme::GROUP_GAP)).w_full();
 
         // ---- Presets ----
-        let mut presets_card = ui::card("settings-presets")
-            .p(rem(16.))
-            .flex()
-            .flex_col()
-            .gap(rem(8.))
-            .child(ui::section_title(format!(
-                "{}（{}）",
-                t::SETTINGS_PRESETS,
-                preset_count
-            )));
-        let mut preset_chips: Vec<AnyElement> = Vec::new();
+        let preset_open = self.ui.settings_open.as_deref() == Some("settings-preset");
+        let mut preset_options = Vec::new();
         for (index, preset) in self.settings.presets.clone().into_iter().enumerate() {
             let id = preset.id.clone();
             let selected = id == active_id;
-            let label = if selected {
-                format!("{} · {}", preset.name, t::SETTINGS_ACTIVE_PRESET)
-            } else {
-                preset.name.clone()
-            };
-            preset_chips.push(
-                choice_chip(("settings-preset", index), label, selected)
-                    .on_toggle(cx.listener(move |this, _, _, cx| {
-                        this.settings.active_preset_id = id.clone();
-                        this.ui.settings_preset_loaded = None;
-                        this.save_settings_silent(cx);
-                        cx.notify();
-                    }))
-                    .into_any_element(),
-            );
+            preset_options.push(SettingOption::new(
+                preset.name.clone(),
+                selected,
+                cx.listener(move |this, _, _, cx| {
+                    this.settings.active_preset_id = id.clone();
+                    this.ui.settings_preset_loaded = None;
+                    this.ui.settings_open = None;
+                    this.save_settings_silent(cx);
+                    cx.notify();
+                }),
+            ));
+            let _ = index;
         }
-        presets_card = presets_card.child(chip_row(preset_chips));
-        presets_card = presets_card
-            .child(
-                div()
-                    .flex()
-                    .items_end()
-                    .gap(rem(8.))
-                    .flex_wrap()
-                    .child(
-                        div().w(px(220.)).child(text_field(
+        let manage_open = self.ui.settings_open.as_deref() == Some("settings-preset-manage");
+        let preset_tiles = vec![
+            dropdown_row(
+                "settings-preset",
+                Some("tune"),
+                t!("settings.presets"),
+                None,
+                active_name,
+                preset_open,
+                cx.listener(|this, _, _, cx| {
+                    toggle_settings_open(&mut this.ui.settings_open, "settings-preset");
+                    cx.notify();
+                }),
+                preset_options,
+            ),
+            expandable_row(
+                "settings-preset-manage",
+                None,
+                t!("settings.manage_presets"),
+                None,
+                None,
+                manage_open,
+                cx.listener(|this, _, _, cx| {
+                    toggle_settings_open(&mut this.ui.settings_open, "settings-preset-manage");
+                    cx.notify();
+                }),
+                div().flex().flex_col().gap(rem(theme::SP8)).w_full().child(
+                    div()
+                        .flex()
+                        .items_end()
+                        .gap(rem(theme::SP8))
+                        .flex_wrap()
+                        .w_full()
+                        .child(div().w(px(220.)).max_w_full().child(text_field(
                             "settings-preset-name",
                             self.inputs.entity("preset_name"),
-                            t::SETTINGS_PRESET_NAME_PH,
-                        )),
-                    )
-                    .child(
-                        MaterialButton::new("settings-preset-add")
-                            .variant(ButtonVariant::Tonal)
-                            .button_size(ButtonSize::Small)
-                            .icon(symbol("add"))
-                            .child(t::SETTINGS_ADD_PRESET)
-                            .on_click(cx.listener(|this, _, window, cx| {
-                                this.add_preset(window, cx)
-                            })),
-                    )
-                    .child(
-                        MaterialButton::new("settings-preset-rename")
-                            .variant(ButtonVariant::Text)
-                            .button_size(ButtonSize::Small)
-                            .child(t::SETTINGS_RENAME_PRESET)
-                            .on_click(cx.listener(|this, _, window, cx| {
-                                this.rename_active_preset(window, cx)
-                            })),
-                    )
-                    .child(
-                        MaterialButton::new("settings-preset-delete")
-                            .variant(ButtonVariant::Text)
-                            .tone(ButtonTone::Danger)
-                            .button_size(ButtonSize::Small)
-                            .disabled(preset_count <= 1)
-                            .child(t::SETTINGS_DELETE_PRESET)
-                            .on_click(cx.listener(|this, _, _, cx| this.delete_active_preset(cx))),
-                    ),
-            )
-            .child(ui::secondary(
-                "重命名/删除作用于当前选中的预设；至少保留一个预设。预设只保存配置，不包含令牌或账户数据。",
-            ));
-        column = column.child(presets_card);
+                            t!("settings.preset_name_ph"),
+                        )))
+                        .child(
+                            MaterialButton::new("settings-preset-add")
+                                .variant(ButtonVariant::Tonal)
+                                .button_size(ButtonSize::Small)
+                                .icon(symbol("add"))
+                                .child(t!("settings.add_preset"))
+                                .on_click(
+                                    cx.listener(|this, _, window, cx| this.add_preset(window, cx)),
+                                ),
+                        )
+                        .child(
+                            MaterialButton::new("settings-preset-rename")
+                                .variant(ButtonVariant::Text)
+                                .button_size(ButtonSize::Small)
+                                .child(t!("settings.rename_preset"))
+                                .on_click(cx.listener(|this, _, window, cx| {
+                                    this.rename_active_preset(window, cx)
+                                })),
+                        )
+                        .child(
+                            MaterialButton::new("settings-preset-delete")
+                                .variant(ButtonVariant::Text)
+                                .tone(ButtonTone::Danger)
+                                .button_size(ButtonSize::Small)
+                                .disabled(preset_count <= 1)
+                                .child(t!("settings.delete_preset"))
+                                .on_click(
+                                    cx.listener(|this, _, _, cx| this.delete_active_preset(cx)),
+                                ),
+                        ),
+                ),
+            ),
+        ];
+        column = column.child(section_group(t!("settings.presets"), preset_tiles));
 
-        // ---- Java & memory ----
-        let mut basic = ui::card("settings-gs-basic")
-            .p(rem(16.))
-            .flex()
-            .flex_col()
-            .gap(rem(8.))
-            .child(ui::section_title(t::MANAGE_JAVA));
-        let mut java_chips: Vec<AnyElement> = Vec::new();
-        let preset_for_java = active_id.clone();
-        java_chips.push(
-            choice_chip(
-                "settings-gs-java-auto",
-                t::MANAGE_JAVA_AUTO,
-                matches!(current.java_selection, JavaSelection::Auto),
-            )
-            .on_toggle(cx.listener(move |this, _, _, cx| {
+        // ---- Java ----
+        let java_open = self.ui.settings_open.as_deref() == Some("settings-gs-java");
+        let mut java_options = Vec::new();
+        let preset_for_java_auto = active_id.clone();
+        java_options.push(SettingOption::new(
+            t!("manage.java_auto"),
+            matches!(current.java_selection, JavaSelection::Auto),
+            cx.listener(move |this, _, _, cx| {
                 if let Some(preset) = this
                     .settings
                     .presets
                     .iter_mut()
-                    .find(|p| p.id == preset_for_java)
+                    .find(|p| p.id == preset_for_java_auto)
                 {
                     preset.settings.java_selection = JavaSelection::Auto;
                 }
+                this.ui.settings_open = None;
                 this.save_settings_silent(cx);
                 cx.notify();
-            }))
-            .into_any_element(),
-        );
+            }),
+        ));
         for (index, java) in self.settings.java_installations.iter().enumerate() {
             let path = java.path.clone();
             let preset_for_java = active_id.clone();
             let selected =
                 matches!(&current.java_selection, JavaSelection::Manual(p) if p == &java.path);
-            let label = format!("Java {} · {}", java.major_version, java.vendor);
-            java_chips.push(
-                choice_chip(("settings-gs-java", index), label, selected)
-                    .on_toggle(cx.listener(move |this, _, _, cx| {
-                        if let Some(preset) = this
-                            .settings
-                            .presets
-                            .iter_mut()
-                            .find(|p| p.id == preset_for_java)
-                        {
-                            preset.settings.java_selection = JavaSelection::Manual(path.clone());
-                        }
-                        this.save_settings_silent(cx);
-                        cx.notify();
-                    }))
-                    .into_any_element(),
+            let label = t!(
+                "settings.java_chip",
+                major = (java.major_version),
+                vendor = (java.vendor)
             );
+            java_options.push(SettingOption::new(
+                label,
+                selected,
+                cx.listener(move |this, _, _, cx| {
+                    if let Some(preset) = this
+                        .settings
+                        .presets
+                        .iter_mut()
+                        .find(|p| p.id == preset_for_java)
+                    {
+                        preset.settings.java_selection = JavaSelection::Manual(path.clone());
+                    }
+                    this.ui.settings_open = None;
+                    this.save_settings_silent(cx);
+                    cx.notify();
+                }),
+            ));
+            let _ = index;
         }
+        let java_value = match &current.java_selection {
+            JavaSelection::Auto => t!("manage.java_auto"),
+            JavaSelection::Manual(path) => self
+                .settings
+                .java_installations
+                .iter()
+                .find(|java| &java.path == path)
+                .map(|java| {
+                    t!(
+                        "settings.java_chip",
+                        major = (java.major_version),
+                        vendor = (java.vendor)
+                    )
+                })
+                .unwrap_or_else(|| t!("manage.java_auto")),
+        };
+        column = column.child(section_group(
+            t!("manage.java"),
+            vec![dropdown_row(
+                "settings-gs-java",
+                Some("coffee"),
+                t!("manage.java"),
+                None,
+                java_value,
+                java_open,
+                cx.listener(|this, _, _, cx| {
+                    toggle_settings_open(&mut this.ui.settings_open, "settings-gs-java");
+                    cx.notify();
+                }),
+                java_options,
+            )],
+        ));
         if self.settings.java_installations.is_empty() {
-            basic = basic.child(ui::warning_box(
+            column = column.child(ui::warning_box(
                 "settings-gs-no-java",
-                "尚未检测到 Java。请先在“Java 管理”中刷新检测、手动添加路径或下载官方运行时。",
+                t!("game_settings.no_java_detected_yet_refresh_detection"),
             ));
         }
-        basic = basic
-            .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap(rem(8.))
-                    .flex_wrap()
-                    .child(ui::label(t::MANAGE_JAVA))
-                    .child(chip_row(java_chips)),
-            )
-            .child(ui::divider())
-            .child(ui::label(t::MANAGE_MEMORY));
+
+        // ---- Memory ----
         let memory_manual = matches!(current.memory, MemorySetting::Manual(_));
+        let manual_mb = match current.memory {
+            MemorySetting::Manual(mb) => mb,
+            MemorySetting::Auto => 0,
+        };
         let auto_mb = qelvo_core::settings::default_auto_memory_mb(
             qelvo_core::settings::total_system_memory_mb(),
         );
+        let mem_mode_open = self.ui.settings_open.as_deref() == Some("settings-gs-mem-mode");
         let preset_for_mem_auto = active_id.clone();
         let preset_for_mem_manual = active_id.clone();
-        let mem_chips = chip_row(vec![
-            choice_chip(
-                "settings-gs-mem-auto",
-                t::MANAGE_MEMORY_AUTO,
-                !memory_manual,
-            )
-            .on_toggle(cx.listener(move |this, _, _, cx| {
+        let mut mem_options = Vec::new();
+        mem_options.push(SettingOption::new(
+            t!("manage.memory_auto"),
+            !memory_manual,
+            cx.listener(move |this, _, _, cx| {
                 if let Some(preset) = this
                     .settings
                     .presets
@@ -410,16 +495,15 @@ impl AppView {
                 {
                     preset.settings.memory = MemorySetting::Auto;
                 }
+                this.ui.settings_open = None;
                 this.save_settings_silent(cx);
                 cx.notify();
-            }))
-            .into_any_element(),
-            choice_chip(
-                "settings-gs-mem-manual",
-                t::MANAGE_MEMORY_MANUAL,
-                memory_manual,
-            )
-            .on_toggle(cx.listener(move |this, _, window, cx| {
+            }),
+        ));
+        mem_options.push(SettingOption::new(
+            t!("manage.memory_manual"),
+            memory_manual,
+            cx.listener(move |this, _, window, cx| {
                 let text = this.inputs.text("game_memory_mb", cx);
                 let value = text
                     .trim()
@@ -440,356 +524,532 @@ impl AppView {
                 }
                 this.inputs
                     .set("game_memory_mb", value.to_string(), window, cx);
+                this.ui.settings_open = None;
                 this.save_settings_silent(cx);
                 cx.notify();
-            }))
-            .into_any_element(),
-        ]);
-        basic = basic.child(
-            div()
-                .flex()
-                .items_end()
-                .gap(rem(8.))
-                .flex_wrap()
-                .child(mem_chips)
-                .child(div().w(px(160.)).child(text_field(
+            }),
+        ));
+        let mut memory_tiles = vec![dropdown_row(
+            "settings-gs-mem-mode",
+            Some("memory"),
+            t!("manage.memory"),
+            None,
+            if memory_manual {
+                t!("manage.memory_manual")
+            } else {
+                t!("manage.memory_auto")
+            },
+            mem_mode_open,
+            cx.listener(|this, _, _, cx| {
+                toggle_settings_open(&mut this.ui.settings_open, "settings-gs-mem-mode");
+                cx.notify();
+            }),
+            mem_options,
+        )];
+        if memory_manual {
+            let mem_open = self.ui.settings_open.as_deref() == Some("settings-gs-memory");
+            memory_tiles.push(expandable_row(
+                "settings-gs-memory",
+                None,
+                t!("manage.memory_mb"),
+                None,
+                Some(format!("{manual_mb} MiB")),
+                mem_open,
+                cx.listener(|this, _, _, cx| {
+                    toggle_settings_open(&mut this.ui.settings_open, "settings-gs-memory");
+                    cx.notify();
+                }),
+                text_field(
                     "settings-gs-mem-field",
                     self.inputs.entity("game_memory_mb"),
-                    t::MANAGE_MEMORY_MB,
-                )))
-                .child(ui::secondary(format!(
-                    "自动内存约 {auto_mb} MiB（本机共 {} MiB）",
-                    qelvo_core::settings::total_system_memory_mb()
-                ))),
-        );
-        column = column.child(basic);
+                    t!("manage.memory_mb"),
+                ),
+            ));
+        } else {
+            let _ = auto_mb;
+        }
+        column = column.child(section_group(t!("manage.memory"), memory_tiles));
 
         // ---- Window & visibility ----
-        let mut window_card = ui::card("settings-gs-window")
-            .p(rem(16.))
-            .flex()
-            .flex_col()
-            .gap(rem(8.))
-            .child(ui::section_title(t::MANAGE_WINDOW));
-        let mut mode_chips: Vec<AnyElement> = Vec::new();
-        for (i, mode) in [
+        let mode_open = self.ui.settings_open.as_deref() == Some("settings-gs-wmode");
+        let mut mode_options = Vec::new();
+        for mode in [
             WindowMode::Windowed,
             WindowMode::Borderless,
             WindowMode::Fullscreen,
-        ]
-        .into_iter()
-        .enumerate()
-        {
+        ] {
             let preset_id = active_id.clone();
-            mode_chips.push(
-                choice_chip(
-                    ("settings-gs-wmode", i),
-                    window_mode_label(mode),
-                    current.window.mode == mode,
-                )
-                .on_toggle(cx.listener(move |this, _, _, cx| {
+            mode_options.push(SettingOption::new(
+                window_mode_label(mode),
+                current.window.mode == mode,
+                cx.listener(move |this, _, _, cx| {
                     if let Some(preset) =
                         this.settings.presets.iter_mut().find(|p| p.id == preset_id)
                     {
                         preset.settings.window.mode = mode;
                     }
+                    this.ui.settings_open = None;
                     this.save_settings_silent(cx);
                     cx.notify();
-                }))
-                .into_any_element(),
-            );
+                }),
+            ));
         }
-        window_card = window_card.child(
-            div()
-                .flex()
-                .items_end()
-                .gap(rem(8.))
-                .flex_wrap()
-                .child(ui::label("窗口类型"))
-                .child(chip_row(mode_chips))
-                .child(div().w(px(120.)).child(text_field(
-                    "settings-gs-w",
-                    self.inputs.entity("game_window_w"),
-                    "宽",
-                )))
-                .child(div().w(px(120.)).child(text_field(
-                    "settings-gs-h",
-                    self.inputs.entity("game_window_h"),
-                    "高",
-                ))),
-        );
-        let mut vis_chips: Vec<AnyElement> = Vec::new();
-        for (i, vis) in [
+        let vis_open = self.ui.settings_open.as_deref() == Some("settings-gs-vis");
+        let mut vis_options = Vec::new();
+        for vis in [
             LauncherVisibility::KeepOpen,
             LauncherVisibility::Minimize,
             LauncherVisibility::Hide,
             LauncherVisibility::Close,
-        ]
-        .into_iter()
-        .enumerate()
-        {
+        ] {
             let preset_id = active_id.clone();
-            vis_chips.push(
-                choice_chip(
-                    ("settings-gs-vis", i),
-                    visibility_label(vis),
-                    current.launcher_visibility == vis,
-                )
-                .on_toggle(cx.listener(move |this, _, _, cx| {
+            vis_options.push(SettingOption::new(
+                visibility_label(vis),
+                current.launcher_visibility == vis,
+                cx.listener(move |this, _, _, cx| {
                     if let Some(preset) =
                         this.settings.presets.iter_mut().find(|p| p.id == preset_id)
                     {
                         preset.settings.launcher_visibility = vis;
                     }
+                    this.ui.settings_open = None;
                     this.save_settings_silent(cx);
                     cx.notify();
-                }))
-                .into_any_element(),
-            );
+                }),
+            ));
         }
-        window_card = window_card.child(
-            div()
-                .flex()
-                .items_center()
-                .gap(rem(8.))
-                .flex_wrap()
-                .child(ui::label(t::MANAGE_VISIBILITY))
-                .child(chip_row(vis_chips)),
-        );
-        window_card = window_card.child(
-            div()
-                .flex()
-                .items_end()
-                .gap(rem(8.))
-                .flex_wrap()
-                .child(div().w(px(220.)).child(text_field(
-                    "settings-gs-lang",
-                    self.inputs.entity("game_language"),
-                    t::MANAGE_LANGUAGE,
-                )))
-                .child(ui::secondary(format!("当前：{}", current.language))),
-        );
-        column = column.child(window_card);
-
-        // ---- Toggles ----
-        let mut toggles = ui::card("settings-gs-toggles")
-            .p(rem(16.))
-            .flex()
-            .flex_col()
-            .gap(rem(6.))
-            .child(ui::section_title("启动行为"));
-        macro_rules! bool_row {
-            ($field:ident, $label:expr, $desc:expr, $id:expr) => {{
-                let preset_id = active_id.clone();
-                toggles = toggles.child(
+        let window_size_open = self.ui.settings_open.as_deref() == Some("settings-gs-window-size");
+        let lang_open = self.ui.settings_open.as_deref() == Some("settings-gs-lang");
+        column = column.child(section_group(
+            t!("manage.window"),
+            vec![
+                dropdown_row(
+                    "settings-gs-wmode-row",
+                    Some("aspect_ratio"),
+                    t!("game_settings.window_type"),
+                    None,
+                    window_mode_label(current.window.mode),
+                    mode_open,
+                    cx.listener(|this, _, _, cx| {
+                        toggle_settings_open(&mut this.ui.settings_open, "settings-gs-wmode");
+                        cx.notify();
+                    }),
+                    mode_options,
+                ),
+                expandable_row(
+                    "settings-gs-window-size",
+                    None,
+                    t!("manage.window_size"),
+                    None,
+                    Some(format!(
+                        "{}×{}",
+                        current.window.width, current.window.height
+                    )),
+                    window_size_open,
+                    cx.listener(|this, _, _, cx| {
+                        toggle_settings_open(&mut this.ui.settings_open, "settings-gs-window-size");
+                        cx.notify();
+                    }),
                     div()
                         .flex()
-                        .items_center()
-                        .gap(rem(12.))
+                        .items_end()
+                        .gap(rem(theme::SP8))
                         .flex_wrap()
-                        .child(
-                            MaterialSwitch::new(ElementId::Name($id.into()), $label)
-                                .checked(current.$field)
-                                .on_change(cx.listener(move |this, value: &bool, _, cx| {
-                                    if let Some(preset) =
-                                        this.settings.presets.iter_mut().find(|p| p.id == preset_id)
-                                    {
-                                        preset.settings.$field = *value;
-                                    }
-                                    this.save_settings_silent(cx);
-                                    cx.notify();
-                                })),
-                        )
-                        .child(ui::secondary($desc)),
-                );
+                        .w_full()
+                        .child(div().w(px(120.)).child(text_field(
+                            "settings-gs-w",
+                            self.inputs.entity("game_window_w"),
+                            t!("manage.width"),
+                        )))
+                        .child(div().w(px(120.)).child(text_field(
+                            "settings-gs-h",
+                            self.inputs.entity("game_window_h"),
+                            t!("manage.high"),
+                        ))),
+                ),
+                dropdown_row(
+                    "settings-gs-visibility",
+                    Some("visibility"),
+                    t!("manage.visibility"),
+                    None,
+                    visibility_label(current.launcher_visibility),
+                    vis_open,
+                    cx.listener(|this, _, _, cx| {
+                        toggle_settings_open(&mut this.ui.settings_open, "settings-gs-vis");
+                        cx.notify();
+                    }),
+                    vis_options,
+                ),
+                expandable_row(
+                    "settings-gs-language",
+                    Some("language"),
+                    t!("manage.language"),
+                    None,
+                    Some(current.language.clone()),
+                    lang_open,
+                    cx.listener(|this, _, _, cx| {
+                        toggle_settings_open(&mut this.ui.settings_open, "settings-gs-lang");
+                        cx.notify();
+                    }),
+                    div().w(px(220.)).max_w_full().child(text_field(
+                        "settings-gs-lang-field",
+                        self.inputs.entity("game_language"),
+                        t!("manage.language"),
+                    )),
+                ),
+            ],
+        ));
+
+        // ---- Launch behavior ----
+        macro_rules! bool_tile {
+            ($field:ident, $label:expr, $id:expr) => {{
+                let preset_id = active_id.clone();
+                switch_row(
+                    $id,
+                    $label,
+                    None,
+                    current.$field,
+                    cx.listener(move |this, value: &bool, _, cx| {
+                        if let Some(preset) =
+                            this.settings.presets.iter_mut().find(|p| p.id == preset_id)
+                        {
+                            preset.settings.$field = *value;
+                        }
+                        this.save_settings_silent(cx);
+                        cx.notify();
+                    }),
+                )
             }};
         }
-        bool_row!(
-            show_game_log,
-            t::MANAGE_SHOW_LOG,
-            "在启动器中显示游戏输出窗口",
-            "settings-gs-show-log"
-        );
-        bool_row!(
-            debug_log,
-            t::MANAGE_DEBUG_LOG,
-            "保留更详细的调试信息",
-            "settings-gs-debug-log"
-        );
-        bool_row!(
-            integrity_check,
-            t::MANAGE_INTEGRITY,
-            "启动前校验游戏文件完整性",
-            "settings-gs-integrity"
-        );
-        column = column.child(toggles);
+        let behavior_tiles = vec![
+            bool_tile!(show_game_log, t!("manage.show_log"), "settings-gs-show-log"),
+            bool_tile!(debug_log, t!("manage.debug_log"), "settings-gs-debug-log"),
+            bool_tile!(
+                integrity_check,
+                t!("manage.integrity"),
+                "settings-gs-integrity"
+            ),
+            bool_tile!(
+                allow_auto_agent,
+                t!("settings.game.allow_auto_agent"),
+                "settings-gs-auto-agent"
+            ),
+            bool_tile!(
+                disable_auto_game_options,
+                t!("settings.game.disable_auto_game_options"),
+                "settings-gs-auto-options"
+            ),
+            bool_tile!(
+                not_use_javaw,
+                t!("settings.game.not_use_javaw"),
+                "settings-gs-no-javaw"
+            ),
+            bool_tile!(
+                no_jvm_args,
+                t!("settings.game.no_jvm_args"),
+                "settings-gs-no-jvm-args"
+            ),
+            bool_tile!(
+                no_optimizing_jvm_args,
+                t!("settings.game.no_optimizing_jvm_args"),
+                "settings-gs-no-opt-jvm-args"
+            ),
+            bool_tile!(
+                not_check_jvm,
+                t!("settings.game.not_check_jvm"),
+                "settings-gs-no-check-jvm"
+            ),
+        ];
+        column = column.child(section_group(t!("manage.startup_behavior"), behavior_tiles));
 
         // ---- Advanced ----
-        let mut adv = ui::card("settings-gs-advanced")
-            .p(rem(16.))
-            .flex()
-            .flex_col()
-            .gap(rem(8.))
-            .child(ui::section_title(t::MANAGE_ADVANCED));
-        macro_rules! text_row {
-            ($input:expr, $label:expr, $id:expr) => {
-                adv = adv.child(div().flex().flex_col().gap(rem(2.)).child(text_field(
-                    $id,
-                    self.inputs.entity($input),
-                    $label,
-                )));
-            };
+        let mut advanced_tiles = Vec::new();
+        macro_rules! expandable_field {
+            ($key:expr, $icon:expr, $label:expr, $input:expr, $id:expr, $support:expr) => {{
+                let is_open = self.ui.settings_open.as_deref() == Some($key);
+                let label = $label;
+                let field_label = label.clone();
+                expandable_row(
+                    $key,
+                    (!$icon.is_empty()).then_some($icon),
+                    label,
+                    $support,
+                    None,
+                    is_open,
+                    cx.listener(|this, _, _, cx| {
+                        toggle_settings_open(&mut this.ui.settings_open, $key);
+                        cx.notify();
+                    }),
+                    div()
+                        .w_full()
+                        .child(text_field($id, self.inputs.entity($input), field_label)),
+                )
+            }};
         }
-        text_row!("game_run_path", t::MANAGE_RUN_PATH, "settings-gs-runpath");
-        text_row!("game_args", t::MANAGE_GAME_ARGS, "settings-gs-gameargs");
-        text_row!("game_jvm_args", t::MANAGE_JVM_ARGS, "settings-gs-jvmargs");
-        text_row!(
+        advanced_tiles.push(expandable_field!(
+            "settings-gs-runpath",
+            "folder",
+            t!("manage.run_path"),
+            "game_run_path",
+            "settings-gs-runpath-field",
+            None
+        ));
+        advanced_tiles.push(expandable_field!(
+            "settings-gs-gameargs",
+            "terminal",
+            t!("manage.game_args"),
+            "game_args",
+            "settings-gs-gameargs-field",
+            None
+        ));
+        advanced_tiles.push(expandable_field!(
+            "settings-gs-jvmargs",
+            "",
+            t!("manage.jvm_args"),
+            "game_jvm_args",
+            "settings-gs-jvmargs-field",
+            None
+        ));
+        advanced_tiles.push(expandable_field!(
+            "settings-gs-env",
+            "",
+            t!("manage.env"),
             "game_env",
-            "环境变量（KEY=VALUE，用 ; 分隔）",
-            "settings-gs-env"
-        );
-        text_row!("game_pre_cmd", t::MANAGE_PRE_CMD, "settings-gs-pre");
-        text_row!("game_post_cmd", t::MANAGE_POST_CMD, "settings-gs-post");
-        text_row!("game_wrapper", t::MANAGE_WRAPPER_CMD, "settings-gs-wrapper");
-        text_row!(
+            "settings-gs-env-field",
+            None
+        ));
+        advanced_tiles.push(expandable_field!(
+            "settings-gs-pre",
+            "",
+            t!("manage.pre_cmd"),
+            "game_pre_cmd",
+            "settings-gs-pre-field",
+            None
+        ));
+        advanced_tiles.push(expandable_field!(
+            "settings-gs-post",
+            "",
+            t!("manage.post_cmd"),
+            "game_post_cmd",
+            "settings-gs-post-field",
+            None
+        ));
+        advanced_tiles.push(expandable_field!(
+            "settings-gs-wrapper",
+            "",
+            t!("manage.wrapper_cmd"),
+            "game_wrapper",
+            "settings-gs-wrapper-field",
+            None
+        ));
+        advanced_tiles.push(expandable_field!(
+            "settings-gs-quick",
+            "play_arrow",
+            t!("manage.quick_play"),
             "game_quick_play",
-            "快速游玩（s:世界名 / m:服务器 / r:Realm）",
-            "settings-gs-quick"
-        );
-        let mut pri_chips: Vec<AnyElement> = Vec::new();
-        for (i, p) in [
+            "settings-gs-quick-field",
+            Some(t!("game_settings.quick_play_hint"))
+        ));
+
+        let pri_open = self.ui.settings_open.as_deref() == Some("settings-gs-priority");
+        let mut pri_options = Vec::new();
+        for p in [
             ProcessPriority::Low,
             ProcessPriority::BelowNormal,
             ProcessPriority::Normal,
             ProcessPriority::AboveNormal,
             ProcessPriority::High,
-        ]
-        .into_iter()
-        .enumerate()
-        {
+        ] {
             let preset_id = active_id.clone();
-            pri_chips.push(
-                choice_chip(
-                    ("settings-gs-prio", i),
-                    priority_label(p),
-                    current.process_priority == p,
-                )
-                .on_toggle(cx.listener(move |this, _, _, cx| {
+            pri_options.push(SettingOption::new(
+                priority_label(p),
+                current.process_priority == p,
+                cx.listener(move |this, _, _, cx| {
                     if let Some(preset) =
                         this.settings.presets.iter_mut().find(|p| p.id == preset_id)
                     {
                         preset.settings.process_priority = p;
                     }
+                    this.ui.settings_open = None;
                     this.save_settings_silent(cx);
                     cx.notify();
-                }))
-                .into_any_element(),
-            );
-        }
-        adv = adv
-            .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap(rem(8.))
-                    .flex_wrap()
-                    .child(ui::label(t::MANAGE_PRIORITY))
-                    .child(chip_row(pri_chips)),
-            )
-            .child(ui::secondary(
-                "自定义命令会按 shell 语义执行（Windows 为 cmd /C，其他系统为 sh -c）；整合包和主题包不会静默写入命令。",
+                }),
             ));
-        column = column.child(adv);
+        }
+        advanced_tiles.push(dropdown_row(
+            "settings-gs-priority-row",
+            Some("speed"),
+            t!("manage.priority"),
+            None,
+            priority_label(current.process_priority),
+            pri_open,
+            cx.listener(|this, _, _, cx| {
+                toggle_settings_open(&mut this.ui.settings_open, "settings-gs-priority");
+                cx.notify();
+            }),
+            pri_options,
+        ));
+
+        let extra_mem_open = self.ui.settings_open.as_deref() == Some("settings-gs-extra-memory");
+        advanced_tiles.push(expandable_row(
+            "settings-gs-extra-memory",
+            None,
+            t!("settings.game.memory_limits"),
+            None,
+            None,
+            extra_mem_open,
+            cx.listener(|this, _, _, cx| {
+                toggle_settings_open(&mut this.ui.settings_open, "settings-gs-extra-memory");
+                cx.notify();
+            }),
+            div()
+                .flex()
+                .items_end()
+                .gap(rem(theme::SP8))
+                .flex_wrap()
+                .w_full()
+                .child(div().w(px(190.)).child(text_field(
+                    "settings-gs-min-memory",
+                    self.inputs.entity("game_min_memory"),
+                    t!("settings.game.min_memory"),
+                )))
+                .child(div().w(px(190.)).child(text_field(
+                    "settings-gs-metaspace",
+                    self.inputs.entity("game_metaspace"),
+                    t!("settings.game.metaspace"),
+                ))),
+        ));
+        let preset_for_natives = active_id.clone();
+        advanced_tiles.push(switch_row(
+            "settings-gs-custom-natives",
+            t!("settings.game.use_custom_natives_dir"),
+            None,
+            current.use_custom_natives_dir,
+            cx.listener(move |this, value: &bool, _, cx| {
+                if let Some(preset) = this
+                    .settings
+                    .presets
+                    .iter_mut()
+                    .find(|p| p.id == preset_for_natives)
+                {
+                    preset.settings.use_custom_natives_dir = *value;
+                }
+                this.save_settings_silent(cx);
+                cx.notify();
+            }),
+        ));
+        if current.use_custom_natives_dir {
+            advanced_tiles.push(expandable_field!(
+                "settings-gs-natives-dir",
+                "",
+                t!("settings.game.natives_directory"),
+                "game_natives_dir",
+                "settings-gs-natives-dir-field",
+                None
+            ));
+        }
+        advanced_tiles.push(bool_tile!(
+            not_patch_natives,
+            t!("settings.game.not_patch_natives"),
+            "settings-gs-not-patch-natives"
+        ));
+        advanced_tiles.push(bool_tile!(
+            use_native_glfw,
+            t!("settings.game.use_native_glfw"),
+            "settings-gs-native-glfw"
+        ));
+        advanced_tiles.push(bool_tile!(
+            use_native_openal,
+            t!("settings.game.use_native_openal"),
+            "settings-gs-native-openal"
+        ));
+        column = column.child(section_group(t!("manage.advanced"), advanced_tiles));
 
         // ---- Graphics ----
-        let mut graphics = ui::card("settings-gs-graphics")
-            .p(rem(16.))
-            .flex()
-            .flex_col()
-            .gap(rem(8.))
-            .child(ui::section_title(t::MANAGE_GRAPHICS));
-        let mut api_chips: Vec<AnyElement> = Vec::new();
-        for (i, api) in [GraphicsApi::Auto, GraphicsApi::OpenGl, GraphicsApi::Vulkan]
-            .into_iter()
-            .enumerate()
-        {
+        let api_open = self.ui.settings_open.as_deref() == Some("settings-gs-api");
+        let mut api_options = Vec::new();
+        for api in [GraphicsApi::Auto, GraphicsApi::OpenGl, GraphicsApi::Vulkan] {
             let preset_id = active_id.clone();
-            api_chips.push(
-                choice_chip(
-                    ("settings-gs-api", i),
-                    graphics_label(api),
-                    current.graphics.api == api,
-                )
-                .on_toggle(cx.listener(move |this, _, _, cx| {
+            api_options.push(SettingOption::new(
+                graphics_label(api),
+                current.graphics.api == api,
+                cx.listener(move |this, _, _, cx| {
                     if let Some(preset) =
                         this.settings.presets.iter_mut().find(|p| p.id == preset_id)
                     {
                         preset.settings.graphics.api = api;
                     }
+                    this.ui.settings_open = None;
                     this.save_settings_silent(cx);
                     cx.notify();
-                }))
-                .into_any_element(),
-            );
-        }
-        let preset_id_gpu = active_id.clone();
-        graphics = graphics
-            .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap(rem(8.))
-                    .flex_wrap()
-                    .child(ui::label(t::MANAGE_GRAPHICS_API))
-                    .child(chip_row(api_chips)),
-            )
-            .child(
-                div()
-                    .flex()
-                    .items_end()
-                    .gap(rem(8.))
-                    .flex_wrap()
-                    .child(div().w(px(260.)).child(text_field(
-                        "settings-gs-renderer",
-                        self.inputs.entity("game_renderer"),
-                        t::MANAGE_RENDERER,
-                    )))
-                    .child(
-                        MaterialSwitch::new("settings-gs-gpu", t::MANAGE_HIGH_PERF_GPU)
-                            .checked(current.graphics.prefer_high_performance_gpu)
-                            .on_change(cx.listener(move |this, value: &bool, _, cx| {
-                                if let Some(preset) = this
-                                    .settings
-                                    .presets
-                                    .iter_mut()
-                                    .find(|p| p.id == preset_id_gpu)
-                                {
-                                    preset.settings.graphics.prefer_high_performance_gpu = *value;
-                                }
-                                this.save_settings_silent(cx);
-                                cx.notify();
-                            })),
-                    ),
-            )
-            .child(ui::secondary(t::MANAGE_GRAPHICS_UNSUPPORTED));
-        column = column.child(graphics);
-
-        // ---- Save text fields ----
-        let save_row = div()
-            .flex()
-            .items_center()
-            .gap(rem(12.))
-            .flex_wrap()
-            .child(
-                MaterialButton::new("settings-gs-save")
-                    .variant(ButtonVariant::Filled)
-                    .icon(symbol("save"))
-                    .child(t::SAVE)
-                    .on_click(cx.listener(|this, _, _, cx| this.save_global_game(cx))),
-            )
-            .child(ui::secondary(
-                "文本字段修改后点击保存；预设切换会重新载入对应输入值。",
+                }),
             ));
+        }
+        let renderer_open = self.ui.settings_open.as_deref() == Some("settings-gs-renderer");
+        let preset_id_gpu = active_id.clone();
+        column = column.child(section_group(
+            t!("manage.graphics"),
+            vec![
+                dropdown_row(
+                    "settings-gs-api-row",
+                    Some("sports_esports"),
+                    t!("manage.graphics_api"),
+                    None,
+                    graphics_label(current.graphics.api),
+                    api_open,
+                    cx.listener(|this, _, _, cx| {
+                        toggle_settings_open(&mut this.ui.settings_open, "settings-gs-api");
+                        cx.notify();
+                    }),
+                    api_options,
+                ),
+                expandable_row(
+                    "settings-gs-renderer",
+                    None,
+                    t!("manage.renderer"),
+                    None,
+                    (!current.graphics.renderer.is_empty())
+                        .then(|| current.graphics.renderer.clone()),
+                    renderer_open,
+                    cx.listener(|this, _, _, cx| {
+                        toggle_settings_open(&mut this.ui.settings_open, "settings-gs-renderer");
+                        cx.notify();
+                    }),
+                    div().w(px(260.)).max_w_full().child(text_field(
+                        "settings-gs-renderer-field",
+                        self.inputs.entity("game_renderer"),
+                        t!("manage.renderer"),
+                    )),
+                ),
+                switch_row(
+                    "settings-gs-gpu",
+                    t!("manage.high_perf_gpu"),
+                    None,
+                    current.graphics.prefer_high_performance_gpu,
+                    cx.listener(move |this, value: &bool, _, cx| {
+                        if let Some(preset) = this
+                            .settings
+                            .presets
+                            .iter_mut()
+                            .find(|p| p.id == preset_id_gpu)
+                        {
+                            preset.settings.graphics.prefer_high_performance_gpu = *value;
+                        }
+                        this.save_settings_silent(cx);
+                        cx.notify();
+                    }),
+                ),
+            ],
+        ));
+
+        // ---- Save ----
+        let save_row = div().flex().items_center().gap(rem(12.)).flex_wrap().child(
+            MaterialButton::new("settings-gs-save")
+                .variant(ButtonVariant::Filled)
+                .icon(symbol("save"))
+                .child(t!("common.save"))
+                .on_click(cx.listener(|this, _, _, cx| this.save_global_game(cx))),
+        );
         column = column.child(save_row);
 
         let handle = self.scroll_handle("settings");
@@ -798,7 +1058,6 @@ impl AppView {
             .size_full()
             .flex()
             .flex_col()
-            .bg(color(ColorRole::SURFACE))
             .child(crate::pages::scroll_page("settings", handle, content))
             .into_any_element()
     }

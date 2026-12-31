@@ -21,13 +21,13 @@ pub fn hex(bytes: &[u8]) -> String {
 pub fn parse_sha1(text: &str) -> Result<Sha1Digest> {
     let text = text.trim();
     if text.len() != 40 {
-        bail!("SHA-1 长度不是 40 位：`{text}`");
+        bail!("{}", t!("core.hash.sha_1_length_is_not_40", text = (text)));
     }
     let mut out = [0u8; 20];
     for (index, chunk) in text.as_bytes().chunks(2).enumerate() {
         let part = std::str::from_utf8(chunk)?;
-        out[index] =
-            u8::from_str_radix(part, 16).with_context(|| format!("非法 SHA-1 值：`{text}`"))?;
+        out[index] = u8::from_str_radix(part, 16)
+            .with_context(|| t!("core.hash.invalid_sha_1_value", text = (text)))?;
     }
     Ok(out)
 }
@@ -35,13 +35,16 @@ pub fn parse_sha1(text: &str) -> Result<Sha1Digest> {
 pub fn parse_sha256(text: &str) -> Result<Sha256Digest> {
     let text = text.trim();
     if text.len() != 64 {
-        bail!("SHA-256 长度不是 64 位：`{text}`");
+        bail!(
+            "{}",
+            t!("core.hash.sha_256_length_is_not_64", text = (text))
+        );
     }
     let mut out = [0u8; 32];
     for (index, chunk) in text.as_bytes().chunks(2).enumerate() {
         let part = std::str::from_utf8(chunk)?;
-        out[index] =
-            u8::from_str_radix(part, 16).with_context(|| format!("非法 SHA-256 值：`{text}`"))?;
+        out[index] = u8::from_str_radix(part, 16)
+            .with_context(|| t!("core.hash.invalid_sha_256_value", text = (text)))?;
     }
     Ok(out)
 }
@@ -63,7 +66,8 @@ pub fn sha256_bytes(bytes: &[u8]) -> String {
 
 /// Hash a file with SHA-1 and return the lowercase hex digest.
 pub fn sha1_file(path: &Path) -> Result<String> {
-    let mut file = File::open(path).with_context(|| format!("无法打开 {}", path.display()))?;
+    let mut file = File::open(path)
+        .with_context(|| t!("core.hash.could_not_open", arg0 = (path.display())))?;
     let mut hasher = sha1::Sha1::new();
     let mut buf = [0u8; 64 * 1024];
     loop {
@@ -79,7 +83,8 @@ pub fn sha1_file(path: &Path) -> Result<String> {
 /// Hash a file with SHA-256 and return the lowercase hex digest.
 pub fn sha256_file(path: &Path) -> Result<String> {
     use sha2::Digest as _;
-    let mut file = File::open(path).with_context(|| format!("无法打开 {}", path.display()))?;
+    let mut file = File::open(path)
+        .with_context(|| t!("core.hash.could_not_open", arg0 = (path.display())))?;
     let mut hasher = sha2::Sha256::new();
     let mut buf = [0u8; 64 * 1024];
     loop {
@@ -132,9 +137,12 @@ pub fn verify_or_remove(path: &Path, sha1: Option<&str>, size: Option<u64>) -> R
 /// Atomically write `bytes` to `dest` through a temporary file in the same
 /// directory. The temporary file is removed on failure.
 pub fn atomic_write(dest: &Path, bytes: &[u8]) -> Result<()> {
-    let parent = dest
-        .parent()
-        .with_context(|| format!("目标没有父目录：{}", dest.display()))?;
+    let parent = dest.parent().with_context(|| {
+        t!(
+            "core.hash.destination_has_no_parent_directory",
+            arg0 = (dest.display())
+        )
+    })?;
     std::fs::create_dir_all(parent)?;
     let pid = std::process::id();
     let tmp = parent.join(format!(

@@ -1,5 +1,6 @@
 //! Persistent and transient UI state models.
 
+use crate::t;
 use qelvo_core::curseforge::CurseForgeMod;
 use qelvo_core::download::{CancellationToken, DownloadProgress};
 use qelvo_core::modrinth::{ModrinthProject, ModrinthVersion, ProjectType, SearchHit};
@@ -34,12 +35,11 @@ impl AccountRecord {
     pub fn is_microsoft(&self) -> bool {
         self.kind == AccountKind::Microsoft
     }
-    pub fn kind_label(&self) -> &'static str {
-        use crate::i18n as t;
+    pub fn kind_label(&self) -> String {
         match &self.kind {
-            AccountKind::Microsoft => t::ACCOUNTS_KIND_MSA,
-            AccountKind::Offline => t::ACCOUNTS_KIND_OFFLINE,
-            AccountKind::Authlib { .. } => t::ACCOUNTS_KIND_AUTHLIB,
+            AccountKind::Microsoft => t!("accounts.kind_msa"),
+            AccountKind::Offline => t!("accounts.kind_offline"),
+            AccountKind::Authlib { .. } => t!("accounts.kind_authlib"),
         }
     }
     pub fn to_core(&self) -> qelvo_core::accounts::MinecraftAccount {

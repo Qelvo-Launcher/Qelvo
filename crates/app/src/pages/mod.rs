@@ -2,6 +2,7 @@
 
 mod accounts;
 mod download;
+mod gallery;
 mod home;
 mod instances;
 pub(crate) mod manage;
@@ -14,8 +15,11 @@ mod tasks;
 mod worlds;
 
 use crate::app::AppView;
+use crate::theme::*;
 use crate::ui;
 use gpui_base::input::InputState;
+use gpui_kit::component::input::Input;
+use gpui_kit::component::{Sizable as _, Size};
 use gpui_kit::gpui::prelude::*;
 use gpui_kit::gpui::*;
 use gpui_kit_material::prelude::*;
@@ -42,72 +46,118 @@ pub fn page_column(
     let inner = div()
         .flex()
         .flex_col()
-        .gap(rem(16.))
+        .gap(rem(CARD_GAP))
         .w_full()
-        .when(!full_width, |d| d.max_w(px(840.)))
+        .when(!full_width, |d| d.max_w(px(CONTENT_MAX_WIDTH)))
         .child(child);
     let outer = div()
         .size_full()
         .min_h_0()
         .flex()
         .justify_center()
-        .p(rem(24.))
+        .p(rem(PAGE_PADDING))
         .child(inner);
     let _ = cx;
     outer.into_any_element()
 }
 
-pub fn card_column(id: impl Into<ElementId>, child: impl IntoElement) -> MaterialCard {
-    ui::card(id).p(rem(16.)).child(child)
+/// Compact Material 3 Expressive text field: a tonal, rounded field whose
+/// height (36dp) is sized to the body type scale instead of the 48dp/56dp
+/// Material defaults. The label acts as an inline placeholder when empty.
+#[derive(gpui_kit::gpui::IntoElement)]
+pub struct CompactTextField {
+    id: ElementId,
+    state: Entity<InputState>,
+    label: SharedString,
 }
 
-pub fn setting_row(
-    title: impl Into<SharedString>,
-    description: Option<&str>,
-    control: impl IntoElement,
-) -> Div {
-    let mut text = div()
-        .flex()
-        .flex_col()
-        .gap(rem(2.))
-        .flex_1()
-        .min_w_0()
-        .child(
-            div()
-                .text_size(rem(14.))
-                .line_height(rem(20.))
-                .text_color(color(ColorRole::ON_SURFACE))
-                .child(title.into()),
-        );
-    if let Some(desc) = description {
-        text = text.child(
-            div()
-                .text_size(rem(12.))
-                .line_height(rem(16.))
-                .text_color(color(ColorRole::ON_SURFACE_VARIANT))
-                .child(desc.to_string()),
-        );
+impl RenderOnce for CompactTextField {
+    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+        let empty = self.state.read(cx).value().is_empty();
+        let focus = self.state.read(cx).focus_handle(cx);
+        let focused = focus.is_focused(window);
+        let border = if focused {
+            color(ColorRole::PRIMARY)
+        } else {
+            color(ColorRole::OUTLINE_VARIANT)
+        };
+        let bg = if focused {
+            ColorRole::SURFACE_CONTAINER_HIGH
+        } else {
+            ColorRole::SURFACE_CONTAINER_LOW
+        };
+        let label = self.label.clone();
+        div()
+            .id(self.id)
+            .relative()
+            .flex()
+            .items_center()
+            .w_full()
+            .min_w_0()
+            .h(px(36.))
+            .px(px(12.))
+            .rounded(px(12.))
+            .bg(color(bg))
+            .border_2()
+            .border_color(border)
+            .cursor_text()
+            .hover(|d| d.bg(color(ColorRole::SURFACE_CONTAINER_HIGH)))
+            .on_mouse_down(MouseButton::Left, move |_, window, cx| {
+                focus.focus(window, cx);
+            })
+            .child(
+                div()
+                    .relative()
+                    .flex()
+                    .items_center()
+                    .w_full()
+                    .min_w_0()
+                    .h(px(20.))
+                    .when(empty, |d| {
+                        d.child(
+                            div()
+                                .absolute()
+                                .left_0()
+                                .top_0()
+                                .right_0()
+                                .h(px(20.))
+                                .flex()
+                                .items_center()
+                                .overflow_hidden()
+                                .whitespace_nowrap()
+                                .text_ellipsis()
+                                .child(ui::styled(
+                                    BODY_LARGE,
+                                    ColorRole::ON_SURFACE_VARIANT,
+                                    label,
+                                )),
+                        )
+                    })
+                    .child(
+                        div().relative().w_full().min_w_0().child(
+                            Input::new(&self.state)
+                                .appearance(false)
+                                .with_size(Size::XSmall)
+                                .p_0()
+                                .w_full()
+                                .h(px(20.))
+                                .text_size(rem(BODY_LARGE.size))
+                                .line_height(rem(BODY_LARGE.line_height))
+                                .text_color(color(ColorRole::ON_SURFACE)),
+                        ),
+                    ),
+            )
     }
-    div()
-        .flex()
-        .items_center()
-        .justify_between()
-        .gap(rem(16.))
-        .py(rem(8.))
-        .child(text)
-        .child(div().flex_shrink_0().child(control))
 }
 
 pub fn text_field(
     id: &'static str,
     state: &Entity<InputState>,
     label: impl Into<SharedString>,
-) -> TextField {
-    // Material TextField defaults to a fixed 210dp width and flex-shrink 0;
-    // fill the wrapper instead so flex_1 / explicit widths in pages control layout.
-    TextField::new(id, state)
-        .label(label)
-        .outlined()
-        .density(TextFieldDensity::Compact)
-        .w_full()
+) -> CompactTextField {
+    CompactTextField {
+        id: ElementId::Name(id.into()),
+        state: state.clone(),
+        label: label.into(),
+    }
 }
