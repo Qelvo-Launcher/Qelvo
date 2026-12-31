@@ -52,8 +52,8 @@ pub fn page_column(
         .when(!full_width, |d| d.max_w(px(CONTENT_MAX_WIDTH)))
         .child(child);
     let outer = div()
-        .size_full()
-        .min_h_0()
+        .w_full()
+        .min_h_full()
         .flex()
         .justify_center()
         .p(rem(PAGE_PADDING))

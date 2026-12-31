@@ -1746,15 +1746,19 @@ impl AppView {
 
         let mut children: Vec<AnyElement> = Vec::new();
 
-        // Far left: back button whenever there is somewhere to go back to.
-        if back_available {
-            children.push(
-                IconButton::new("title-back", symbol("arrow_back"), t!("common.back"))
-                    .variant(IconButtonVariant::Standard)
-                    .on_click(cx.listener(|this, _, _, cx| this.back(cx)))
-                    .into_any_element(),
-            );
-        }
+        // Far left: back button is always visible, enabled only when there is
+        // a previous page in the navigation stack.
+        children.push(
+            IconButton::new("title-back", symbol("arrow_back"), t!("common.back"))
+                .variant(IconButtonVariant::Standard)
+                .disabled(!back_available)
+                .on_click(cx.listener(|this, _, _, cx| {
+                    if this.nav_stack.len() > 1 {
+                        this.back(cx);
+                    }
+                }))
+                .into_any_element(),
+        );
 
         // The title bar always shows the app name; the current page is
         // named inside the content panel instead.
@@ -1869,11 +1873,11 @@ impl AppView {
             .flex_1()
             .min_h_0()
             .min_w_0()
-            .gap(px(16.))
+            .gap(px(crate::theme::PANEL_GAP))
             .child(
                 // Left collapsed nav panel (floating, rounded)
                 div()
-                    .w(px(crate::theme::RAIL_WIDTH))
+                    .w(rem(crate::theme::RAIL_WIDTH))
                     .flex_shrink_0()
                     .h_full()
                     .min_h_0()
@@ -2001,7 +2005,7 @@ impl AppView {
             .min_h_0()
             .flex()
             .flex_col()
-            .px(rem(crate::theme::SP16))
+            .px(rem(crate::theme::SP12))
             .pt(rem(crate::theme::SP24))
             .child(
                 div()
@@ -2126,39 +2130,42 @@ impl AppView {
         segmented_group(tiles).into_any_element()
     }
 
-    /// Collapsed left navigation for home page (72px wide).
-    /// Top: Home, Instances, Download. Bottom: Account (avatar), Multiplayer.
+    /// Collapsed left navigation for the home page: a Material 3 Navigation
+    /// Rail (80px wide) with icon + label destinations and a circular
+    /// account avatar at the bottom.
     fn render_collapsed_nav(&self, cx: &mut Context<Self>) -> AnyElement {
         div()
             .id("qelvo-collapsed-nav")
             .flex()
             .flex_col()
+            .items_center()
+            .w_full()
             .h_full()
             .min_h_0()
             .child(
-                // Top section
+                // Navigation destinations
                 div()
                     .flex()
                     .flex_col()
                     .items_center()
-                    .gap(px(4.))
-                    .pt(px(16.))
+                    .gap(rem(crate::theme::SP8))
+                    .pt(rem(crate::theme::SP16))
+                    .w_full()
                     .child(self.collapsed_nav_item("home", "home", true, cx))
                     .child(self.collapsed_nav_item("instances", "inventory_2", false, cx))
-                    .child(self.collapsed_nav_item("download", "download", false, cx)),
+                    .child(self.collapsed_nav_item("download", "download", false, cx))
+                    .child(self.collapsed_nav_item("multiplayer", "diversity_3", false, cx)),
             )
             .child(div().flex_1())
             .child(
-                // Bottom section (pinned to bottom)
+                // Account button: circular avatar without a text label.
                 div()
                     .flex()
                     .flex_col()
                     .items_center()
-                    .gap(px(4.))
-                    .pb(px(16.))
+                    .pb(rem(crate::theme::SP16))
                     .flex_shrink_0()
-                    .child(self.collapsed_nav_account(cx))
-                    .child(self.collapsed_nav_item("multiplayer", "diversity_3", false, cx)),
+                    .child(self.collapsed_nav_account(cx)),
             )
             .into_any_element()
     }
@@ -2170,38 +2177,67 @@ impl AppView {
         selected: bool,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let page = match key {
-            "home" => Page::Home,
-            "instances" => Page::Instances,
-            "download" => Page::Download(DownloadTab::Game),
-            "multiplayer" => Page::Multiplayer,
-            _ => Page::Home,
+        let (page, label) = match key {
+            "home" => (Page::Home, t!("app.home")),
+            "instances" => (Page::Instances, t!("home.instance_list")),
+            "download" => (Page::Download(DownloadTab::Game), t!("home.download")),
+            "multiplayer" => (Page::Multiplayer, t!("home.multiplayer")),
+            _ => (Page::Home, t!("app.home")),
         };
         let action = SidebarAction::Navigate(page);
 
         div()
             .id(ElementId::Name(format!("collapsed-nav-{key}").into()))
-            .w(px(56.))
-            .h(px(56.))
-            .rounded_full()
+            .w_full()
+            .px(rem(crate::theme::SP4))
+            .py(rem(crate::theme::SP4))
+            .rounded(rem(16.))
             .flex()
+            .flex_col()
             .items_center()
-            .justify_center()
+            .gap(rem(crate::theme::SP4))
             .cursor_pointer()
-            .when(selected, |d| d.bg(color(ColorRole::SECONDARY_CONTAINER)))
-            .hover(|d| d.bg(color(ColorRole::ON_SURFACE).opacity(0.08)))
+            .hover(|d| d.bg(color(ColorRole::ON_SURFACE).opacity(0.06)))
             .on_click(cx.listener(move |this, _, window, cx| {
                 this.sidebar_activate(action.clone(), window, cx);
                 cx.notify();
             }))
             .child(
-                collapsed_icon(icon, selected)
-                    .size(px(24.))
-                    .color(color(if selected {
-                        ColorRole::ON_SECONDARY_CONTAINER
+                div()
+                    .w(rem(56.))
+                    .h(rem(32.))
+                    .rounded_full()
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .when(selected, |d| d.bg(color(ColorRole::SECONDARY_CONTAINER)))
+                    .child(collapsed_icon(icon, selected).size(rem(24.)).color(color(
+                        if selected {
+                            ColorRole::ON_SECONDARY_CONTAINER
+                        } else {
+                            ColorRole::ON_SURFACE_VARIANT
+                        },
+                    ))),
+            )
+            .child(
+                div()
+                    .w_full()
+                    .flex()
+                    .justify_center()
+                    .truncate()
+                    .text_size(rem(crate::theme::LABEL_MEDIUM.size))
+                    .line_height(rem(crate::theme::LABEL_MEDIUM.line_height))
+                    .font_weight(if selected {
+                        FontWeight::MEDIUM
+                    } else {
+                        FontWeight::NORMAL
+                    })
+                    .text_color(color(if selected {
+                        ColorRole::ON_SURFACE
                     } else {
                         ColorRole::ON_SURFACE_VARIANT
-                    })),
+                    }))
+                    .child(label),
             )
             .into_any_element()
     }
@@ -2225,13 +2261,13 @@ impl AppView {
             .and_then(|path| skin_head_image(path));
         let inner: AnyElement = match head {
             Some(image) => img(gpui_kit::gpui::ImageSource::Render(image))
-                .w(px(48.))
-                .h(px(48.))
+                .w(rem(48.))
+                .h(rem(48.))
                 .rounded_full()
                 .into_any_element(),
             None => div()
-                .w(px(48.))
-                .h(px(48.))
+                .w(rem(48.))
+                .h(rem(48.))
                 .rounded_full()
                 .flex()
                 .items_center()
@@ -2245,7 +2281,7 @@ impl AppView {
                     } else {
                         "person_add"
                     }))
-                    .size(px(24.))
+                    .size(rem(24.))
                     .color(color(ColorRole::ON_SURFACE)),
                 )
                 .into_any_element(),
@@ -2653,8 +2689,8 @@ impl Render for AppView {
                     .flex_1()
                     .min_h_0()
                     .min_w_0()
-                    .px(px(16.))
-                    .pb(px(16.))
+                    .px(px(crate::theme::WINDOW_PANEL_MARGIN))
+                    .pb(px(crate::theme::WINDOW_PANEL_MARGIN))
                     .child(nav_content),
             );
 

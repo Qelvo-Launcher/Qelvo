@@ -21,13 +21,15 @@ pub const SP24: f32 = 24.;
 pub const SP32: f32 = 32.;
 
 /// Layout sizes (UI_SPEC §3–§5).
-pub const PAGE_PADDING: f32 = SP32;
+pub const PAGE_PADDING: f32 = SP24;
 pub const CONTENT_MAX_WIDTH: f32 = 840.;
 pub const CARD_GAP: f32 = SP12;
-pub const GROUP_GAP: f32 = SP32;
-pub const RAIL_WIDTH: f32 = 72.;
+pub const GROUP_GAP: f32 = SP24;
+pub const WINDOW_PANEL_MARGIN: f32 = SP8;
+pub const PANEL_GAP: f32 = SP8;
+pub const RAIL_WIDTH: f32 = 80.;
 pub const TOP_BAR_HEIGHT: f32 = 64.;
-pub const HERO_PADDING: f32 = 40.;
+pub const HERO_PADDING: f32 = SP32;
 
 /// Corner radii (UI_SPEC §3): menu 4, chip 8, card 12, overlay 16, dialog 28.
 #[allow(dead_code)]

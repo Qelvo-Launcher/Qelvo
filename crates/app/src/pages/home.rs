@@ -14,6 +14,154 @@ use gpui_kit::gpui::*;
 use gpui_kit_material::prelude::*;
 use qelvo_core::instances::Instance;
 
+#[derive(Clone, Copy)]
+struct ShapePoint {
+    x: f32,
+    y: f32,
+}
+
+/// Sample a rounded rectangle clockwise in screen coordinates.
+fn rounded_rect_polygon(
+    x: f32,
+    y: f32,
+    width: f32,
+    height: f32,
+    radius: f32,
+    segments: usize,
+) -> Vec<ShapePoint> {
+    let radius = radius.min(width / 2.).min(height / 2.);
+    let mut points = Vec::with_capacity((segments + 1) * 4);
+    let corners = [
+        (x + width - radius, y + radius, -90.0_f32, 0.0_f32),
+        (x + width - radius, y + height - radius, 0.0, 90.0),
+        (x + radius, y + height - radius, 90.0, 180.0),
+        (x + radius, y + radius, 180.0, 270.0),
+    ];
+    for (cx, cy, start, end) in corners {
+        for step in 0..=segments {
+            let t = step as f32 / segments as f32;
+            let angle = (start + (end - start) * t).to_radians();
+            points.push(ShapePoint {
+                x: cx + radius * angle.cos(),
+                y: cy + radius * angle.sin(),
+            });
+        }
+    }
+    points
+}
+
+/// Sample a circle clockwise in screen coordinates.
+fn circle_polygon(cx: f32, cy: f32, radius: f32, segments: usize) -> Vec<ShapePoint> {
+    (0..segments)
+        .map(|step| {
+            let angle = step as f32 / segments as f32 * std::f32::consts::TAU;
+            ShapePoint {
+                x: cx + radius * angle.cos(),
+                y: cy + radius * angle.sin(),
+            }
+        })
+        .collect()
+}
+
+/// Intersect two convex polygons. Both use the same clockwise screen winding.
+fn clip_polygon(subject: &[ShapePoint], clip: &[ShapePoint]) -> Vec<ShapePoint> {
+    let mut output = subject.to_vec();
+    for edge in 0..clip.len() {
+        if output.is_empty() {
+            break;
+        }
+        let a = clip[edge];
+        let b = clip[(edge + 1) % clip.len()];
+        let edge_x = b.x - a.x;
+        let edge_y = b.y - a.y;
+        let inside = |p: ShapePoint| edge_x * (p.y - a.y) - edge_y * (p.x - a.x) >= -1e-4;
+
+        let mut input = output;
+        output = Vec::with_capacity(input.len() + 1);
+        let mut previous = *input.last().expect("non-empty subject");
+        let mut previous_inside = inside(previous);
+        for &current in &input {
+            let current_inside = inside(current);
+            if current_inside != previous_inside {
+                let ray_x = current.x - previous.x;
+                let ray_y = current.y - previous.y;
+                let denominator = ray_x * edge_y - ray_y * edge_x;
+                if denominator.abs() > f32::EPSILON {
+                    let t =
+                        ((a.x - previous.x) * edge_y - (a.y - previous.y) * edge_x) / denominator;
+                    output.push(ShapePoint {
+                        x: previous.x + t * ray_x,
+                        y: previous.y + t * ray_y,
+                    });
+                }
+            }
+            if current_inside {
+                output.push(current);
+            }
+            previous = current;
+            previous_inside = current_inside;
+        }
+        input.clear();
+    }
+    output
+}
+
+fn paint_polygon(points: &[ShapePoint], color: Rgba, window: &mut Window) {
+    let Some((&first, rest)) = points.split_first() else {
+        return;
+    };
+    if rest.len() < 2 {
+        return;
+    }
+    let mut path = PathBuilder::fill();
+    path.move_to(point(px(first.x), px(first.y)));
+    for p in rest {
+        path.line_to(point(px(p.x), px(p.y)));
+    }
+    path.close();
+    if let Ok(path) = path.build() {
+        window.paint_path(path, color);
+    }
+}
+
+/// Paint the Material 3 Expressive shape motif behind the hero content.
+///
+/// Upstream GPUI clips overflow to a rectangle, so shapes touching the card's
+/// corners would spill past its rounded outline. Each shape is intersected
+/// with the card's rounded rectangle before painting instead.
+fn paint_hero_shapes(bounds: Bounds<Pixels>, colors: [Rgba; 4], window: &mut Window) {
+    let x = f32::from(bounds.origin.x);
+    let y = f32::from(bounds.origin.y);
+    let width = f32::from(bounds.size.width);
+    let height = f32::from(bounds.size.height);
+    if width <= 0. || height <= 0. {
+        return;
+    }
+    let card = rounded_rect_polygon(x, y, width, height, RADIUS_DIALOG, 12);
+    let shapes = [
+        (
+            circle_polygon(x + width - 49., y + 41., 105., 128),
+            colors[0],
+        ),
+        (
+            rounded_rect_polygon(x + width - 172., y + 92., 76., 76., 26., 8),
+            colors[1],
+        ),
+        (
+            circle_polygon(x + 28., y + height - 12., 100., 128),
+            colors[2],
+        ),
+        (
+            rounded_rect_polygon(x + 176., y + height - 52., 26., 26., 9., 6),
+            colors[3],
+        ),
+    ];
+    for (shape, color) in shapes {
+        let clipped = clip_polygon(&shape, &card);
+        paint_polygon(&clipped, color, window);
+    }
+}
+
 fn instance_meta(instance: &Instance, now_millis: i64) -> String {
     let loader = match &instance.loader {
         Some(info) if info.kind != qelvo_core::instances::LoaderKind::Vanilla => {
@@ -77,50 +225,20 @@ impl AppView {
             .rounded(px(RADIUS_DIALOG))
             .bg(color(ColorRole::SURFACE_CONTAINER_LOW));
         // Material 3 Expressive shape motif: bold tonal circles and a
-        // squircle tucked behind the hero content, clipped by the card.
-        let hero_shapes = div()
-            .absolute()
-            .inset_0()
-            .child(
-                div()
-                    .absolute()
-                    .right(px(-56.))
-                    .top(px(-64.))
-                    .size(px(210.))
-                    .rounded_full()
-                    .bg(color(ColorRole::TERTIARY_CONTAINER))
-                    .opacity(0.45),
-            )
-            .child(
-                div()
-                    .absolute()
-                    .right(px(96.))
-                    .top(px(92.))
-                    .size(px(76.))
-                    .rounded(px(26.))
-                    .bg(color(ColorRole::PRIMARY_CONTAINER))
-                    .opacity(0.38),
-            )
-            .child(
-                div()
-                    .absolute()
-                    .left(px(-72.))
-                    .bottom(px(-88.))
-                    .size(px(200.))
-                    .rounded_full()
-                    .bg(color(ColorRole::SECONDARY_CONTAINER))
-                    .opacity(0.45),
-            )
-            .child(
-                div()
-                    .absolute()
-                    .left(px(176.))
-                    .bottom(px(26.))
-                    .size(px(26.))
-                    .rounded(px(9.))
-                    .bg(color(ColorRole::TERTIARY))
-                    .opacity(0.3),
-            );
+        // squircle tucked behind the hero content, clipped by the card's
+        // rounded outline.
+        let shape_colors = [
+            color(ColorRole::TERTIARY_CONTAINER).opacity(0.45),
+            color(ColorRole::PRIMARY_CONTAINER).opacity(0.38),
+            color(ColorRole::SECONDARY_CONTAINER).opacity(0.45),
+            color(ColorRole::TERTIARY).opacity(0.3),
+        ];
+        let hero_shapes = canvas(
+            |_, _, _| {},
+            move |bounds, (), window, _| paint_hero_shapes(bounds, shape_colors, window),
+        )
+        .absolute()
+        .inset_0();
         hero = hero.child(hero_shapes);
         // Expressive hero header: a tonal squircle badge carrying the
         // instance identity, echoing Material 3 Expressive's bold shapes.
@@ -387,9 +505,11 @@ impl AppView {
             column = column.child(section_rows(t!("home.recently_played"), rows));
         }
 
-        // Vertically centred, slightly below middle (§5).
+        // Vertically centred, slightly below middle (§5); grows with its
+        // content so the surrounding scroll container can scroll when needed.
         let content = div()
-            .size_full()
+            .w_full()
+            .min_h_full()
             .flex()
             .flex_col()
             .justify_center()
